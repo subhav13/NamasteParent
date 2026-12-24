@@ -201,3 +201,149 @@ No problems found.
 2. Findings 5, 6, 7 and 10, which affect saved answers and repeat calls.
 3. Findings 4, 8, 11 and 12.
 4. Finding 9 as part of M2.1.
+
+---
+
+## Review 2: Review 1 fixes, M2.1 and M2.2
+
+- **Commits:** `b8ff8db` to `cc1976b`
+- **Result:** 4 to fix, 10 filed as issues, no public-safety problems.
+- **Review 1 fixes:** all 12 solve the problem they were for. One of them introduced a rare regression
+  ([#15](https://github.com/subhav13/NamasteParent/issues/15)).
+- **Most urgent:** R2-1, because the dashboard can reassure a family with old news.
+- **Product code:** unchanged in this commit.
+
+The rule, the columns and the meaning of "probe" are the same as in Review 1. The scores are still the
+reviewer's judgement, with no live-call data behind them.
+
+### Findings to fix
+
+| # | File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|---|
+| R2-1 | `frontend/src/components/HealthStatusHero.tsx`; `frontend/src/lib/health.ts`, `checkInState` | An old check-in is shown as today's good news | 3 | 3 | 9 | FIX |
+| R2-2 | `backend/app/services/call_manager.py`, `process_call_result` | When our side is broken, the parent can get five failed calls in an hour | 2 | 4 | 8 | FIX |
+| R2-3 | `frontend/src/lib/callStatus.ts`, `callOutcome`; `frontend/src/lib/health.ts`, `callPrompt` | A parent who picked up is shown as "No answer" | 3 | 2 | 6 | FIX |
+| R2-4 | `backend/app/services/call_workers.py`, `trigger_call`, `_run_busy_callback` | "Check in now" can ring a parent in the middle of the night | 2 | 3 | 6 | FIX |
+
+### Evidence and fixes
+
+**R2-1. An old check-in is shown as today's good news**
+
+- **Cause:** the status card uses the latest completed call however old it is, and shows no date.
+- **Probe:** with five unanswered days after a good call, the card still said "Nothing worrying was
+  mentioned in the latest call." The new card below it said "The latest check-in did not reach them."
+- **Fix:** pick the check-in in one shared function that both cards use. Always show when it happened. If
+  it is more than 48 hours old, drop the green state and say how long it has been.
+- **Origin:** in the code since M1.1. Review 1 missed it.
+
+**R2-2. When our side is broken, the parent can get five failed calls in an hour**
+
+- **Cause:** a call that breaks down gets the same retry chain as an unanswered one: up to five attempts,
+  12 minutes apart. If the cause lasts, such as a wrong Sarvam key, no credit or an outage, each attempt
+  fails too.
+- **Probe:** the parent picked up every time and the model failed every time. All five calls were placed,
+  each ending in `system_error`.
+- **Fix:** once a parent has picked up, allow one retry after a `system_error`, then stop until the next
+  scheduled call. Keep the full chain for unanswered calls and for calls that never reached the phone.
+- **Note:** Review 1 asked for the normal retry in finding 3. That suits a brief fault, not a lasting one.
+
+**R2-3. A parent who picked up is shown as "No answer"**
+
+- **Cause:** the backend records `too_short` when the parent answered but said fewer than three words. The
+  dashboard shows every reason except `system_error` as "No answer".
+- **Probe:** a parent who said "hello ji" was shown as "No answer", with the note "The latest check-in did
+  not reach them."
+- **Fix:** give `too_short` its own label, such as "Very short call", and show the note only for
+  `not_answered`.
+
+**R2-4. "Check in now" can ring a parent in the middle of the night**
+
+- **Cause:** scheduled calls, retries and call backs keep to 7 AM to midnight in the parent's time zone.
+  Manual calls do not. A child in another time zone can easily press the button at 3 AM their parent's
+  time.
+- **Probe:** a manual call outside calling hours was accepted and dialled. If the parent then asks for a
+  call back that is also outside those hours, M2.1 drops it, although the assistant has promised it.
+- **Fix:** refuse manual calls outside calling hours before taking one from the allowance, and give the
+  parent's local time in the message. "Call them yourself" remains for anything urgent.
+- **Origin:** manual calls have done this since M1.1, and Review 1 missed it. The dropped call back is new.
+
+### Filed as issues
+
+| File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|
+| `frontend/src/lib/health.ts`, `callPrompt`; `HealthStatusHero.tsx` | A worry mentioned before a call back is missing from the status card | 2 | 2 | 4 | FILE_ISSUE [#13](https://github.com/subhav13/NamasteParent/issues/13) |
+| `backend/app/database.py`, `with_retries`; `backend/app/services/post_call.py`, `finalize_call` | A database outage longer than about 1.5 seconds at the end of a call loses the call | 1 | 4 | 4 | FILE_ISSUE [#14](https://github.com/subhav13/NamasteParent/issues/14) |
+| `backend/app/services/post_call.py`, `had_conversation` | A good call fails if the parent says something that sounds like a network announcement | 1 | 4 | 4 | FILE_ISSUE [#15](https://github.com/subhav13/NamasteParent/issues/15) |
+| `backend/app/database.py`, `check_connection` | Calls get stuck without a clear error if the schema was not run again | 1 | 4 | 4 | FILE_ISSUE [#16](https://github.com/subhav13/NamasteParent/issues/16) |
+| `backend/app/services/post_call.py`, `_claim` | A requested call back is lost if the backend stops while saving | 1 | 3 | 3 | FILE_ISSUE [#17](https://github.com/subhav13/NamasteParent/issues/17) |
+| `backend/app/services/call_manager.py`, `fail_call_once` | A lost database response skips the retry or refund | 1 | 3 | 3 | FILE_ISSUE [#18](https://github.com/subhav13/NamasteParent/issues/18) |
+| `backend/app/services/call_workers.py`, `_close_stuck` | A call that was ringing during a restart is recorded as not answered | 1 | 2 | 2 | FILE_ISSUE [#19](https://github.com/subhav13/NamasteParent/issues/19) |
+| `frontend/src/lib/health.ts`, `conversationStarters` | Some suggested questions read oddly | 2 | 1 | 2 | FILE_ISSUE [#20](https://github.com/subhav13/NamasteParent/issues/20) |
+| `backend/app/services/parent_service.py`, `_spent_allowance` | Adding a removed parent again can carry over an old month's used-up calls | 1 | 2 | 2 | FILE_ISSUE [#21](https://github.com/subhav13/NamasteParent/issues/21) |
+| `backend/app/services/call_manager.py`, `dial` | A brief database error in the daily limit check delays a call by 12 minutes | 1 | 2 | 2 | FILE_ISSUE [#22](https://github.com/subhav13/NamasteParent/issues/22) |
+
+Each problem in this table was reproduced with a probe, except the `cloud_tasks` part of #21, which comes
+from reading the code.
+
+### Were the Review 1 findings resolved?
+
+| Finding | Commit | Resolved | Remaining gap |
+|---|---|---|---|
+| 1. Noise silences the assistant | `b8ff8db` | Yes | None in tests; needs a live call |
+| 2. Quiet speech partly heard | `b8ff8db` | Yes | None in tests; needs a live call |
+| 3. Model error leaves silence | `b8ff8db` | Yes | A lasting fault repeats the bad call (R2-2) |
+| 4. Google sign-in always offered | `9a5a44d` | Yes | None |
+| 5. Answers lost on a callback | `5331cdb` | Yes | The status card does not use them (#13) |
+| 6. Short answer counts as failed | `5331cdb` | Yes | Regression: carrier-like wording (#15) |
+| 7. Stuck calls in `cloud_tasks` mode | `5331cdb` | Yes | A pending call back request can be lost (#17) |
+| 8. Outage signs the family out | `9a5a44d` | Yes | None |
+| 9. Retries lost on restart | `46d22cd` | Yes | None |
+| 10. One database error costs the call | `5331cdb` | Yes, for brief errors | Longer outages (#14) and lost responses (#18) |
+| 11. Call limits and countries | `9a5a44d` | Yes | #21 and #22, both minor |
+| 12. Our failures shown as "No answer" | `9a5a44d` | Yes | `too_short` (R2-3) and restarts (#19) |
+
+- **Tests against the old code:** the current tests were run on the code from before the fixes. 31 failed,
+  and two files could not load because they import code that did not exist yet. Those two files cover
+  findings 1, 2, 3, 8 and 11, so this run says nothing about them.
+- **Finding 4:** production builds with the flag on and off were both checked. The flag is built in
+  correctly.
+- **Finding 9:** one stored retry and one stored call back, with five sweeps at once after a restart, led
+  to exactly two calls. A changed schedule or a removed parent led to none.
+
+### Public safety
+
+No problems found in the new commits or in the whole repository.
+
+- The scan passed on 132 files and the branch history, against the generic rules and the private list of
+  69 terms.
+- The new commits add no email addresses, and the only new URL is a `localhost` one. The new phone numbers
+  are test placeholders.
+- No billing, payment, WhatsApp or SMS code, no internal documents, and no employer or private project
+  names.
+- The history has 12 commits from one fresh root commit, all with GitHub noreply addresses. Nothing comes
+  from another repository.
+- `npm audit --omit=dev` reported 0 vulnerabilities.
+- CI still does not check the private list, because its secret is not set
+  ([#8](https://github.com/subhav13/NamasteParent/issues/8)).
+
+### Checked and found sound
+
+- **Tests:** CI passed 6 of 6 checks on `cc1976b`. Locally, 280 backend tests pass, also with outside
+  network access blocked, and so do 29 frontend tests.
+- **No double calls:** follow-ups are cleared once handled, and a repeated retry cannot dial twice.
+- **Guards:** every outgoing call goes through `dial`, which checks the country prefix and the daily limit.
+- **Telemetry:** `cce195f` was not on the Review 1 list. It only turns off ONNX Runtime's reporting to
+  Microsoft, and is worth keeping.
+
+### Not covered
+
+- No live Sarvam conversation and no real phone call. In the first one, check whether a "haan" or "achha"
+  from the parent interrupts the assistant too often, and whether 6 seconds is long enough for the model.
+- The Gemini Live fallback has still never held a conversation, and still stops talking on any noise.
+- The new dashboard cards have not been viewed in a browser.
+- `cloud_tasks` mode was not run against Google Cloud.
+
+### Suggested order
+
+1. R2-1 and R2-3 together, because both change how the dashboard reads the call history.
+2. R2-2, then R2-4.
