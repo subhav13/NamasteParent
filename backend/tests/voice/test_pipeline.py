@@ -9,9 +9,16 @@ from pathlib import Path
 import pytest
 from fakes import REPLY_AUDIO, FakeTransport, text_reply, tool_reply, until
 
+from app.voice import sarvam_services
 from app.voice.prompts import build_greeting
 from app.voice.sarvam_bot import build_sarvam_pipeline, transport_params
-from app.voice.sarvam_services import BulbulTTSService, SaarasRealtimeSTTService, SarvamLLMService
+from app.voice.sarvam_services import (
+    LLM_GOODBYE_LINE,
+    LLM_RETRY_LINE,
+    BulbulTTSService,
+    SaarasRealtimeSTTService,
+    SarvamLLMService,
+)
 from app.voice.session import CallSession
 from config import settings
 
@@ -53,8 +60,11 @@ def events(server, kind="event"):
     return [m[kind] for m in server.stt_messages]
 
 
-def test_vad_stop_is_700ms():
-    assert transport_params().vad_analyzer.params.stop_secs == 0.7
+def test_voice_detection_settings():
+    sarvam_vad = transport_params("sarvam").vad_analyzer.params
+    assert (sarvam_vad.stop_secs, sarvam_vad.min_volume) == (0.7, 0.12)
+    gemini_vad = transport_params("gemini_live").vad_analyzer.params
+    assert gemini_vad.stop_secs == 0.7 and gemini_vad.min_volume > 0.12
 
 
 async def test_pipeline_order_and_models(sarvam):
@@ -296,3 +306,80 @@ def test_openai_resources_are_imported_before_any_call():
         "sys.exit('openai.resources.chat.completions' not in sys.modules)"
     )
     assert subprocess.run([sys.executable, "-c", code], cwd=BACKEND).returncode == 0
+
+
+# --- noise must not silence the assistant -----------------------------------
+
+TWO_SECONDS = b"\x11\x01" * 48000  # at 24 kHz
+
+
+async def _noise(harness):
+    """Sound with no words in it: the speech service returns an empty transcript."""
+    await harness.transport.input().feed(LOUD, 400)
+    await harness.transport.input().feed(QUIET, 1000)
+
+
+async def test_noise_does_not_cut_off_a_reply(sarvam):
+    sarvam.reply_audio = TWO_SECONDS
+    async with Harness() as harness:
+        await harness.voice.greet()
+        await until(lambda: len(harness.transport.output().audio) > 9600)
+        sarvam.transcript = ""
+        await _noise(harness)
+        await until(lambda: len(harness.transport.output().audio) >= len(TWO_SECONDS))
+        assert len(sarvam.tts_connections) == 1  # nothing was thrown away
+        assert sarvam.llm_requests == []
+
+
+async def test_noise_during_goodbye_still_hangs_up(sarvam):
+    sarvam.reply_audio = TWO_SECONDS
+    sarvam.llm_replies = [
+        text_reply("ठीक है, अपना ध्यान रखिए।") + tool_reply("end_call", {"reason": "done"})
+    ]
+    async with Harness() as harness:
+        await harness.say()
+        await until(lambda: len(harness.transport.output().audio) > 9600)
+        sarvam.transcript = ""
+        await _noise(harness)
+        await until(lambda: harness.hung_up == 1)
+
+
+# --- a failing model must not leave silence ---------------------------------
+
+
+def spoken(sarvam) -> str:
+    return "".join(m["data"]["text"] for m in sarvam.tts_messages if m["type"] == "text")
+
+
+async def test_one_model_failure_is_covered_and_the_call_goes_on(sarvam):
+    sarvam.llm_errors = [500, None, 500]
+    async with Harness() as harness:
+        for turn in range(1, 4):
+            await harness.say()
+            await until(lambda: len(harness.session.transcript) == turn * 2)
+        assert harness.session.transcript[1] == f"Assistant: {LLM_RETRY_LINE}"
+        # A reply in between starts the count again, so the second failure is forgiven too.
+        assert harness.session.transcript[5] == f"Assistant: {LLM_RETRY_LINE}"
+        assert LLM_RETRY_LINE in spoken(sarvam)
+        assert len(sarvam.llm_requests) == 3  # no silent retries while the parent waits
+        assert harness.hung_up == 0 and not harness.session.assistant_failed
+
+
+async def test_repeated_model_failures_end_the_call(sarvam):
+    sarvam.llm_errors = [503, 503]
+    async with Harness() as harness:
+        await harness.say()
+        await until(lambda: len(harness.session.transcript) == 2)
+        await harness.say()
+        await until(lambda: harness.runner.done())
+        assert harness.hung_up == 1 and harness.session.assistant_failed
+        assert LLM_GOODBYE_LINE in spoken(sarvam)
+        assert harness.session.transcript[-1] == f"Assistant: {LLM_GOODBYE_LINE}"
+
+
+async def test_a_slow_model_is_given_up_on(sarvam, monkeypatch):
+    monkeypatch.setattr(sarvam_services, "LLM_TIMEOUT_SECONDS", 0.2)
+    sarvam.llm_delay = 1.0
+    async with Harness() as harness:
+        await harness.say()
+        await until(lambda: LLM_RETRY_LINE in spoken(sarvam), timeout=5)

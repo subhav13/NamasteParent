@@ -150,6 +150,7 @@ async def finalize_call(
     accepted_metrics: dict[str, dict],
     dynamic_reschedule: dict | None,
     voicemail: bool,
+    assistant_failed: bool = False,
 ) -> None:
     """Called once per finished session. Never raises and never drops the transcript."""
     transcript = transcript or ""
@@ -177,6 +178,12 @@ async def finalize_call(
             await fail_call_once(call_id, {"summary": "Call went to voicemail or was unanswered."})
         elif dynamic_reschedule:
             await _schedule_callback(log, parent_id, dynamic_reschedule, transcript)
+        elif assistant_failed and not accepted_metrics:
+            # Our fault and nothing learnt, so the normal retry should run.
+            await fail_call_once(
+                call_id,
+                {"summary": "The call could not be completed.", "transcript": transcript},
+            )
         elif len(speech.split()) < MIN_USER_WORDS:
             await fail_call_once(call_id, {"summary": "Call was too short to be meaningful."})
         else:

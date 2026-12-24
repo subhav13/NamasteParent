@@ -13,6 +13,9 @@ from piopiy.processors.aggregators.llm_response_universal import (
 )
 from piopiy.transports.base_transport import BaseTransport
 from piopiy.transports.services.telecmi import TelecmiParams
+from piopiy.turns.user_start.min_words_user_turn_start_strategy import (
+    MinWordsUserTurnStartStrategy,
+)
 from piopiy.turns.user_stop.transcription_user_turn_stop_strategy import (
     TranscriptionUserTurnStopStrategy,
 )
@@ -36,6 +39,8 @@ from app.voice.tools import TOOLS, register_tools
 from config import settings
 
 VAD_STOP_SECONDS = 0.7
+# The SDK's default of 0.6 misses much of a soft voice on a phone line.
+VAD_MIN_VOLUME = 0.12
 
 
 def build_sarvam_pipeline(session: CallSession, transport: BaseTransport) -> VoicePipeline:
@@ -72,7 +77,11 @@ def build_sarvam_pipeline(session: CallSession, transport: BaseTransport) -> Voi
         context,
         user_params=LLMUserAggregatorParams(
             user_turn_strategies=UserTurnStrategies(
-                stop=[TranscriptionUserTurnStopStrategy(timeout=0.2)]
+                # Only recognised words may interrupt: a cough or a door must not silence the
+                # assistant. Final transcripts only, because an interruption triggered by a
+                # partial one throws away the final transcript queued behind it.
+                start=[MinWordsUserTurnStartStrategy(min_words=1, use_interim=False)],
+                stop=[TranscriptionUserTurnStopStrategy(timeout=0.2)],
             )
         ),
     )
@@ -103,12 +112,17 @@ def build_sarvam_pipeline(session: CallSession, transport: BaseTransport) -> Voi
     return VoicePipeline(task=task, greet=greet)
 
 
-def transport_params() -> TelecmiParams:
-    """Phone audio settings. Silero VAD is the single authority on turn boundaries."""
+def transport_params(provider: str = "sarvam") -> TelecmiParams:
+    """Phone audio settings. Silero VAD marks where speech starts and stops."""
+    vad = VADParams(stop_secs=VAD_STOP_SECONDS)
+    # Gemini Live detects turns on its own servers. There the local detector only cuts playback,
+    # so making it more sensitive would just let more noise do that.
+    if provider == "sarvam":
+        vad.min_volume = VAD_MIN_VOLUME
     return TelecmiParams(
         audio_in_enabled=True,
         audio_out_enabled=True,
         audio_in_sample_rate=SAMPLE_RATE_IN,
         audio_out_sample_rate=SAMPLE_RATE_OUT,
-        vad_analyzer=SileroVADAnalyzer(params=VADParams(stop_secs=VAD_STOP_SECONDS)),
+        vad_analyzer=SileroVADAnalyzer(params=vad),
     )

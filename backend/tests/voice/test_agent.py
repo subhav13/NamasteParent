@@ -48,7 +48,7 @@ def pipelines(monkeypatch):
         return pipeline
 
     monkeypatch.setattr(agent, "TelecmiTransport", lambda params: FakeTransport())
-    monkeypatch.setattr(agent, "transport_params", lambda: None)
+    monkeypatch.setattr(agent, "transport_params", lambda provider: None)
     monkeypatch.setattr(agent, "build_sarvam_pipeline", build)
     return built
 
@@ -147,6 +147,7 @@ async def test_greets_once_then_finalizes_once(db, post_call, hangups, pipelines
             "accepted_metrics": {},
             "dynamic_reschedule": None,
             "voicemail": False,
+            "assistant_failed": False,
         }
     ]
 
@@ -191,6 +192,15 @@ async def test_crashed_pipeline(db, post_call, hangups, pipelines, monkeypatch, 
     assert len(hangups) == 1
     assert len(post_call.finalized) == int(heard)
     assert len(post_call.aborted) == int(not heard)
+
+
+async def test_a_breakdown_is_passed_on(db, post_call, pipelines):
+    task = start(METADATA)
+    await until(lambda: pipelines)
+    pipelines[0].session.assistant_failed = True
+    await pipelines[0].stop()
+    await task
+    assert post_call.finalized[0]["assistant_failed"] is True
 
 
 async def test_maximum_call_length(db, post_call, hangups, pipelines, monkeypatch):

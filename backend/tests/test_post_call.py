@@ -87,6 +87,18 @@ async def test_failed_session_is_retried_once(
     assert log["status"] == "failed" and len(queue) == 1
 
 
+@pytest.mark.parametrize("answered", [False, True])
+@pytest.mark.asyncio
+async def test_call_that_broke_down(backend, queue, llm, add_parent, add_log, answered):
+    parent = add_parent()
+    log = add_log(parent, status="in-progress")
+    accepted = {"meds": {"status": "confirmed", "details": ""}} if answered else {}
+    await finalize(parent, log, assistant_failed=True, accepted_metrics=accepted)
+    assert log["status"] == ("completed" if answered else "failed")
+    assert log["transcript"] == TRANSCRIPT
+    assert [t.path for t in queue] == ([] if answered else ["/api/calls/execute-retry"])
+
+
 @pytest.mark.asyncio
 async def test_reschedule_queues_a_callback(backend, queue, add_parent, add_log):
     parent = add_parent()

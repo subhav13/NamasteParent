@@ -107,8 +107,9 @@ class _Call:
             rescheduled_earlier_today=await _rescheduled_today(context),
         )
 
-        transport = TelecmiTransport(params=transport_params())
-        build = build_sarvam_pipeline if resolve_provider() == "sarvam" else build_gemini_pipeline
+        provider = resolve_provider()
+        transport = TelecmiTransport(params=transport_params(provider))
+        build = build_sarvam_pipeline if provider == "sarvam" else build_gemini_pipeline
         voice = build(session, transport)
         self.session = session
         session.hang_up = self.hangup.hang_up
@@ -164,6 +165,7 @@ class _Call:
                 accepted_metrics=session.accepted_metrics,
                 dynamic_reschedule=session.dynamic_reschedule,
                 voicemail=session.voicemail,
+                assistant_failed=self.failed or session.assistant_failed,
             )
         except Exception as e:
             logger.error(f"[Voice] Could not close call {self.log_id} ({type(e).__name__}).")

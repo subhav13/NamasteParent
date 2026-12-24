@@ -67,6 +67,7 @@ class CallSession:
     accepted_metrics: dict[str, dict] = field(default_factory=dict)
     dynamic_reschedule: dict | None = None
     voicemail: bool = False
+    assistant_failed: bool = False  # the call broke down on our side
     transcript: list[str] = field(default_factory=list)
     last_assistant_text: str = ""
     speech: SpeechState = field(default_factory=SpeechState)

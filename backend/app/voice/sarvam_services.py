@@ -19,6 +19,7 @@ from piopiy.frames.frames import (
     InterimTranscriptionFrame,
     InterruptionFrame,
     LLMFullResponseEndFrame,
+    LLMTextFrame,
     StartFrame,
     TranscriptionFrame,
     TTSAudioRawFrame,
@@ -45,6 +46,12 @@ AUTH_HEADER = "api-subscription-key"
 
 MAX_RECONNECTS = 3
 RECONNECT_DELAY = 0.5
+
+# A parent waits on the line while the model thinks, so give up on a reply quickly.
+LLM_TIMEOUT_SECONDS = 6
+MAX_LLM_FAILURES = 2  # in a row
+LLM_RETRY_LINE = "माफ़ कीजिए, मुझे थोड़ी दिक्कत हो रही है। ज़रा दोबारा बताइए?"
+LLM_GOODBYE_LINE = "माफ़ कीजिए, अभी line में दिक्कत है। अपना ध्यान रखिए, नमस्ते।"
 
 
 def _rejected_key(error: Exception) -> bool:
@@ -400,6 +407,8 @@ class SarvamLLMService(SpokenTextTracker, OpenAILLMService):
         self, *, api_key: str, model: str, base_url: str, session: CallSession, **kwargs
     ):
         self.session = session
+        self._failures = 0
+        self._given_up = False
         # sarvam-105b thinks before speaking unless told not to; the conversations model never does.
         # Sarvam authenticates with its own header, so the bearer header is left out.
         extra: dict = {"extra_headers": {"Authorization": Omit()}}
@@ -419,12 +428,35 @@ class SarvamLLMService(SpokenTextTracker, OpenAILLMService):
             api_key="unused",
             base_url=base_url,
             default_headers=default_headers,
-            timeout=20,
-            max_retries=1,
+            timeout=LLM_TIMEOUT_SECONDS,
+            max_retries=0,  # a silent retry would double the wait
         )
 
     async def _process_context(self, context):
+        if self._given_up:
+            return
         try:
             await super()._process_context(context)
         except (AuthenticationError, PermissionDeniedError, NotFoundError) as e:
             await self.push_error(f"Language model unavailable ({type(e).__name__}).", fatal=True)
+        except Exception as e:  # anything else would leave the parent listening to silence
+            await self._cover_for_failure(e)
+        else:
+            self._failures = 0
+
+    async def _cover_for_failure(self, error: Exception) -> None:
+        self._failures += 1
+        logger.warning(f"[LLM] No reply ({type(error).__name__}), {self._failures} in a row.")
+        if self._failures < MAX_LLM_FAILURES:
+            await self.push_frame(LLMTextFrame(f" {LLM_RETRY_LINE}"))
+            return
+        self._given_up = True
+        self.session.assistant_failed = True
+        await self.push_frame(LLMTextFrame(f" {LLM_GOODBYE_LINE}"))
+        # Not awaited here: the goodbye is only spoken once this method has returned.
+        self.create_task(self._hang_up_after_goodbye())
+
+    async def _hang_up_after_goodbye(self) -> None:
+        await self.session.speech.wait_until_finished(start_grace=5.0)
+        await self.session.hang_up()
+        await self.session.stop()

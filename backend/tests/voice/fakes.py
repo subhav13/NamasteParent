@@ -40,6 +40,9 @@ class FakeSarvam:
         self.tts_connections, self.tts_messages = [], []
         self.llm_requests = []
         self.llm_replies: list[list[dict]] = []
+        self.llm_errors: list[int | None] = []  # per request: an HTTP status, or None to answer
+        self.llm_delay = 0.0
+        self.reply_audio = REPLY_AUDIO
         self.transcript = "मैंने breakfast कर लिया"
         self.stt_error = None  # (event dict, close code) sent on connect
         self.tts_completes = True
@@ -110,7 +113,7 @@ class FakeSarvam:
                 raw, self.tts_first_reply = self.tts_first_reply, None
                 await ws.send_str(raw)
             elif data["type"] == "text":
-                audio = base64.b64encode(REPLY_AUDIO).decode()
+                audio = base64.b64encode(self.reply_audio).decode()
                 await ws.send_json(
                     {"type": "audio", "data": {"content_type": "audio/pcm", "audio": audio}}
                 )
@@ -120,6 +123,9 @@ class FakeSarvam:
 
     async def _chat(self, request):
         self.llm_requests.append({"headers": request.headers, "body": await request.json()})
+        await asyncio.sleep(self.llm_delay)
+        if self.llm_errors and (status := self.llm_errors.pop(0)):
+            return web.json_response({"error": {"message": "unavailable"}}, status=status)
         deltas = self.llm_replies.pop(0) if self.llm_replies else text_reply("अच्छा जी।")
         response = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
         await response.prepare(request)
