@@ -1,3 +1,5 @@
+from datetime import datetime
+
 import pytest
 from fake_supabase import api_error
 from fastapi import HTTPException
@@ -10,6 +12,7 @@ from app.services.call_manager import (
     process_call_result,
     schedule_busy_callback_task,
 )
+from app.utils import scheduling
 from app.utils.scheduling import utc_now
 from conftest import OTHER_USER_ID
 
@@ -360,3 +363,34 @@ def test_unconsented_recording_is_deleted_not_stored(
     webhook(client, parent, log, "completed", org_id="org", filename="a.mp3")
     assert deleted == ["https://api.piopiy.com/play/org/a.mp3"]
     assert log["recording_url"] is None
+
+
+# --- manual calls keep to calling hours --------------------------------------
+
+
+@pytest.mark.parametrize(
+    "utc,local,allowed",
+    [
+        ("21:30", "3:00 AM", False),
+        ("01:29", "6:59 AM", False),
+        ("01:30", "7:00 AM", True),
+        ("18:29", "11:59 PM", True),
+        ("18:30", "12:00 AM", False),
+    ],
+)
+def test_manual_call_respects_the_parents_clock(
+    client, backend, queue, add_parent, monkeypatch, utc, local, allowed
+):
+    now = datetime.fromisoformat(f"2030-03-11T{utc}:00+00:00")
+    monkeypatch.setattr(call_workers, "utc_now", lambda: now)
+    monkeypatch.setattr(call_workers, "within_calling_hours", scheduling.within_calling_hours)
+    parent = add_parent()  # in India, five and a half hours ahead of UTC
+    response = client.post(f"/api/calls/trigger/{parent['id']}")
+    if allowed:
+        assert response.status_code == 200 and len(backend.dialer.calls) == 1
+        return
+    assert response.status_code == 400
+    assert f"It is {local} for Asha" in response.json()["detail"]
+    # Refused before anything was spent, recorded or dialled.
+    assert parent["ad_hoc_calls_remaining"] == 5
+    assert backend.db.rows("call_logs") == [] and backend.dialer.calls == []

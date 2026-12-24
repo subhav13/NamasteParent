@@ -6,7 +6,7 @@ from fake_supabase import api_error
 from fastapi import HTTPException
 from piopiy.voice.exceptions import PiopiyAPIError, PiopiyNetworkError
 
-from app.schemas import BusyCallbackRequest, TimeoutMonitorRequest
+from app.schemas import BusyCallbackRequest, RetryCallRequest, TimeoutMonitorRequest
 from app.services import call_manager, call_workers, local_scheduler, post_call
 from app.services.due_calls import run_due_calls
 from app.utils.scheduling import calculate_next_call, utc_now
@@ -441,3 +441,78 @@ async def test_busy_parent_is_called_back_without_cloud_tasks(backend, follow_up
     assert len(backend.dialer.calls) == 2
     assert first["next_retry_at"] is None
 
+
+
+# --- retries after a call that broke down on our side ------------------------
+
+
+async def _end(backend, parent, log, outcome):
+    """Finish a ringing call the way `outcome` says."""
+    if outcome == "model failed":  # answered, spoke, and our model never replied
+        log["status"] = "in-progress"
+        await post_call.finalize_call(
+            log["id"],
+            dict(parent),
+            "Assistant: Namaste\nUser: haan main theek hoon beta",
+            accepted_metrics={},
+            dynamic_reschedule=None,
+            voicemail=False,
+            assistant_failed=True,
+        )
+    elif outcome == "no voice":  # answered, and heard nothing
+        log["status"] = "in-progress"
+        await post_call.abort_call(log["id"], parent["id"], "voice_session_failed")
+    elif outcome == "not picked up":
+        await call_workers.monitor_timeout(TimeoutMonitorRequest(call_log_id=log["id"]))
+
+
+async def _run_chain(backend, queue, parent, add_log, outcomes) -> int:
+    """Play out a day's retry chain. Returns how many attempts were made."""
+    log = add_log(parent)
+    await _end(backend, parent, log, outcomes[0])
+    attempts, retries = 1, 0
+    for outcome in [*outcomes[1:], None]:
+        due = [t for t in queue if t.path.endswith("execute-retry")]
+        if len(due) == retries:
+            return attempts
+        retries = len(due)
+        if outcome == "never dialled":
+            backend.dialer.errors.append(PiopiyNetworkError("unreachable"))
+        await call_workers.execute_retry(RetryCallRequest(**due[-1].payload))
+        attempts += 1
+        log = backend.db.rows("call_logs")[-1]
+        await _end(backend, parent, log, outcome)
+    return attempts
+
+
+@pytest.mark.parametrize(
+    "outcomes,attempts",
+    [
+        (["model failed"] * 5, 2),
+        (["no voice"] * 5, 2),
+        (["model failed"] + ["not picked up"] * 4, 2),
+        (["not picked up"] * 2 + ["model failed"] + ["not picked up"] * 2, 4),
+        (["not picked up"] * 5, 5),
+        (["not picked up"] * 4 + ["model failed"], 5),
+        (["not picked up"] + ["never dialled"] * 4, 5),
+        (["model failed", "never dialled", "not picked up", "not picked up", "not picked up"], 3),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_parent_who_answered_a_broken_call_is_rung_only_once_more(
+    backend, queue, add_parent, add_log, outcomes, attempts
+):
+    parent = add_parent()
+    assert await _run_chain(backend, queue, parent, add_log, outcomes) == attempts
+
+
+@pytest.mark.asyncio
+async def test_giving_up_waits_for_the_next_scheduled_call(backend, queue, add_parent, add_log):
+    parent = add_parent()
+    await _run_chain(backend, queue, parent, add_log, ["model failed"] * 5)
+    last = backend.db.rows("call_logs")[-1]
+    assert last["next_retry_at"] is None and "Not trying again today" in last["summary"]
+    assert parent["next_call_at"] > utc_now().isoformat()
+    # The next chain starts fresh.
+    queue.clear()
+    assert await _run_chain(backend, queue, parent, add_log, ["not picked up"] * 5) == 5

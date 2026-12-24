@@ -7,10 +7,10 @@ from app.logger import logger
 from app.schemas import HealthReport
 from app.services.call_manager import (
     ACTIVE_STATUSES,
+    CALL_DROPPED,
     NOT_ANSWERED,
     PARENT_BUSY,
     RETRY_CHAIN_CANCELLED_KEY,
-    SYSTEM_ERROR,
     TOO_SHORT,
     advance_next_call,
     fail_call_once,
@@ -239,7 +239,7 @@ async def finalize_call(
             await fail_call_once(
                 call_id,
                 _busy_result(dynamic_reschedule, callback_queued, transcript, answered),
-                reason=PARENT_BUSY if callback_queued else SYSTEM_ERROR,
+                reason=PARENT_BUSY if callback_queued else CALL_DROPPED,
                 follow_up=not callback_queued,
             )
         elif success:
@@ -250,7 +250,7 @@ async def finalize_call(
             await fail_call_once(
                 call_id,
                 {"summary": "The call could not be completed.", "transcript": transcript},
-                reason=SYSTEM_ERROR,
+                reason=CALL_DROPPED,
             )
         else:
             await fail_call_once(
@@ -275,7 +275,7 @@ async def finalize_call(
                     call_id,
                     updates,
                     ACTIVE_STATUSES,
-                    reason=SYSTEM_ERROR,
+                    reason=CALL_DROPPED,
                     follow_up=not callback_queued,
                 )
         except Exception as inner:
@@ -287,7 +287,7 @@ async def abort_call(call_id: str, parent_id: str | None, reason: str) -> None:
     logger.warning(f"[PostCall] Aborting call {call_id} for parent {parent_id}: {reason}")
     try:
         await fail_call_once(
-            call_id, {"summary": "The call could not be completed."}, reason=SYSTEM_ERROR
+            call_id, {"summary": "The call could not be completed."}, reason=CALL_DROPPED
         )
     except Exception as e:
         logger.error(f"[PostCall] Abort of call {call_id} failed ({type(e).__name__}).")

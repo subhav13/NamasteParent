@@ -170,7 +170,7 @@ def test_adding_someone_again_does_not_refill_manual_calls(client, backend):
         ("", {"voicemail": True}, "not_answered"),
         ("User: ji", {}, "too_short"),
         ("User: baad mein", {"dynamic_reschedule": {"delay_minutes": 30}}, "parent_busy"),
-        ("User: ji", {"assistant_failed": True}, "system_error"),
+        ("User: ji", {"assistant_failed": True}, "call_dropped"),
     ],
 )
 @pytest.mark.asyncio
@@ -202,7 +202,7 @@ async def test_our_own_failures_are_marked(backend, queue, add_parent, add_log):
     hung = add_log(parent, status="in-progress", created_at=ago(minutes=40))
     await post_call.abort_call(session["id"], parent["id"], "no context")
     await call_workers.recover_stuck_calls()
-    assert [session["failure_reason"], hung["failure_reason"]] == ["system_error"] * 2
+    assert [session["failure_reason"], hung["failure_reason"]] == ["call_dropped"] * 2
 
 
 def test_call_history_reports_the_reason(client, add_parent, add_log):
@@ -214,11 +214,16 @@ def test_call_history_reports_the_reason(client, add_parent, add_log):
 
 
 @pytest.mark.parametrize(
-    "status,reason", [("no-answer", "not_answered"), ("failed", "system_error")]
+    "before,status,reason",
+    [
+        ("pending", "no-answer", "not_answered"),
+        ("pending", "failed", "system_error"),
+        ("in-progress", "failed", "call_dropped"),
+    ],
 )
-def test_webhook_reason(client, queue, add_parent, add_log, status, reason):
+def test_webhook_reason(client, queue, add_parent, add_log, before, status, reason):
     parent = add_parent()
-    log = add_log(parent)
+    log = add_log(parent, status=before)
     body = {"status": status, "log_id": log["id"], "parent_id": parent["id"]}
     client.post("/api/calls/status-callback", json=body)
     assert log["failure_reason"] == reason

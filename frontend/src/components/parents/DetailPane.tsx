@@ -50,7 +50,7 @@ export function DetailPane({ parent, refreshKey, onBack, onEdit, onDelete, onCal
         </div>
       </div>
 
-      {logs && <HealthStatusHero logs={logs} />}
+      {logs && <HealthStatusHero logs={logs} timeZone={zone} />}
 
       <CallThemCard parent={parent} logs={logs ?? []} />
 

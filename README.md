@@ -41,7 +41,9 @@ Next.js dashboard ──> FastAPI ──> Supabase (Postgres, Auth, row level se
 
 **What it handles**
 
-- Unanswered calls are retried up to five attempts, 12 minutes apart, between 7 AM and midnight in the parent's time zone.
+- Unanswered calls are retried up to five attempts, 12 minutes apart. If a call they answered breaks down on
+  our side, they are rung only once more.
+- Calls, including **Check in now**, are only placed between 7 AM and midnight in the parent's time zone.
 - "I'm busy, call me in half an hour" becomes a real call back.
 - Voicemail and network announcements are recognised and hung up on.
 - It introduces itself as an AI, gives no medical advice, and points to 112 in an emergency.

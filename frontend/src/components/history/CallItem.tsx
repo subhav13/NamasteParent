@@ -9,6 +9,7 @@ import { Transcript } from "./Transcript";
 const TONES: Record<CallOutcome, string> = {
   Completed: "bg-emerald-100 text-emerald-900",
   "No answer": "bg-red-100 text-red-800",
+  "Very short call": "bg-orange-100 text-orange-900",
   Rescheduled: "bg-blue-100 text-blue-900",
   "In progress": "bg-amber-100 text-amber-900",
   "Call could not be completed": "bg-slate-200 text-slate-800",

@@ -12,7 +12,8 @@ describe("call status", () => {
     assert.equal(callOutcome("failed"), "No answer");
     assert.equal(callOutcome("failed", { delay_minutes: 30 }), "Rescheduled");
     assert.equal(callOutcome("failed", null, "not_answered"), "No answer");
-    assert.equal(callOutcome("failed", null, "too_short"), "No answer");
+    assert.equal(callOutcome("failed", null, "too_short"), "Very short call");
+    assert.equal(callOutcome("failed", null, "call_dropped"), "Call could not be completed");
     assert.equal(callOutcome("failed", null, "system_error"), "Call could not be completed");
     // The callback was wanted but could not be arranged.
     assert.equal(

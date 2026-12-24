@@ -26,7 +26,8 @@ RETRY_CHAIN_CANCELLED_KEY = "retry_chain_cancelled"
 NOT_ANSWERED = "not_answered"
 TOO_SHORT = "too_short"
 PARENT_BUSY = "parent_busy"
-SYSTEM_ERROR = "system_error"
+SYSTEM_ERROR = "system_error"  # our fault, and the call never got as far as the parent
+CALL_DROPPED = "call_dropped"  # our fault, with the parent on the line
 
 
 class CallNotAllowed(ValueError):
@@ -294,6 +295,34 @@ async def mark_active_retry_chain_cancelled(parent_id: str) -> None:
     )
 
 
+async def _broke_down_earlier(log: dict[str, Any]) -> bool:
+    """True if this attempt rang after one in the same chain was answered and broke down.
+
+    Such a parent is rung once more and no further. A call that never reached the phone is
+    not a ring, so it does not use that one up.
+    """
+    if log.get("failure_reason") == SYSTEM_ERROR or (log.get("attempt_count") or 1) == 1:
+        return False
+    response = await database.with_retries(
+        lambda: database.execute(
+            database.table("call_logs")
+            .select("id, attempt_count, failure_reason")
+            .eq("parent_id", log["parent_id"])
+            .eq("is_ad_hoc", False)
+            .order("created_at", desc=True)
+            .limit(MAX_ATTEMPTS * 3)
+        )
+    )
+    rows = response.data or []
+    ids = [row["id"] for row in rows]
+    for row in rows[ids.index(log["id"]) + 1 :] if log["id"] in ids else []:
+        if row["failure_reason"] == CALL_DROPPED:
+            return True
+        if row["attempt_count"] == 1:  # where this chain began
+            break
+    return False
+
+
 async def process_call_result(
     parent_id: str,
     status: str,
@@ -317,15 +346,18 @@ async def process_call_result(
         if _is_cancelled(log):
             logger.info(f"[CallManager] Retry chain for call {call_id} was cancelled.")
             return
-        if attempt_count < MAX_ATTEMPTS:
+        gave_up = await _broke_down_earlier(log or {})
+        if attempt_count < MAX_ATTEMPTS and not gave_up:
             await schedule_call_retry(parent_id, attempt_count + 1, call_id)
             return
         parent = await database.get_parent_context(parent_id)
         await advance_next_call(parent)
-        await database.update_call_log(
-            call_id,
-            {"summary": f"Could not reach {parent['name']} after {MAX_ATTEMPTS} attempts."},
+        summary = (
+            "Not trying again today: an earlier call broke down on our side."
+            if gave_up
+            else f"Could not reach {parent['name']} after {MAX_ATTEMPTS} attempts."
         )
+        await database.update_call_log(call_id, {"summary": summary})
     except Exception as e:
         logger.error(f"[CallManager] Follow-up for call {call_id} failed ({type(e).__name__}).")
 

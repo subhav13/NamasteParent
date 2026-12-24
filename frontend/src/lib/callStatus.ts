@@ -5,6 +5,7 @@ export const POLL_INTERVAL_MS = 5000;
 export type CallOutcome =
   | "Completed"
   | "No answer"
+  | "Very short call"
   | "Rescheduled"
   | "In progress"
   | "Call could not be completed";
@@ -21,8 +22,12 @@ export function callOutcome(
   if (isActiveStatus(status)) return "In progress";
   if (status === "completed") return reschedule ? "Rescheduled" : "Completed";
   // A fault on our side must not read as a parent who did not pick up.
-  if (failureReason === "system_error") return "Call could not be completed";
-  return reschedule ? "Rescheduled" : "No answer";
+  if (failureReason === "system_error" || failureReason === "call_dropped") {
+    return "Call could not be completed";
+  }
+  if (reschedule) return "Rescheduled";
+  // They did pick up.
+  return failureReason === "too_short" ? "Very short call" : "No answer";
 }
 
 export function hasActiveCall(logs: Pick<CallLog, "status">[]): boolean {

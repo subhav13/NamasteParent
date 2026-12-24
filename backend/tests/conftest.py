@@ -133,7 +133,9 @@ def queue(monkeypatch):
 @pytest.fixture
 def backend(db, voice, dialer, monkeypatch):
     """Everything a worker needs, with calling hours always open."""
-    monkeypatch.setattr("app.services.call_workers.within_calling_hours", lambda tz: True)
+    monkeypatch.setattr(
+        "app.services.call_workers.within_calling_hours", lambda tz, now=None: True
+    )
     return SimpleNamespace(db=db, voice=voice, dialer=dialer)
 
 

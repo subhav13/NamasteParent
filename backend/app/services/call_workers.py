@@ -12,6 +12,7 @@ from app.logger import logger
 from app.schemas import BusyCallbackRequest, RetryCallRequest, TimeoutMonitorRequest
 from app.services.call_manager import (
     ACTIVE_STATUSES,
+    CALL_DROPPED,
     NOT_ANSWERED,
     RETRY_CHAIN_MAX_AGE,
     SYSTEM_ERROR,
@@ -30,7 +31,13 @@ from app.services.communications_guard import (
 )
 from app.services.parent_service import owned_parent
 from app.services.post_call import had_conversation
-from app.utils.scheduling import local_day_start, parse_iso, utc_now, within_calling_hours
+from app.utils.scheduling import (
+    local_day_start,
+    parse_iso,
+    to_local,
+    utc_now,
+    within_calling_hours,
+)
 from config import settings
 
 PENDING_STUCK_AFTER = timedelta(minutes=3)
@@ -312,7 +319,7 @@ async def _close_stuck(log: dict[str, Any], age: timedelta) -> bool:
     updates = UNANSWERED if status == "pending" else {"summary": "The call did not finish."}
     # An old scheduled call is closed without starting a late retry chain.
     follow_up = bool(log.get("is_ad_hoc")) or age <= RETRY_CHAIN_MAX_AGE
-    reason = NOT_ANSWERED if status == "pending" else SYSTEM_ERROR
+    reason = NOT_ANSWERED if status == "pending" else CALL_DROPPED
     return await fail_call_once(
         log["id"], updates, (status,), reason=reason, follow_up=follow_up
     )
@@ -359,6 +366,17 @@ async def trigger_call(parent_id: str, user_id: str) -> dict[str, str]:
     parent = await owned_parent(parent_id, user_id)
     if not number_allowed(parent["phone_number"]):
         raise HTTPException(status_code=400, detail="Calls to this country are not allowed.")
+    # Before anything is spent: whoever presses the button may be in another time zone.
+    now = utc_now()
+    if not within_calling_hours(parent.get("timezone"), now):
+        local = to_local(now, parent.get("timezone")).strftime("%I:%M %p").lstrip("0")
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"It is {local} for {parent['name']} right now. "
+                "Calls are only placed between 7 AM and midnight their time."
+            ),
+        )
     if await calls_in_last_day(user_id) >= settings.MAX_DAILY_CALLS_PER_USER:
         raise HTTPException(
             status_code=429, detail="You have reached the daily call limit. Try again tomorrow."

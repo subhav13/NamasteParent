@@ -347,3 +347,15 @@ No problems found in the new commits or in the whole repository.
 
 1. R2-1 and R2-3 together, because both change how the dashboard reads the call history.
 2. R2-2, then R2-4.
+
+### Resolution of R2-1 to R2-4
+
+| Finding | What changed | Regression test |
+|---|---|---|
+| R2-1 | Both cards pick the check-in with `latestCheckIn`. The status card always shows when it was. After 48 hours it says how many days ago, and is no longer green. | `frontend/src/lib/health.test.ts`, "the status card" |
+| R2-2 | After a parent answers a call that breaks down on our side, they are rung once more, whether or not they pick up. Attempts that never reach the phone do not count. A new reason, `call_dropped`, marks a failure with the parent on the line. | `backend/tests/test_scheduler.py`, "retries after a call that broke down" |
+| R2-3 | `too_short` is shown as "Very short call". The "did not reach them" note appears only for `not_answered`. | `callStatus.test.ts`, `health.test.ts` |
+| R2-4 | A manual call outside 7 AM to midnight is refused with the parent's local time, before anything is spent. Call backs already had this check. | `backend/tests/test_calls.py`, `test_manual_call_respects_the_parents_clock` |
+
+The new tests were run against the code as reviewed: 12 backend and 5 frontend tests failed there. All 295
+backend and 33 frontend tests pass now. Issues #13 to #22 are unchanged.
