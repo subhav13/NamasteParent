@@ -132,8 +132,9 @@ reviewer's judgement. There is no live-call data behind them yet.
 
 **11. Call limits can be bypassed, and any country can be dialled**
 
-- **Cause:** the daily allowance belongs to the parent record, so deleting and re-adding a parent resets
-  it. Phone numbers are checked for format only.
+- **Cause:** the only allowance, 5 manual calls a month, belongs to the parent record, so deleting and
+  re-adding a parent resets it. There is no overall limit per user. Phone numbers are checked for format
+  only.
 - **Probe:** the allowance returned to 5 each time, and a satellite prefix (`+882`) was accepted.
 - **Fix:** count calls per user, including deleted parents. Add a setting for allowed country prefixes
   that defaults to `+91`. Tell people in the README to restrict sign-ups before hosting this publicly.

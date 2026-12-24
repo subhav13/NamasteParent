@@ -9,7 +9,7 @@ from pydantic import BaseModel, field_validator
 
 from app import database
 from app.logger import logger
-from app.services.call_manager import fail_call_once
+from app.services.call_manager import NOT_ANSWERED, SYSTEM_ERROR, fail_call_once
 from app.services.call_workers import is_nonrecoverable
 from app.services.recording_service import delete_recording
 from config import settings
@@ -95,7 +95,10 @@ async def _on_completed(log: dict, parent: dict, data: dict) -> None:
     if log["status"] == "pending":
         # Nobody ever joined the conversation.
         await fail_call_once(
-            log["id"], {"summary": "Call ended without a conversation."}, ("pending",)
+            log["id"],
+            {"summary": "Call ended without a conversation."},
+            ("pending",),
+            reason=NOT_ANSWERED,
         )
 
 
@@ -140,7 +143,10 @@ async def handle_status_callback(body: bytes) -> dict[str, str]:
         reason = "Call was not picked up" if status in UNANSWERED_STATUSES else "Call failed"
         message = f"{reason}. Status: {status}"
         if not await fail_call_once(
-            log_id, {"transcript": message, "summary": message}, ("pending", "in-progress")
+            log_id,
+            {"transcript": message, "summary": message},
+            ("pending", "in-progress"),
+            reason=NOT_ANSWERED if status in UNANSWERED_STATUSES else SYSTEM_ERROR,
         ):
             return {"status": "ignored", "reason": "already_finalized"}
         return {"status": "ok"}

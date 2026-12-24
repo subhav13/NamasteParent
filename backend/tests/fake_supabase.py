@@ -37,7 +37,8 @@ _DEFAULTS = {
                 "child_name": "", "medical_context": "", "call_frequency": "daily",
                 "timezone": "Asia/Kolkata"},
     "call_logs": {"status": "pending", "attempt_count": 1, "is_ad_hoc": False, "transcript": None,
-                  "summary": None, "extracted_data": None, "recording_url": None},
+                  "summary": None, "extracted_data": None, "recording_url": None,
+                  "failure_reason": None},
     "parent_dynamic_memory": {"call_count": 0, "rolling_short_term_context": ""},
 }
 

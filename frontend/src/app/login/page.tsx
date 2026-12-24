@@ -7,6 +7,7 @@ import { Brand } from "@/components/BrandLogo";
 import { ErrorNote, StatusNote } from "@/components/ui/Feedback";
 import { Field } from "@/components/ui/Field";
 import { styles } from "@/components/ui/styles";
+import { googleSignInEnabled } from "@/lib/signInOptions";
 import { getSupabase } from "@/lib/supabase";
 
 export default function LoginPage() {
@@ -80,9 +81,11 @@ export default function LoginPage() {
             {busy ? "Please wait…" : creating ? "Create account" : "Sign in"}
           </button>
         </form>
-        <button type="button" className={`${styles.secondary} w-full`} onClick={signInWithGoogle}>
-          Continue with Google
-        </button>
+        {googleSignInEnabled() && (
+          <button type="button" className={`${styles.secondary} w-full`} onClick={signInWithGoogle}>
+            Continue with Google
+          </button>
+        )}
         <button type="button" className={`${styles.quiet} w-full`} onClick={() => { setCreating(!creating); setError(""); setNotice(""); }}>
           {creating ? "I already have an account" : "Create a new account"}
         </button>

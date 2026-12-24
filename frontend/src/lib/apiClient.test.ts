@@ -69,7 +69,8 @@ describe("api client", () => {
   });
 
   it("explains why a call could not be placed", () => {
-    assert.match(callNowErrorMessage(new ApiError("x", 503)), /offline/);
+    // The server says why: agent offline, calls stopped or sign-in unavailable.
+    assert.equal(callNowErrorMessage(new ApiError("Calls are stopped.", 503)), "Calls are stopped.");
     assert.match(callNowErrorMessage(new ApiError("x", 409)), /already on a call/);
     assert.match(callNowErrorMessage(new ApiError("x", 403)), /no extra calls left/);
     assert.equal(callNowErrorMessage(new ApiError("Other", 500)), "Other");

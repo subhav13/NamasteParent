@@ -34,9 +34,6 @@ export function errorMessage(data: unknown, status: number): string {
 
 export function callNowErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.status === 503) {
-      return "The voice agent is offline, so no call was placed. Try again in a moment.";
-    }
     if (error.status === 409) return "They are already on a call. Wait for it to finish.";
     if (error.status === 403) return "There are no extra calls left this month.";
   }

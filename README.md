@@ -49,6 +49,7 @@ also need a [Sarvam](https://dashboard.sarvam.ai) API key and a [Piopiy](https:/
 and number.
 
 **1. Database.** In the Supabase SQL editor, run [`backend/migrations/001_schema.sql`](backend/migrations/001_schema.sql).
+Run it again after pulling changes; it is safe to repeat.
 
 **2. Backend.**
 
@@ -80,6 +81,17 @@ scheduled time. Only add people who have agreed to be called.
 No public URL is needed: the voice agent connects out to Piopiy, and the default scheduler runs inside the
 backend. If you do have one, point Piopiy's status webhook at `/api/calls/status-callback` with your
 `PIOPIY_WEBHOOK_SECRET` in the `x-webhook-secret` header. That reports busy and failed calls sooner.
+
+## Before you host it for others
+
+Every account can place phone calls that you pay for.
+
+- Turn off open sign-ups in Supabase (Authentication, "Allow new users to sign up") and create accounts
+  yourself.
+- Only numbers starting with `ALLOWED_PHONE_PREFIXES` (default `+91`) are called.
+- Each account is limited to `MAX_DAILY_CALLS_PER_USER` calls (default 30) in any 24 hours.
+
+These limit the damage from a misused account. They do not replace controlling who can sign up.
 
 ## Scheduling
 

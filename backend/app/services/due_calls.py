@@ -7,7 +7,7 @@ from typing import Any
 
 from app import database
 from app.logger import logger
-from app.services.call_manager import dial, fail_call_once
+from app.services.call_manager import SYSTEM_ERROR, dial, fail_call_once
 from app.services.call_workers import agent_connected, find_active_call_logs, is_nonrecoverable
 from app.services.communications_guard import (
     CommunicationsStoppedError,
@@ -86,6 +86,7 @@ async def _place_scheduled_call(parent: dict[str, Any]) -> bool:
         await fail_call_once(
             log_id,
             {"transcript": "The call could not be placed."},
+            reason=SYSTEM_ERROR,
             follow_up=not is_nonrecoverable(e),
         )
         return False

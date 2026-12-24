@@ -11,6 +11,7 @@ const TONES: Record<CallOutcome, string> = {
   "No answer": "bg-red-100 text-red-800",
   Rescheduled: "bg-blue-100 text-blue-900",
   "In progress": "bg-amber-100 text-amber-900",
+  "Call could not be completed": "bg-slate-200 text-slate-800",
 };
 
 interface Props {
@@ -21,7 +22,7 @@ interface Props {
 }
 
 export function CallItem({ parentId, log, timeZone, onRecordingDeleted }: Props) {
-  const outcome = callOutcome(log.status, log.dynamic_reschedule);
+  const outcome = callOutcome(log.status, log.dynamic_reschedule, log.failure_reason);
   const turns = parseTranscript(log.transcript);
   const callbackAt = log.dynamic_reschedule?.scheduled_for;
 

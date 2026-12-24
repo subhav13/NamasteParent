@@ -2,16 +2,27 @@ import type { CallLog, CallStatus, DynamicReschedule } from "./types";
 
 export const POLL_INTERVAL_MS = 5000;
 
-export type CallOutcome = "Completed" | "No answer" | "Rescheduled" | "In progress";
+export type CallOutcome =
+  | "Completed"
+  | "No answer"
+  | "Rescheduled"
+  | "In progress"
+  | "Call could not be completed";
 
 export function isActiveStatus(status: CallStatus): boolean {
   return status === "pending" || status === "in-progress" || status === "processing";
 }
 
-export function callOutcome(status: CallStatus, reschedule?: DynamicReschedule | null): CallOutcome {
+export function callOutcome(
+  status: CallStatus,
+  reschedule?: DynamicReschedule | null,
+  failureReason?: string | null,
+): CallOutcome {
   if (isActiveStatus(status)) return "In progress";
-  if (reschedule) return "Rescheduled";
-  return status === "completed" ? "Completed" : "No answer";
+  if (status === "completed") return reschedule ? "Rescheduled" : "Completed";
+  // A fault on our side must not read as a parent who did not pick up.
+  if (failureReason === "system_error") return "Call could not be completed";
+  return reschedule ? "Rescheduled" : "No answer";
 }
 
 export function hasActiveCall(logs: Pick<CallLog, "status">[]): boolean {

@@ -12,11 +12,15 @@ from app.logger import logger
 from app.schemas import BusyCallbackRequest, RetryCallRequest, TimeoutMonitorRequest
 from app.services.call_manager import (
     ACTIVE_STATUSES,
+    NOT_ANSWERED,
     RETRY_CHAIN_MAX_AGE,
+    SYSTEM_ERROR,
     adjust_ad_hoc_calls,
+    calls_in_last_day,
     dial,
     fail_call_once,
     is_retry_chain_cancelled,
+    number_allowed,
     process_call_result,
 )
 from app.services.communications_guard import (
@@ -26,6 +30,7 @@ from app.services.communications_guard import (
 from app.services.parent_service import owned_parent
 from app.services.post_call import had_conversation
 from app.utils.scheduling import local_day_start, parse_iso, utc_now, within_calling_hours
+from config import settings
 
 PENDING_STUCK_AFTER = timedelta(minutes=3)
 LIVE_STUCK_AFTER = timedelta(minutes=30)
@@ -172,7 +177,10 @@ async def execute_retry(payload: RetryCallRequest) -> dict:
         logger.error(f"[Calls] Retry dial failed ({type(e).__name__}).")
         # A transient failure uses up an attempt and the chain carries on with a new task.
         await fail_call_once(
-            log_id, {"summary": "Failed to trigger retry."}, follow_up=not is_nonrecoverable(e)
+            log_id,
+            {"summary": "Failed to trigger retry."},
+            reason=SYSTEM_ERROR,
+            follow_up=not is_nonrecoverable(e),
         )
         return _acknowledged("The call could not be placed.")
     return {"status": "success", "log_id": log_id}
@@ -233,7 +241,10 @@ async def execute_busy_callback(payload: BusyCallbackRequest) -> dict:
         logger.error(f"[Calls] Callback dial failed ({type(e).__name__}).")
         # A manual call gets its credit back now and is not retried, so it is refunded once.
         await fail_call_once(
-            log_id, {"summary": "Failed to trigger busy callback."}, follow_up=payload.is_ad_hoc
+            log_id,
+            {"summary": "Failed to trigger busy callback."},
+            reason=SYSTEM_ERROR,
+            follow_up=payload.is_ad_hoc,
         )
         if payload.is_ad_hoc:
             return _acknowledged("The call could not be placed.")
@@ -247,8 +258,10 @@ async def monitor_timeout(payload: TimeoutMonitorRequest) -> dict:
         log = await database.get_call_log(payload.call_log_id)
         if not log:
             return {"status": "not_found"}
+        # With the agent offline the parent may well have answered, to nobody.
+        reason = NOT_ANSWERED if agent_connected() else SYSTEM_ERROR
         if log["status"] != "pending" or not await fail_call_once(
-            payload.call_log_id, UNANSWERED, ("pending",)
+            payload.call_log_id, UNANSWERED, ("pending",), reason=reason
         ):
             return {"status": "ok", "reason": "call_was_answered"}
         return {"status": "ok", "reason": "marked_failed_and_processed"}
@@ -278,7 +291,10 @@ async def _close_stuck(log: dict[str, Any], age: timedelta) -> bool:
     updates = UNANSWERED if status == "pending" else {"summary": "The call did not finish."}
     # An old scheduled call is closed without starting a late retry chain.
     follow_up = bool(log.get("is_ad_hoc")) or age <= RETRY_CHAIN_MAX_AGE
-    return await fail_call_once(log["id"], updates, (status,), follow_up=follow_up)
+    reason = NOT_ANSWERED if status == "pending" else SYSTEM_ERROR
+    return await fail_call_once(
+        log["id"], updates, (status,), reason=reason, follow_up=follow_up
+    )
 
 
 async def recover_stuck_calls() -> int:
@@ -320,6 +336,12 @@ async def trigger_call(parent_id: str, user_id: str) -> dict[str, str]:
         raise HTTPException(status_code=503, detail="Outbound calls are currently stopped.") from e
     await _wait_for_agent()
     parent = await owned_parent(parent_id, user_id)
+    if not number_allowed(parent["phone_number"]):
+        raise HTTPException(status_code=400, detail="Calls to this country are not allowed.")
+    if await calls_in_last_day(user_id) >= settings.MAX_DAILY_CALLS_PER_USER:
+        raise HTTPException(
+            status_code=429, detail="You have reached the daily call limit. Try again tomorrow."
+        )
 
     try:
         active = await find_active_call_logs(parent_id)
@@ -345,7 +367,10 @@ async def trigger_call(parent_id: str, user_id: str) -> dict[str, str]:
         logger.error(f"[Calls] Manual dial failed ({type(e).__name__}).")
         # Never dialled: give the credit back, unless another path already closed this call.
         failed = await fail_call_once(
-            log_id, {"transcript": "The call could not be placed."}, follow_up=False
+            log_id,
+            {"transcript": "The call could not be placed."},
+            reason=SYSTEM_ERROR,
+            follow_up=False,
         )
         if failed:
             await process_call_result(parent_id, "failed", log_id, is_ad_hoc=True)

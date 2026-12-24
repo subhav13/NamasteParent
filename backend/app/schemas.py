@@ -147,6 +147,7 @@ class CallLogResponse(BaseModel):
     is_ad_hoc: bool = False
     transcript: str | None = None
     summary: str | None = None
+    failure_reason: str | None = None
     recording_url: str | None = None
     mood: str | None = None
     medicine_status: str | None = None

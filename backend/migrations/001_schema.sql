@@ -60,6 +60,9 @@ CREATE TABLE IF NOT EXISTS public.call_logs (
     created_at     timestamptz NOT NULL DEFAULT now()
 );
 
+-- Added after the table: ALTER keeps a second run of this file working on an older database.
+ALTER TABLE public.call_logs ADD COLUMN IF NOT EXISTS failure_reason text;
+
 CREATE INDEX IF NOT EXISTS idx_call_logs_parent_created
     ON public.call_logs (parent_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_call_logs_status ON public.call_logs (status);

@@ -44,7 +44,7 @@ export function ParentListCard({ parent, selected, onSelect, onSchedule, onCallP
         {latest ? (
           <>
             <p className="font-bold text-slate-700">
-              {callOutcome(latest.status, latest.extracted_data?.dynamic_reschedule)} · {formatWhen(new Date(latest.created_at), zone)}
+              {callOutcome(latest.status, latest.extracted_data?.dynamic_reschedule, latest.failure_reason)} · {formatWhen(new Date(latest.created_at), zone)}
               {mood && ` · ${moodEmoji(mood)} ${mood}`}
             </p>
             {latest.summary && <p className="mt-1 line-clamp-3 break-words text-slate-600">{latest.summary}</p>}

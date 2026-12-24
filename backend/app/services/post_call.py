@@ -7,7 +7,11 @@ from app.logger import logger
 from app.schemas import HealthReport
 from app.services.call_manager import (
     ACTIVE_STATUSES,
+    NOT_ANSWERED,
+    PARENT_BUSY,
     RETRY_CHAIN_CANCELLED_KEY,
+    SYSTEM_ERROR,
+    TOO_SHORT,
     advance_next_call,
     fail_call_once,
     schedule_busy_callback_task,
@@ -224,13 +228,18 @@ async def finalize_call(
             await _withdraw_recording(parent_id, call_id)
 
         if voicemail:
-            await fail_call_once(call_id, {"summary": "Call went to voicemail or was unanswered."})
+            await fail_call_once(
+                call_id,
+                {"summary": "Call went to voicemail or was unanswered."},
+                reason=NOT_ANSWERED,
+            )
         elif dynamic_reschedule:
             callback_queued = await _queue_callback(log, parent_id, dynamic_reschedule)
             # A callback replaces the retry chain, so there is no follow-up when one is queued.
             await fail_call_once(
                 call_id,
                 _busy_result(dynamic_reschedule, callback_queued, transcript, answered),
+                reason=PARENT_BUSY if callback_queued else SYSTEM_ERROR,
                 follow_up=not callback_queued,
             )
         elif success:
@@ -241,9 +250,12 @@ async def finalize_call(
             await fail_call_once(
                 call_id,
                 {"summary": "The call could not be completed.", "transcript": transcript},
+                reason=SYSTEM_ERROR,
             )
         else:
-            await fail_call_once(call_id, {"summary": "Call was too short to be meaningful."})
+            await fail_call_once(
+                call_id, {"summary": "Call was too short to be meaningful."}, reason=TOO_SHORT
+            )
     except Exception as e:
         logger.error(f"[PostCall] Processing call {call_id} failed ({type(e).__name__}).")
         try:
@@ -260,7 +272,11 @@ async def finalize_call(
                 )
             else:
                 await fail_call_once(
-                    call_id, updates, ACTIVE_STATUSES, follow_up=not callback_queued
+                    call_id,
+                    updates,
+                    ACTIVE_STATUSES,
+                    reason=SYSTEM_ERROR,
+                    follow_up=not callback_queued,
                 )
         except Exception as inner:
             logger.error(f"[PostCall] Could not close call {call_id} ({type(inner).__name__}).")
@@ -270,6 +286,8 @@ async def abort_call(call_id: str, parent_id: str | None, reason: str) -> None:
     """A session that could not run. Marks the call failed. Never raises."""
     logger.warning(f"[PostCall] Aborting call {call_id} for parent {parent_id}: {reason}")
     try:
-        await fail_call_once(call_id, {"summary": "The call could not be completed."})
+        await fail_call_once(
+            call_id, {"summary": "The call could not be completed."}, reason=SYSTEM_ERROR
+        )
     except Exception as e:
         logger.error(f"[PostCall] Abort of call {call_id} failed ({type(e).__name__}).")

@@ -29,6 +29,12 @@ def _bearer(authorization: str | None) -> str:
     return token.strip()
 
 
+def _token_rejected(error: Exception) -> bool:
+    """True only when the auth service looked at the token and said no."""
+    status = getattr(error, "status", None)
+    return isinstance(status, int) and 400 <= status < 500 and status not in (408, 429)
+
+
 def _fetch_auth_user(token: str):
     client = create_client(settings.SUPABASE_URL, settings.SUPABASE_PUBLISHABLE_KEY)
     return client.auth.get_user(token)
@@ -52,7 +58,12 @@ async def get_current_user_id(authorization: Annotated[str | None, Header()] = N
         raise
     except Exception as e:
         logger.warning(f"[Auth] Token validation failed ({type(e).__name__}).")
-        raise _unauthorized() from e
+        if _token_rejected(e):
+            raise _unauthorized() from e
+        # An outage must not look like a bad token: the dashboard signs out on a 401.
+        raise HTTPException(
+            status_code=503, detail="Sign-in could not be checked. Please try again."
+        ) from e
     if row and row.data and row.data.get("deleted_at"):
         raise _unauthorized()
     return user_id

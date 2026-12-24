@@ -10,6 +10,7 @@ from app.logger import logger
 from app.services.piopiy_calls import place_parent_call
 from app.services.task_queue import enqueue
 from app.utils.scheduling import calculate_next_call, parse_iso, utc_now
+from config import settings
 
 MAX_ATTEMPTS = 5
 RETRY_DELAY_SECONDS = 12 * 60
@@ -19,6 +20,37 @@ ACTIVE_STATUSES = ("pending", "in-progress", "processing")
 # Five retries 12 minutes apart take about an hour; the margin covers slow workers.
 RETRY_CHAIN_MAX_AGE = timedelta(hours=3)
 RETRY_CHAIN_CANCELLED_KEY = "retry_chain_cancelled"
+
+# Why a call failed, stored with it: the dashboard must not blame the parent for our faults.
+NOT_ANSWERED = "not_answered"
+TOO_SHORT = "too_short"
+PARENT_BUSY = "parent_busy"
+SYSTEM_ERROR = "system_error"
+
+
+class CallNotAllowed(ValueError):
+    """A guard on outgoing calls said no. Trying again will not help."""
+
+
+def number_allowed(number: str) -> bool:
+    return number.startswith(settings.allowed_phone_prefixes)
+
+
+async def calls_in_last_day(user_id: str) -> int:
+    """Call records across all of a user's family members, removed ones included."""
+    parents = await database.execute(
+        database.table("parents").select("id").eq("user_id", user_id)
+    )
+    if not parents.data:
+        return 0
+    logs = await database.execute(
+        database.table("call_logs")
+        .select("id")
+        .in_("parent_id", [p["id"] for p in parents.data])
+        .gte("created_at", (utc_now() - timedelta(days=1)).isoformat())
+        .limit(settings.MAX_DAILY_CALLS_PER_USER + 1)
+    )
+    return len(logs.data or [])
 
 
 async def schedule_call_retry(
@@ -75,7 +107,15 @@ async def schedule_timeout_monitor(
 
 
 async def dial(parent: dict[str, Any], log_id: str, *, is_ad_hoc: bool, attempt_count: int) -> None:
-    """Place a call whose pending log exists, then watch for an unanswered ring."""
+    """Place a call whose pending log exists, then watch for an unanswered ring.
+
+    Every outgoing call goes through here, so this is where the guards are.
+    """
+    if not number_allowed(parent["phone_number"]):
+        raise CallNotAllowed("This number is outside ALLOWED_PHONE_PREFIXES.")
+    # The pending log is already counted, hence "more than".
+    if await calls_in_last_day(parent["user_id"]) > settings.MAX_DAILY_CALLS_PER_USER:
+        raise CallNotAllowed("The daily call limit is used up.")
     await place_parent_call(parent, log_id, is_ad_hoc=is_ad_hoc, attempt_count=attempt_count)
     await schedule_timeout_monitor(log_id)
 
@@ -220,6 +260,7 @@ async def fail_call_once(
     updates: dict[str, Any],
     from_statuses: tuple[str, ...] = ACTIVE_STATUSES,
     *,
+    reason: str,
     follow_up: bool = True,
 ) -> bool:
     """Mark a call failed only if it is still in one of `from_statuses`.
@@ -229,7 +270,7 @@ async def fail_call_once(
     response = await database.with_retries(
         lambda: database.execute(
             database.table("call_logs")
-            .update({**updates, "status": "failed"})
+            .update({**updates, "status": "failed", "failure_reason": reason})
             .eq("id", call_id)
             .in_("status", list(from_statuses))
         )

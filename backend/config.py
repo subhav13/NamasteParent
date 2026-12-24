@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     CORS_ORIGINS: str = "http://localhost:3000"
     GLOBAL_COMMUNICATIONS_STOP: bool = False
     MAX_WEEKLY_RESCHEDULES: int = 3
+    # Guards on who can be called and how often: every call is billed to whoever runs this.
+    ALLOWED_PHONE_PREFIXES: str = "+91"  # comma separated; "+" allows every country
+    MAX_DAILY_CALLS_PER_USER: int = 30  # any 24 hours, all family members, retries included
 
     # Supabase
     SUPABASE_URL: str
@@ -72,6 +75,10 @@ class Settings(BaseSettings):
     @property
     def cors_origins(self) -> list[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+
+    @property
+    def allowed_phone_prefixes(self) -> tuple[str, ...]:
+        return tuple(x.strip() for x in self.ALLOWED_PHONE_PREFIXES.split(",") if x.strip())
 
     @property
     def agent_uuid(self) -> Optional[str]:

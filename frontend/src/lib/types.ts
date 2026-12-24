@@ -13,6 +13,7 @@ export interface LatestCall {
   created_at: string;
   status: CallStatus;
   summary?: string | null;
+  failure_reason?: string | null;
   extracted_data?: {
     mood?: string | null;
     dynamic_reschedule?: DynamicReschedule | null;
@@ -42,6 +43,7 @@ export interface CallLog {
   attempt_count?: number;
   transcript?: string | null;
   summary?: string | null;
+  failure_reason?: string | null;
   recording_url?: string | null;
   mood?: string | null;
   medicine_status?: string | null;

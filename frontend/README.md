@@ -10,8 +10,10 @@ npm ci
 npm run dev                  # http://localhost:3000
 ```
 
-It needs the backend from `../backend` and your own Supabase project. For Google sign-in, enable the
-provider in Supabase Auth and add your dashboard URL to the allowed redirect URLs.
+It needs the backend from `../backend` and your own Supabase project.
+
+Sign-in is by email and password. To add Google, enable the provider in Supabase Auth, add your dashboard
+URL to the allowed redirect URLs, then set `NEXT_PUBLIC_ENABLE_GOOGLE_SIGN_IN=true`.
 
 ## Check
 

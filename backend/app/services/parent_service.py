@@ -9,7 +9,7 @@ from postgrest.exceptions import APIError
 from app import database
 from app.logger import logger
 from app.schemas import CallLogResponse, ParentCreate, ParentUpdate
-from app.services.call_manager import mark_active_retry_chain_cancelled
+from app.services.call_manager import mark_active_retry_chain_cancelled, number_allowed
 from app.utils.scheduling import calculate_next_call, local_day_start, parse_iso, utc_now
 from config import settings
 
@@ -59,13 +59,37 @@ def _write_error(error: APIError) -> HTTPException:
     return HTTPException(status_code=500, detail="Could not save the parent.")
 
 
+def _check_destination(phone_number: str) -> None:
+    if not number_allowed(phone_number):
+        prefixes = " or ".join(settings.allowed_phone_prefixes)
+        raise HTTPException(
+            status_code=400, detail=f"Calls can only be placed to numbers starting with {prefixes}."
+        )
+
+
+async def _spent_allowance(phone_number: str, user_id: str) -> dict[str, Any]:
+    """Removing someone and adding them again must not refill their manual calls."""
+    response = await database.execute(
+        database.table("parents")
+        .select("ad_hoc_calls_remaining, ad_hoc_reset_month")
+        .eq("user_id", user_id)
+        .eq("phone_number", phone_number)
+        .order("created_at", desc=True)
+        .limit(1)
+    )
+    previous = response.data[0] if response.data else {}
+    return {k: v for k, v in previous.items() if k.startswith("ad_hoc_") and v is not None}
+
+
 async def create_parent(payload: ParentCreate, user_id: str) -> dict[str, Any]:
+    _check_destination(payload.phone_number)
     row = payload.model_dump(exclude={"consent_confirmed"})
     row |= {
         "user_id": user_id,
         "verification_status": "verified",
         "consent_confirmed_at": utc_now().isoformat(),
     }
+    row |= await _spent_allowance(payload.phone_number, user_id)
     next_call = calculate_next_call(
         payload.call_frequency, payload.daily_call_time, payload.timezone
     )
@@ -123,6 +147,7 @@ async def update_parent(parent_id: str, payload: ParentUpdate, user_id: str) -> 
     consent = changes.pop("consent_confirmed", None)
 
     if changes.get("phone_number") not in (None, parent["phone_number"]):
+        _check_destination(changes["phone_number"])
         if consent is not True:
             raise HTTPException(
                 status_code=400,
