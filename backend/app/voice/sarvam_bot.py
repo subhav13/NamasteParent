@@ -1,0 +1,114 @@
+"""The Sarvam voice pipeline: all three models on one phone call.
+
+phone audio -> Silero VAD -> Saaras (STT) -> Sarvam 105B (LLM) -> Bulbul (TTS) -> phone audio
+"""
+
+from piopiy.audio.vad.silero import SileroVADAnalyzer
+from piopiy.audio.vad.vad_analyzer import VADParams
+from piopiy.frames.frames import TTSSpeakFrame
+from piopiy.processors.aggregators.llm_context import LLMContext
+from piopiy.processors.aggregators.llm_response_universal import (
+    LLMContextAggregatorPair,
+    LLMUserAggregatorParams,
+)
+from piopiy.transports.base_transport import BaseTransport
+from piopiy.transports.services.telecmi import TelecmiParams
+from piopiy.turns.user_stop.transcription_user_turn_stop_strategy import (
+    TranscriptionUserTurnStopStrategy,
+)
+from piopiy.turns.user_turn_strategies import UserTurnStrategies
+
+from app.voice.pipeline import (
+    SAMPLE_RATE_IN,
+    SAMPLE_RATE_OUT,
+    VoicePipeline,
+    build_task,
+    capture_assistant_turns,
+)
+from app.voice.prompts import build_greeting, build_system_prompt
+from app.voice.sarvam_services import (
+    BulbulTTSService,
+    SaarasRealtimeSTTService,
+    SarvamLLMService,
+)
+from app.voice.session import BotSpeechTap, CallSession, UserTranscriptTap
+from app.voice.tools import TOOLS, register_tools
+from config import settings
+
+VAD_STOP_SECONDS = 0.7
+
+
+def build_sarvam_pipeline(session: CallSession, transport: BaseTransport) -> VoicePipeline:
+    # Speech to text: Saaras, with turn boundaries sent by the local VAD.
+    stt = SaarasRealtimeSTTService(
+        api_key=settings.SARVAM_API_KEY,
+        model=settings.SARVAM_STT_MODEL,  # saaras:v4
+        language_code=settings.SARVAM_LANGUAGE,
+        mode=settings.SARVAM_STT_MODE,
+    )
+    # Conversation and tool calls: Sarvam 105B.
+    llm = SarvamLLMService(
+        api_key=settings.SARVAM_API_KEY,
+        model=settings.SARVAM_LLM_MODEL,
+        base_url=settings.SARVAM_LLM_BASE_URL,  # POST /v2/chat/completions
+        session=session,
+    )
+    # Speech: Bulbul.
+    tts = BulbulTTSService(
+        api_key=settings.SARVAM_API_KEY,
+        model=settings.SARVAM_TTS_MODEL,  # bulbul:v4-flash
+        voice=settings.SARVAM_TTS_VOICE,
+        language_code="hi-IN"
+        if settings.SARVAM_LANGUAGE in ("auto", "unknown")
+        else settings.SARVAM_LANGUAGE,
+    )
+
+    register_tools(llm, session)
+    context = LLMContext(
+        [{"role": "system", "content": build_system_prompt(session.parent_context)}],
+        tools=TOOLS,
+    )
+    aggregators = LLMContextAggregatorPair(
+        context,
+        user_params=LLMUserAggregatorParams(
+            user_turn_strategies=UserTurnStrategies(
+                stop=[TranscriptionUserTurnStopStrategy(timeout=0.2)]
+            )
+        ),
+    )
+    capture_assistant_turns(aggregators.assistant(), session)
+
+    task = build_task(
+        [
+            transport.input(),
+            stt,
+            UserTranscriptTap(session),
+            aggregators.user(),
+            llm,
+            tts,
+            transport.output(),
+            BotSpeechTap(session),
+            aggregators.assistant(),
+        ]
+    )
+
+    async def greet() -> None:
+        # The greeting is fixed text, so record it here instead of asking the model.
+        greeting = build_greeting(session.parent_context)
+        context.add_message({"role": "assistant", "content": greeting})
+        session.add_line("Assistant", greeting)
+        session.last_assistant_text = greeting
+        await task.queue_frame(TTSSpeakFrame(greeting))
+
+    return VoicePipeline(task=task, greet=greet)
+
+
+def transport_params() -> TelecmiParams:
+    """Phone audio settings. Silero VAD is the single authority on turn boundaries."""
+    return TelecmiParams(
+        audio_in_enabled=True,
+        audio_out_enabled=True,
+        audio_in_sample_rate=SAMPLE_RATE_IN,
+        audio_out_sample_rate=SAMPLE_RATE_OUT,
+        vad_analyzer=SileroVADAnalyzer(params=VADParams(stop_secs=VAD_STOP_SECONDS)),
+    )

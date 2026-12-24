@@ -1,0 +1,243 @@
+"""Call lifecycle: the signaling connection and one session per phone call."""
+
+import asyncio
+import importlib
+
+from piopiy.agent import Agent
+from piopiy.transports.services.telecmi import TelecmiTransport
+
+from app import database
+from app import logger as app_logger
+from app.logger import logger
+from app.utils.scheduling import local_day_start
+from app.voice.gemini_live_bot import build_gemini_pipeline
+from app.voice.hangup import HangupManager
+from app.voice.heuristics import already_rescheduled_today
+from app.voice.sarvam_bot import build_sarvam_pipeline, transport_params
+from app.voice.session import CallSession
+from config import settings
+
+MAX_CALL_SECONDS = 15 * 60
+GREETING_DELAY_SECONDS = 0.5
+BACKOFF_INITIAL_SECONDS = 5
+BACKOFF_MAX_SECONDS = 60
+OPEN_STATUSES = (None, "pending", "in-progress")
+
+_agent: "SignalingAgent | None" = None
+# Keeps finalisation tasks alive when the session that started them is cancelled.
+_finishing: set[asyncio.Task] = set()
+
+
+def resolve_provider() -> str:
+    """The configured provider, or the other one if only its key is present."""
+    keys = {"sarvam": settings.SARVAM_API_KEY, "gemini_live": settings.GEMINI_API_KEY}
+    preferred = settings.VOICE_PROVIDER
+    if keys[preferred]:
+        return preferred
+    for provider, key in keys.items():
+        if key:
+            logger.warning(f"[Voice] {preferred} has no API key. Falling back to {provider}.")
+            return provider
+    raise RuntimeError("No voice provider key: set SARVAM_API_KEY or GEMINI_API_KEY.")
+
+
+def validate_voice_config() -> None:
+    if not settings.AGENT_ID or not settings.AGENT_TOKEN:
+        raise RuntimeError("AGENT_ID and AGENT_TOKEN are required to run the voice agent.")
+    expected = settings.EXPECTED_AGENT_ID
+    if expected and expected.split("@")[0] != settings.agent_uuid:
+        raise RuntimeError("AGENT_ID does not match EXPECTED_AGENT_ID.")
+    resolve_provider()
+
+
+async def create_session(
+    call_id: str,
+    agent_id: str,
+    from_number: str,
+    to_number: str,
+    metadata: dict | None = None,
+    **kwargs,
+) -> None:
+    """Invoked by the Piopiy SDK for each call that reaches this agent."""
+    metadata = metadata if isinstance(metadata, dict) else {}
+    parent_id = metadata.get("parent_id")
+    hangup = HangupManager(call_id)
+    if not parent_id:
+        logger.warning(f"[Voice] Rejecting call {call_id}: it was not placed by this service.")
+        await hangup.hang_up()
+        return
+    await _Call(str(metadata.get("log_id") or call_id), parent_id, hangup).run()
+
+
+class _Call:
+    def __init__(self, log_id: str, parent_id: str, hangup: HangupManager):
+        self.log_id = log_id
+        self.parent_id = parent_id
+        self.hangup = hangup
+        self.session: CallSession | None = None
+        self.failed = False
+        self.already_finished = False
+
+    async def run(self) -> None:
+        try:
+            await self._converse()
+        except Exception as e:
+            self.failed = True
+            logger.error(f"[Voice] Session for call {self.log_id} failed ({type(e).__name__}).")
+        finally:
+            # Runs even when the SDK cancels the session.
+            task = asyncio.create_task(self._conclude())
+            _finishing.add(task)
+            task.add_done_callback(_finishing.discard)
+            await asyncio.shield(task)
+
+    async def _converse(self) -> None:
+        log = await database.get_call_log(self.log_id)
+        if log and log.get("status") not in OPEN_STATUSES:
+            logger.warning(f"[Voice] Call {self.log_id} is already closed; not talking.")
+            self.already_finished = True
+            return
+        await database.update_call_log(self.log_id, {"status": "in-progress"})
+        # Without the parent's details there is no conversation to have: this raises.
+        context = await _load_parent_context(self.parent_id)
+        session = CallSession(
+            call_id=self.hangup.call_id,
+            log_id=self.log_id,
+            parent_context=context,
+            rescheduled_earlier_today=await _rescheduled_today(context),
+        )
+
+        transport = TelecmiTransport(params=transport_params())
+        build = build_sarvam_pipeline if resolve_provider() == "sarvam" else build_gemini_pipeline
+        voice = build(session, transport)
+        self.session = session
+        session.hang_up = self.hangup.hang_up
+        session.stop = voice.stop
+        greeted = False
+
+        @transport.event_handler("on_first_participant_joined")
+        async def on_joined(*_):
+            nonlocal greeted
+            if not greeted:
+                greeted = True
+                await asyncio.sleep(GREETING_DELAY_SECONDS)
+                await voice.greet()
+
+        @transport.event_handler("on_participant_disconnected")
+        async def on_left(*_):
+            await voice.stop()
+
+        @voice.task.event_handler("on_pipeline_error")
+        async def on_error(_task, frame):
+            if frame.fatal:
+                self.failed = True
+
+        async def limit_length():
+            await asyncio.sleep(MAX_CALL_SECONDS)
+            logger.warning(f"[Voice] Call {self.log_id} reached the maximum length.")
+            await self.hangup.hang_up()
+            await voice.stop()
+
+        timer = asyncio.create_task(limit_length())
+        try:
+            await voice.run()
+        finally:
+            timer.cancel()
+
+    async def _conclude(self) -> None:
+        # Fallback: a finished or crashed pipeline must never leave the line open.
+        await self.hangup.hang_up()
+        if self.already_finished:
+            return
+        try:
+            # Imported late: post-call processing pulls in the text models.
+            post_call = importlib.import_module("app.services.post_call")
+            session = self.session
+            heard = session and any(line.startswith("User:") for line in session.transcript)
+            if session is None or (self.failed and not heard):
+                await post_call.abort_call(self.log_id, self.parent_id, "voice_session_failed")
+                return
+            await post_call.finalize_call(
+                self.log_id,
+                session.parent_context,
+                "\n".join(session.transcript),
+                accepted_metrics=session.accepted_metrics,
+                dynamic_reschedule=session.dynamic_reschedule,
+                voicemail=session.voicemail,
+            )
+        except Exception as e:
+            logger.error(f"[Voice] Could not close call {self.log_id} ({type(e).__name__}).")
+
+
+async def _load_parent_context(parent_id: str) -> dict:
+    context = dict(await database.get_parent_context(parent_id))
+    try:
+        memory = await database.get_parent_memory(parent_id)
+        context["memory"] = memory.get("rolling_short_term_context") or ""
+    except Exception as e:
+        logger.warning(f"[Voice] No memory for this call ({type(e).__name__}).")
+    context["today_metrics"] = await database.get_today_metrics(
+        parent_id, context.get("timezone") or "Asia/Kolkata"
+    )
+    return context
+
+
+async def _rescheduled_today(context: dict) -> bool:
+    try:
+        since = local_day_start(context.get("timezone")).isoformat()
+        return already_rescheduled_today(await database.get_calls_since(context["id"], since))
+    except Exception as e:
+        logger.warning(f"[Voice] Could not check earlier call backs ({type(e).__name__}).")
+        return False
+
+
+class SignalingAgent(Agent):
+    """The SDK agent, without its takeover of process signals and logging."""
+
+    def __init__(self):
+        super().__init__(
+            agent_id=settings.AGENT_ID,
+            agent_token=settings.AGENT_TOKEN,
+            create_session=create_session,
+            signaling_url=settings.PIOPIY_SIGNALING_URL,
+            debug=settings.AGENT_DEBUG,
+        )
+        # The base class replaces every log sink: run the app's logging setup again.
+        importlib.reload(app_logger)
+        self.was_connected = False
+
+    async def connect(self) -> None:
+        # No signal handlers: the web server owns SIGINT and SIGTERM.
+        await self.sio.connect(
+            self.signaling_url,
+            auth={"agent_id": self.agent_id, "token": self.agent_token},
+        )
+        self.was_connected = True
+        logger.info("[Voice] Connected to signaling.")
+        await self.sio.wait()
+
+
+def is_agent_connected() -> bool:
+    return bool(_agent and _agent.sio.connected)
+
+
+async def start_agent() -> None:
+    """Stay connected to signaling until cancelled."""
+    global _agent
+    delay = BACKOFF_INITIAL_SECONDS
+    while True:
+        _agent = None
+        try:
+            _agent = SignalingAgent()
+            await _agent.connect()
+        except asyncio.CancelledError:
+            if _agent:
+                await _agent.shutdown()
+            raise
+        except Exception as e:
+            logger.error(f"[Voice] Signaling connection failed ({type(e).__name__}).")
+        if _agent and _agent.was_connected:
+            delay = BACKOFF_INITIAL_SECONDS
+        logger.warning(f"[Voice] Reconnecting to signaling in {delay} s.")
+        await asyncio.sleep(delay)
+        delay = min(delay * 2, BACKOFF_MAX_SECONDS)
