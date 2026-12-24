@@ -7,6 +7,7 @@ from typing import Any
 
 from app import database
 from app.logger import logger
+from app.services import local_scheduler
 from app.services.piopiy_calls import place_parent_call
 from app.services.task_queue import enqueue
 from app.utils.scheduling import calculate_next_call, parse_iso, utc_now
@@ -53,18 +54,75 @@ async def calls_in_last_day(user_id: str) -> int:
     return len(logs.data or [])
 
 
+# A follow-up is a later call: a retry, or the call back a busy parent asked for. When it is due
+# is stored on the call that led to it, so a restart cannot lose it.
+Task = tuple[str, dict[str, Any], str | None]  # worker path, payload, name
+
+
+def _retry_task(parent_id: str, attempt_number: int, failed_call_id: str | None) -> Task:
+    payload = {
+        "parent_id": parent_id,
+        "attempt_number": attempt_number,
+        "failed_call_id": failed_call_id,
+    }
+    name = f"retry-{failed_call_id}" if failed_call_id else None
+    return "/api/calls/execute-retry", payload, name
+
+
+def _callback_task(
+    parent_id: str,
+    delay_minutes: int,
+    reason: str,
+    is_ad_hoc: bool,
+    originating_call_id: str | None,
+) -> Task:
+    # Deterministic per originating call, so repeated triggers queue one callback while a
+    # corrected delay still gets its own task.
+    if originating_call_id:
+        seed = f"{parent_id}-{originating_call_id}-{delay_minutes}"
+    else:
+        seed = f"{parent_id}-{int(time.time() // 3600)}"
+    payload = {
+        "parent_id": parent_id,
+        "delay_minutes": delay_minutes,
+        "reason": reason,
+        "is_ad_hoc": is_ad_hoc,
+        "originating_call_id": originating_call_id,
+    }
+    name = f"busy-{hashlib.sha256(seed.encode()).hexdigest()[:32]}"
+    return "/api/calls/execute-busy-callback", payload, name
+
+
+async def set_follow_up(call_id: str, due_in_seconds: float | None) -> None:
+    """Store when this call's follow-up is due, or that nothing is waiting (None)."""
+    due = None
+    if due_in_seconds is not None:
+        due = (utc_now() + timedelta(seconds=due_in_seconds)).isoformat()
+    try:
+        await database.with_retries(
+            lambda: database.update_call_log(call_id, {"next_retry_at": due})
+        )
+    except Exception as e:
+        logger.error(f"[CallManager] Could not record the follow-up ({type(e).__name__}).")
+
+
+async def _queue_follow_up(task: Task, delay_seconds: int, origin_id: str | None) -> bool:
+    path, payload, name = task
+    if origin_id:  # stored first: a crash between the two leaves something to resume
+        await set_follow_up(origin_id, delay_seconds)
+    queued = await enqueue(path, payload, delay_seconds, dedup_name=name)
+    if origin_id and not queued:
+        await set_follow_up(origin_id, None)
+    return queued
+
+
 async def schedule_call_retry(
     parent_id: str, attempt_number: int, failed_call_id: str | None = None
 ) -> bool:
-    return await enqueue(
-        "/api/calls/execute-retry",
-        {
-            "parent_id": parent_id,
-            "attempt_number": attempt_number,
-            "failed_call_id": failed_call_id,
-        },
+    return await _queue_follow_up(
+        _retry_task(parent_id, attempt_number, failed_call_id),
         RETRY_DELAY_SECONDS,
-        dedup_name=f"retry-{failed_call_id}" if failed_call_id else None,
+        failed_call_id,
     )
 
 
@@ -75,24 +133,41 @@ async def schedule_busy_callback_task(
     is_ad_hoc: bool = False,
     originating_call_id: str | None = None,
 ) -> bool:
-    # Deterministic per originating call, so repeated triggers queue one callback while a
-    # corrected delay still gets its own task.
-    if originating_call_id:
-        seed = f"{parent_id}-{originating_call_id}-{delay_minutes}"
-    else:
-        seed = f"{parent_id}-{int(time.time() // 3600)}"
-    return await enqueue(
-        "/api/calls/execute-busy-callback",
-        {
-            "parent_id": parent_id,
-            "delay_minutes": delay_minutes,
-            "reason": reason,
-            "is_ad_hoc": is_ad_hoc,
-            "originating_call_id": originating_call_id,
-        },
+    return await _queue_follow_up(
+        _callback_task(parent_id, delay_minutes, reason, is_ad_hoc, originating_call_id),
         delay_minutes * 60,
-        dedup_name=f"busy-{hashlib.sha256(seed.encode()).hexdigest()[:32]}",
+        originating_call_id,
     )
+
+
+async def resume_follow_ups() -> int:
+    """Start a timer for every stored follow-up that has none, as after a restart.
+
+    Only for the local scheduler; Cloud Tasks keeps its own queue. Returns how many are waiting.
+    """
+    now = utc_now()
+    response = await database.execute(
+        database.table("call_logs")
+        .select("id, parent_id, attempt_count, is_ad_hoc, extracted_data, next_retry_at")
+        .eq("status", "failed")
+        .gte("next_retry_at", (now - RETRY_CHAIN_MAX_AGE).isoformat())  # too late is too late
+    )
+    for log in response.data or []:
+        reschedule = (log.get("extracted_data") or {}).get("dynamic_reschedule")
+        if reschedule:
+            task = _callback_task(
+                log["parent_id"],
+                reschedule.get("delay_minutes", 30),
+                reschedule.get("reason", "busy_callback"),
+                bool(log.get("is_ad_hoc")),
+                log["id"],
+            )
+        else:
+            task = _retry_task(log["parent_id"], (log.get("attempt_count") or 1) + 1, log["id"])
+        path, payload, name = task
+        delay = max(0.0, (parse_iso(log["next_retry_at"]) - now).total_seconds())
+        local_scheduler.schedule(path, payload, delay, name)  # a no-op if already waiting
+    return len(response.data or [])
 
 
 async def schedule_timeout_monitor(

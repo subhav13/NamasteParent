@@ -62,6 +62,10 @@ CREATE TABLE IF NOT EXISTS public.call_logs (
 
 -- Added after the table: ALTER keeps a second run of this file working on an older database.
 ALTER TABLE public.call_logs ADD COLUMN IF NOT EXISTS failure_reason text;
+-- When the retry or call back that follows this call is due. NULL: nothing is waiting.
+ALTER TABLE public.call_logs ADD COLUMN IF NOT EXISTS next_retry_at timestamptz;
+CREATE INDEX IF NOT EXISTS idx_call_logs_next_retry
+    ON public.call_logs (next_retry_at) WHERE next_retry_at IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_call_logs_parent_created
     ON public.call_logs (parent_id, created_at DESC);

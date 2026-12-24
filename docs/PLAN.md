@@ -84,5 +84,5 @@ Next.js dashboard ──JWT──> FastAPI ──> Supabase (Postgres, Auth, RLS
 
 - No live phone call is made in CI. Sarvam and Piopiy behaviour is tested against mocked sockets built
   from the published API reference. A live call needs the maintainer's keys and a consenting recipient.
-- The local scheduler keeps timers in memory. After a restart, a sweep recovers calls that were left
-  pending, but retries that were waiting in memory are lost until the next scheduled call.
+- The local scheduler keeps timers in memory. Waiting retries and call backs are also stored on their
+  call records and resume after a restart. One more than three hours overdue is dropped.

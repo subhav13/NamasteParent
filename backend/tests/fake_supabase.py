@@ -38,7 +38,7 @@ _DEFAULTS = {
                 "timezone": "Asia/Kolkata"},
     "call_logs": {"status": "pending", "attempt_count": 1, "is_ad_hoc": False, "transcript": None,
                   "summary": None, "extracted_data": None, "recording_url": None,
-                  "failure_reason": None},
+                  "failure_reason": None, "next_retry_at": None},
     "parent_dynamic_memory": {"call_count": 0, "rolling_short_term_context": ""},
 }
 

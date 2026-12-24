@@ -22,6 +22,7 @@ from app.services.call_manager import (
     is_retry_chain_cancelled,
     number_allowed,
     process_call_result,
+    set_follow_up,
 )
 from app.services.communications_guard import (
     CommunicationsStoppedError,
@@ -150,6 +151,13 @@ async def _retry_is_moot(parent: dict[str, Any]) -> str | None:
 
 
 async def execute_retry(payload: RetryCallRequest) -> dict:
+    response = await _run_retry(payload)  # raising means: deliver this task again
+    if payload.failed_call_id:
+        await set_follow_up(payload.failed_call_id, None)
+    return response
+
+
+async def _run_retry(payload: RetryCallRequest) -> dict:
     parent, response = await _prepare_automated(payload.parent_id)
     if response:
         return response
@@ -213,9 +221,19 @@ async def _awaiting_reschedule(parent: dict[str, Any]) -> bool:
 
 
 async def execute_busy_callback(payload: BusyCallbackRequest) -> dict:
+    response = await _run_busy_callback(payload)  # raising means: deliver this task again
+    if payload.originating_call_id:
+        await set_follow_up(payload.originating_call_id, None)
+    return response
+
+
+async def _run_busy_callback(payload: BusyCallbackRequest) -> dict:
     parent, response = await _prepare_automated(payload.parent_id)
     if response:
         return response
+    # A call back resumed after an outage must not ring in the night.
+    if not within_calling_hours(parent.get("timezone")):
+        return _acknowledged("Outside calling hours.", "cancelled")
     try:
         if await find_active_call_logs(payload.parent_id):
             return _acknowledged("A call is already active.")
@@ -248,6 +266,9 @@ async def execute_busy_callback(payload: BusyCallbackRequest) -> dict:
         )
         if payload.is_ad_hoc:
             return _acknowledged("The call could not be placed.")
+        # There is a record of the attempt now, so a restart must not place it again.
+        if payload.originating_call_id:
+            await set_follow_up(payload.originating_call_id, None)
         return _dial_failed(e)
     return {"status": "success", "log_id": log_id}
 

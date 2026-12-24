@@ -97,7 +97,7 @@ These limit the damage from a misused account. They do not replace controlling w
 
 | `SCHEDULER_BACKEND` | Use it for |
 | --- | --- |
-| `local` (default) | Trying it out or a single server. The timers live in memory. |
+| `local` (default) | Trying it out or a single server. No cloud account needed. Waiting retries and call backs are stored, so they resume after a restart. |
 | `cloud_tasks` | Google Cloud Tasks for retries. Have a cron job POST to `/api/cron/trigger-daily-calls` every minute and `/api/cron/monthly-reset` every month, with `CRON_SECRET` in the `X-Cron-Secret` header. |
 
 ## Tests
@@ -114,8 +114,8 @@ CI runs all of this on every pull request.
 ## Known limits
 
 - CI never places a real phone call or contacts Sarvam or Piopiy, so test with your own keys first.
-- Retries and call backs waiting in memory are lost if the backend restarts in `local` mode. Calls that were
-  ringing are cleaned up, and the next day's call goes ahead.
+- In `local` mode, a retry or call back that falls more than three hours behind (because the backend was
+  down) is dropped. The next day's call goes ahead.
 - Run one backend process. The phone connection and the local scheduler both live inside it.
 - Calls are not recorded. The code supports it only for a parent whose `allow_audio_recording` is set to
   `true` in the database, and there is no screen for that yet.

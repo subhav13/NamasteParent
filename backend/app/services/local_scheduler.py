@@ -1,4 +1,8 @@
-"""In-process replacement for Cloud Tasks and cron. Timers do not survive a restart."""
+"""In-process replacement for Cloud Tasks and cron.
+
+Timers live in memory. Retries and call backs are also stored on their call records, and the
+minute tick starts a timer again for any that has none.
+"""
 
 import asyncio
 import time
@@ -63,11 +67,11 @@ def schedule(path: str, payload: dict, delay_seconds: float, key: str) -> bool:
 
 async def tick() -> None:
     """One minute's work: housekeeping first, then the calls that are due."""
-    from app.services.call_manager import reset_monthly_allowance
+    from app.services.call_manager import reset_monthly_allowance, resume_follow_ups
     from app.services.call_workers import recover_stuck_calls
     from app.services.due_calls import run_due_calls
 
-    for job in (recover_stuck_calls, reset_monthly_allowance, run_due_calls):
+    for job in (recover_stuck_calls, resume_follow_ups, reset_monthly_allowance, run_due_calls):
         try:
             await job()
         except Exception as e:
@@ -75,12 +79,14 @@ async def tick() -> None:
 
 
 async def run_forever() -> None:
+    from app.services.call_manager import resume_follow_ups
     from app.services.call_workers import recover_stuck_calls
 
-    try:
-        await recover_stuck_calls()
-    except Exception as e:
-        logger.error(f"[Scheduler] Startup recovery failed ({type(e).__name__}).")
+    for job in (recover_stuck_calls, resume_follow_ups):
+        try:
+            await job()
+        except Exception as e:
+            logger.error(f"[Scheduler] Startup {job.__name__} failed ({type(e).__name__}).")
     while True:
         # Wake just after each minute starts. Ticks run one at a time.
         await asyncio.sleep(60 - time.time() % 60)

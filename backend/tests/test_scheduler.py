@@ -6,8 +6,8 @@ from fake_supabase import api_error
 from fastapi import HTTPException
 from piopiy.voice.exceptions import PiopiyAPIError, PiopiyNetworkError
 
-from app.schemas import TimeoutMonitorRequest
-from app.services import call_workers, local_scheduler
+from app.schemas import BusyCallbackRequest, TimeoutMonitorRequest
+from app.services import call_manager, call_workers, local_scheduler, post_call
 from app.services.due_calls import run_due_calls
 from app.utils.scheduling import calculate_next_call, utc_now
 
@@ -327,3 +327,117 @@ async def test_tick_refills_manual_calls_once_a_month(backend, queue, add_parent
 async def test_tick_survives_a_failing_job(backend, queue, add_parent):
     backend.db.fail("call_logs", "select", api_error("XX000"))
     await local_scheduler.tick()
+
+
+# --- follow-ups survive a restart ---------------------------------------------
+
+
+@pytest.fixture
+def follow_ups_now(monkeypatch):
+    """Run retries and call backs at once, but leave each new call ringing."""
+    real = local_scheduler.schedule
+    delays = []
+
+    def schedule(path, payload, delay_seconds, key):
+        delays.append((path.rsplit("/", 1)[1], delay_seconds))
+        if path.endswith("monitor-timeout"):
+            return True
+        return real(path, payload, 0, key)
+
+    monkeypatch.setattr(local_scheduler, "schedule", schedule)
+    return delays
+
+
+async def restart():
+    """What a restart does to the scheduler: every timer is gone."""
+    await local_scheduler.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_a_waiting_retry_survives_a_restart(backend, add_parent):
+    add_parent(next_call_at=DUE)
+    await run_due_calls(NOW)
+    first = backend.db.rows("call_logs")[0]
+    await call_workers.monitor_timeout(TimeoutMonitorRequest(call_log_id=first["id"]))
+    due = first["next_retry_at"]
+    assert due and first["status"] == "failed"
+
+    await restart()
+    assert await call_manager.resume_follow_ups() == 1
+    assert await call_manager.resume_follow_ups() == 1
+    assert list(local_scheduler._timers) == [f"retry-{first['id']}"]  # armed once
+    await restart()
+
+
+@pytest.mark.parametrize("origin", ["retry", "callback"])
+@pytest.mark.asyncio
+async def test_an_overdue_follow_up_is_placed_once(
+    backend, follow_ups_now, add_parent, add_log, origin
+):
+    parent = add_parent()
+    extracted = None
+    if origin == "callback":
+        extracted = {"dynamic_reschedule": {"delay_minutes": 30, "reason": "busy"}}
+    first = add_log(
+        parent,
+        status="failed",
+        next_retry_at=ago(minutes=20),
+        extracted_data=extracted,
+        created_at=ago(minutes=32),
+    )
+    await local_scheduler.tick()
+    await drain()
+    await local_scheduler.tick()
+    await drain()
+    assert len(backend.dialer.calls) == 1
+    assert first["next_retry_at"] is None
+    assert await call_manager.resume_follow_ups() == 0
+
+
+@pytest.mark.asyncio
+async def test_a_follow_up_waits_for_the_voice_agent(backend, instant, add_parent, add_log):
+    first = add_log(add_parent(), status="failed", next_retry_at=ago(minutes=1))
+    backend.voice.connected = False
+    await call_manager.resume_follow_ups()
+    await asyncio.sleep(0.05)
+    assert first["next_retry_at"] and backend.dialer.calls == []
+    await restart()
+
+
+@pytest.mark.asyncio
+async def test_a_follow_up_that_is_far_too_late_is_left(backend, queue, add_parent, add_log):
+    add_log(add_parent(), status="failed", next_retry_at=ago(hours=4))
+    assert await call_manager.resume_follow_ups() == 0
+    assert queue == []
+
+
+@pytest.mark.asyncio
+async def test_a_call_back_is_not_placed_at_night(backend, queue, add_parent, monkeypatch):
+    monkeypatch.setattr(call_workers, "within_calling_hours", lambda tz: False)
+    parent = add_parent()
+    response = await call_workers.execute_busy_callback(
+        BusyCallbackRequest(parent_id=parent["id"], delay_minutes=30, reason="busy")
+    )
+    assert response["status"] == "cancelled" and backend.dialer.calls == []
+
+
+@pytest.mark.asyncio
+async def test_busy_parent_is_called_back_without_cloud_tasks(backend, follow_ups_now, add_parent):
+    """A scheduled call, "call me later", and the call back, all on the local scheduler."""
+    parent = add_parent(next_call_at=DUE)
+    await run_due_calls(NOW)
+    first = backend.db.rows("call_logs")[0]
+    first["status"] = "in-progress"  # the parent picked up
+    await post_call.finalize_call(
+        first["id"],
+        dict(parent),
+        "User: abhi busy hoon, baad mein",
+        accepted_metrics={},
+        dynamic_reschedule={"delay_minutes": 30, "reason": "busy"},
+        voicemail=False,
+    )
+    assert ("execute-busy-callback", 30 * 60) in follow_ups_now
+    await drain()
+    assert len(backend.dialer.calls) == 2
+    assert first["next_retry_at"] is None
+
