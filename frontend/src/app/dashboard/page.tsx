@@ -1,0 +1,166 @@
+"use client";
+
+import { LogOut, Plus, Settings } from "lucide-react";
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import { Brand } from "@/components/BrandLogo";
+import { AddParentSlideOver } from "@/components/parents/AddParentSlideOver";
+import { DetailPane } from "@/components/parents/DetailPane";
+import { ParentListCard } from "@/components/parents/ParentListCard";
+import { SchedulePanel } from "@/components/parents/SchedulePanel";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { Dialog } from "@/components/ui/Dialog";
+import { ErrorNote, Loading, StatusNote } from "@/components/ui/Feedback";
+import { styles } from "@/components/ui/styles";
+import { api, signOut } from "@/lib/api";
+import type { Parent } from "@/lib/types";
+import { useRequireSession } from "@/lib/useRequireSession";
+
+type Overlay = { kind: "add" } | { kind: "edit" | "schedule" | "delete"; parent: Parent } | null;
+
+export default function DashboardPage() {
+  const ready = useRequireSession();
+  const [parents, setParents] = useState<Parent[] | null>(null);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [overlay, setOverlay] = useState<Overlay>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  const load = useCallback(
+    () =>
+      api.listParents().then(
+        (rows) => {
+          setParents(rows);
+          setError("");
+        },
+        (cause: Error) => setError(cause.message),
+      ),
+    [],
+  );
+
+  useEffect(() => {
+    if (ready) void load();
+  }, [ready, load]);
+
+  if (!ready) return <Loading label="Checking your sign-in…" />;
+
+  const selected = parents?.find((parent) => parent.id === selectedId);
+  // On wide screens the detail side shows the first member until one is picked.
+  const shown = selected ?? parents?.[0];
+  const current =
+    overlay && overlay.kind !== "add"
+      ? (parents?.find((parent) => parent.id === overlay.parent.id) ?? overlay.parent)
+      : undefined;
+  const close = () => setOverlay(null);
+  const callPlaced = () => {
+    setRefreshKey((key) => key + 1);
+    void load();
+  };
+
+  return (
+    <div className="mx-auto max-w-6xl px-4 pb-12">
+      <header className="flex flex-wrap items-center justify-between gap-2 py-4">
+        <Brand href="/dashboard" />
+        <nav aria-label="Account" className="flex gap-1">
+          <Link href="/dashboard/settings" className={styles.quiet}>
+            <Settings size={18} aria-hidden="true" /> Settings
+          </Link>
+          <button type="button" className={styles.quiet} onClick={() => void signOut()}>
+            <LogOut size={18} aria-hidden="true" /> Sign out
+          </button>
+        </nav>
+      </header>
+
+      <main className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl font-extrabold text-brand-navy">Your family</h1>
+          {parents && parents.length > 0 && (
+            <button type="button" className={styles.primary} onClick={() => setOverlay({ kind: "add" })}>
+              <Plus size={18} aria-hidden="true" /> Add parent
+            </button>
+          )}
+        </div>
+        <StatusNote message={notice} />
+        {error && <ErrorNote message={error} onRetry={load} />}
+        {!parents && !error && <Loading label="Loading your family…" />}
+
+        {parents?.length === 0 && (
+          <div className={`${styles.card} mx-auto max-w-lg space-y-3 text-center`}>
+            <h2 className="text-xl font-extrabold text-brand-navy">Start with one person</h2>
+            <p className="text-sm text-slate-600">
+              Ask a parent or elder if they would like a short daily check-in call. Once they agree, add
+              them here and pick a time.
+            </p>
+            <button type="button" className={styles.primary} onClick={() => setOverlay({ kind: "add" })}>
+              <Plus size={18} aria-hidden="true" /> Add parent
+            </button>
+          </div>
+        )}
+
+        {parents && shown && (
+          <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+            <ul className={`space-y-4 ${selected ? "hidden lg:block" : ""}`}>
+              {parents.map((parent) => (
+                <li key={parent.id}>
+                  <ParentListCard
+                    parent={parent}
+                    selected={parent.id === selectedId}
+                    onSelect={() => setSelectedId(parent.id)}
+                    onSchedule={() => setOverlay({ kind: "schedule", parent })}
+                    onCallPlaced={() => {
+                      setSelectedId(parent.id);
+                      callPlaced();
+                    }}
+                  />
+                </li>
+              ))}
+            </ul>
+            <div className={selected ? "" : "hidden lg:block"}>
+              <DetailPane
+                key={shown.id}
+                parent={shown}
+                refreshKey={refreshKey}
+                onBack={() => setSelectedId(null)}
+                onEdit={() => setOverlay({ kind: "edit", parent: shown })}
+                onDelete={() => setOverlay({ kind: "delete", parent: shown })}
+                onCallSettled={load}
+              />
+            </div>
+          </div>
+        )}
+      </main>
+
+      {(overlay?.kind === "add" || overlay?.kind === "edit") && (
+        <AddParentSlideOver
+          parent={current}
+          onClose={close}
+          onSaved={(message) => {
+            setNotice(message);
+            close();
+            void load();
+          }}
+        />
+      )}
+      {overlay?.kind === "schedule" && current && (
+        <Dialog title={`Calls for ${current.name}`} onClose={close}>
+          <SchedulePanel parent={current} onChanged={load} />
+        </Dialog>
+      )}
+      {overlay?.kind === "delete" && current && (
+        <ConfirmDialog
+          title={`Delete ${current.name}?`}
+          message="Scheduled calls stop and this person is removed from your dashboard."
+          confirmLabel="Delete"
+          onConfirm={async () => {
+            await api.deleteParent(current.id);
+            setSelectedId(null);
+            setNotice(`${current.name} has been deleted.`);
+            await load();
+          }}
+          onClose={close}
+        />
+      )}
+    </div>
+  );
+}

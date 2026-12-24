@@ -1,0 +1,69 @@
+"use client";
+
+import { ArrowLeft, Pencil, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { DEFAULT_TIME_ZONE } from "@/lib/schedule";
+import type { Parent } from "@/lib/types";
+import { useCallLogs } from "@/lib/useCallLogs";
+import { HealthStatusHero } from "../HealthStatusHero";
+import { HealthTrends } from "../HealthTrends";
+import { CallHistory } from "../history/CallHistory";
+import { styles } from "../ui/styles";
+
+interface Props {
+  parent: Parent;
+  refreshKey: number;
+  onBack: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+  onCallSettled: () => void;
+}
+
+const TABS = [
+  { id: "history", label: "Call history" },
+  { id: "trends", label: "Trends" },
+] as const;
+
+export function DetailPane({ parent, refreshKey, onBack, onEdit, onDelete, onCallSettled }: Props) {
+  const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("history");
+  const { logs, error, reload } = useCallLogs(parent.id, refreshKey, onCallSettled);
+  const zone = parent.timezone || DEFAULT_TIME_ZONE;
+
+  return (
+    <section aria-label={`Details for ${parent.name}`} className="space-y-4">
+      <button type="button" className={`${styles.quiet} lg:hidden`} onClick={onBack}>
+        <ArrowLeft size={16} aria-hidden="true" /> All family members
+      </button>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="break-words text-2xl font-extrabold text-brand-navy">{parent.name}</h2>
+          <p className="text-sm text-slate-600">{parent.phone_number}</p>
+        </div>
+        <div className="flex gap-2">
+          <button type="button" className={styles.secondary} onClick={onEdit}>
+            <Pencil size={16} aria-hidden="true" /> Edit
+          </button>
+          <button type="button" className={styles.secondary} onClick={onDelete}>
+            <Trash2 size={16} aria-hidden="true" /> Delete
+          </button>
+        </div>
+      </div>
+
+      {logs && <HealthStatusHero logs={logs} />}
+
+      <div className="flex gap-2" role="group" aria-label="View">
+        {TABS.map(({ id, label }) => (
+          <button key={id} type="button" aria-pressed={tab === id} className={tab === id ? styles.primary : styles.secondary} onClick={() => setTab(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "history" ? (
+        <CallHistory parentId={parent.id} timeZone={zone} logs={logs} error={error} reload={reload} />
+      ) : (
+        <HealthTrends parentId={parent.id} takesMedicines={parent.takes_medications} />
+      )}
+    </section>
+  );
+}

@@ -1,0 +1,273 @@
+import asyncio
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fake_supabase import api_error
+from fastapi import HTTPException
+from piopiy.voice.exceptions import PiopiyAPIError, PiopiyNetworkError
+
+from app.schemas import TimeoutMonitorRequest
+from app.services import call_workers, local_scheduler
+from app.services.due_calls import run_due_calls
+from app.utils.scheduling import calculate_next_call, utc_now
+
+NOW = datetime(2030, 3, 12, 3, 31, tzinfo=timezone.utc)  # 09:01 in India
+DUE = "2030-03-12T03:30:00+00:00"
+
+
+def ago(**delta):
+    return (utc_now() - timedelta(**delta)).isoformat()
+
+
+async def drain():
+    async with asyncio.timeout(10):
+        while local_scheduler._timers:
+            await asyncio.sleep(0.01)
+
+
+@pytest.fixture
+def instant(monkeypatch):
+    """Run the real scheduler with every delay collapsed to zero."""
+    real = local_scheduler.schedule
+    delays = []
+
+    def schedule(path, payload, delay_seconds, key):
+        delays.append((path.rsplit("/", 1)[1], delay_seconds))
+        return real(path, payload, 0, key)
+
+    monkeypatch.setattr(local_scheduler, "schedule", schedule)
+    return delays
+
+
+# --- which calls are due ----------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_due_call_is_placed(backend, queue, add_parent):
+    add_parent(next_call_at=DUE)
+    assert (await run_due_calls(NOW))["triggered"] == 1
+    assert backend.db.rows("call_logs")[0]["attempt_count"] == 1
+    assert queue[0].path == "/api/calls/monitor-timeout"
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"next_call_at": "2030-03-12T04:00:00+00:00"},
+        {"next_call_at": DUE, "paused_until": "2030-04-01T00:00:00+00:00"},
+        {"next_call_at": DUE, "is_active": False},
+        {"daily_call_time": "09:02"},
+    ],
+)
+@pytest.mark.asyncio
+async def test_call_not_due(backend, queue, add_parent, values):
+    add_parent(**values)
+    assert (await run_due_calls(NOW))["triggered"] == 0
+
+
+@pytest.mark.asyncio
+async def test_daily_time_fallback_respects_calling_hours(backend, queue, add_parent):
+    add_parent(daily_call_time="09:01")
+    add_parent(daily_call_time="06:00")
+    assert (await run_due_calls(NOW))["triggered"] == 1
+    early = datetime(2030, 3, 12, 0, 30, tzinfo=timezone.utc)  # 06:00 in India
+    assert (await run_due_calls(early))["triggered"] == 0
+
+
+@pytest.mark.parametrize(
+    "stale,now",
+    [
+        ("2030-03-10T03:30:00+00:00", NOW),  # a missed day
+        (DUE, datetime(2030, 3, 12, 20, 0, tzinfo=timezone.utc)),  # 01:30 local
+    ],
+)
+@pytest.mark.asyncio
+async def test_stale_schedule_advances_without_calling(backend, queue, add_parent, stale, now):
+    parent = add_parent(next_call_at=stale)
+    assert (await run_due_calls(now))["triggered"] == 0
+    assert parent["next_call_at"] > stale
+
+
+@pytest.mark.parametrize(
+    "status,next_call,expected",
+    [
+        ("completed", "2030-03-12T03:30:00+00:00", 0),
+        ("in-progress", "2030-03-12T03:30:00+00:00", 0),
+        ("failed", "2030-03-12T02:00:00+00:00", 0),
+        ("failed", DUE, 1),  # rescheduled after the unanswered call
+        ("completed", DUE, 0),
+    ],
+)
+@pytest.mark.asyncio
+async def test_already_called_today(
+    backend, queue, add_parent, add_log, status, next_call, expected
+):
+    parent = add_parent(next_call_at=next_call)
+    add_log(parent, status=status, created_at="2030-03-12T03:00:00+00:00")
+    assert (await run_due_calls(NOW))["triggered"] == expected
+
+
+@pytest.mark.asyncio
+async def test_sweep_respects_stop_and_offline_agent(backend, queue, add_parent):
+    add_parent(next_call_at=DUE)
+    backend.voice.connected = False
+    assert (await run_due_calls(NOW))["status"] == "error"
+    backend.voice.connected = True
+    backend.db.row("system_controls", "communications")["communications_stopped"] = True
+    assert (await run_due_calls(NOW))["triggered"] == 0
+    assert backend.dialer.calls == []
+
+
+@pytest.mark.parametrize(
+    "error,retries",
+    [
+        (PiopiyNetworkError("down"), 1),
+        (PiopiyAPIError("busy", status_code=503), 1),
+        (PiopiyAPIError("bad number", status_code=400), 0),
+        (ValueError("bad configuration"), 0),
+    ],
+)
+@pytest.mark.asyncio
+async def test_scheduled_dial_failure(backend, queue, add_parent, error, retries):
+    add_parent(next_call_at=DUE)
+    backend.dialer.errors.append(error)
+    assert (await run_due_calls(NOW))["triggered"] == 0
+    assert backend.db.rows("call_logs")[0]["status"] == "failed"
+    assert [t.payload["attempt_number"] for t in queue] == [2] * retries
+
+
+@pytest.mark.parametrize("broken", [("call_logs", "update"), ("call_logs", "insert")])
+@pytest.mark.asyncio
+async def test_one_parents_failure_does_not_stop_the_sweep(backend, queue, add_parent, broken):
+    add_parent(next_call_at=DUE)
+    add_parent(next_call_at=DUE)
+    if broken == ("call_logs", "update"):  # closing the failed dial also fails
+        backend.dialer.errors.append(PiopiyNetworkError("down"))
+    backend.db.fail(*broken, api_error("XX000"))
+    assert (await run_due_calls(NOW))["triggered"] == 1
+
+
+@pytest.mark.asyncio
+async def test_stale_update_failure_does_not_stop_the_sweep(backend, queue, add_parent):
+    add_parent(next_call_at="2030-03-10T03:30:00+00:00")
+    add_parent(next_call_at=DUE)
+    backend.db.fail("parents", "update", api_error("XX000"))
+    assert (await run_due_calls(NOW))["triggered"] == 1
+
+
+# --- next call time ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "now,expected",
+    [
+        ("2030-03-12T03:00:00+00:00", "2030-03-12T03:30:00+00:00"),
+        ("2030-03-12T03:30:40+00:00", "2030-03-12T03:30:00+00:00"),
+        ("2030-03-12T03:31:00+00:00", "2030-03-13T03:30:00+00:00"),
+    ],
+)
+def test_next_call(now, expected):
+    result = calculate_next_call("daily", "09:00", "Asia/Kolkata", datetime.fromisoformat(now))
+    assert result == datetime.fromisoformat(expected)
+
+
+def test_next_call_keeps_wall_clock_time_across_dst():
+    before = datetime(2030, 3, 9, 20, 0, tzinfo=timezone.utc)  # US clocks jump on 10 March
+    first = calculate_next_call("daily", "09:00", "America/New_York", before)
+    assert (first.hour, first.utcoffset()) == (9, timedelta(hours=-4))
+    gap = calculate_next_call("daily", "02:30", "America/New_York", before)
+    assert (gap.day, gap.hour, gap.minute) == (10, 3, 30)
+
+
+def test_next_call_bad_input():
+    assert calculate_next_call("daily", "nope", "Asia/Kolkata") is None
+    assert calculate_next_call("daily", "09:00", "Not/AZone").utcoffset() == timedelta(0)
+
+
+# --- local scheduler --------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_unanswered_scheduled_call_is_retried_up_to_five_times(
+    backend, instant, add_parent
+):
+    parent = add_parent(next_call_at=DUE)
+    await run_due_calls(NOW)
+    await drain()
+    calls = backend.db.rows("call_logs")
+    assert [c["attempt_count"] for c in calls] == [1, 2, 3, 4, 5]
+    assert {c["status"] for c in calls} == {"failed"}
+    assert len(backend.dialer.calls) == 5
+    assert instant[:2] == [("monitor-timeout", 60), ("execute-retry", 720)]
+    assert calls[-1]["summary"] == f"Could not reach {parent['name']} after 5 attempts."
+
+
+@pytest.mark.asyncio
+async def test_pending_key_is_not_scheduled_twice(backend):
+    args = ("/api/calls/monitor-timeout", {"call_log_id": "x"}, 60, "same")
+    assert local_scheduler.schedule(*args) and local_scheduler.schedule(*args)
+    assert len(local_scheduler._timers) == 1
+    assert not local_scheduler.schedule("/api/unknown", {}, 0, "other")
+    await local_scheduler.shutdown()
+    assert local_scheduler._timers == {}
+
+
+@pytest.mark.parametrize(
+    "errors,attempts",
+    [
+        ([HTTPException(503), RuntimeError()], 3),
+        ([HTTPException(400)], 1),
+        ([RuntimeError()] * 9, 4),
+    ],
+)
+@pytest.mark.asyncio
+async def test_worker_backoff(backend, monkeypatch, errors, attempts):
+    seen = []
+
+    async def worker(payload: TimeoutMonitorRequest):
+        seen.append(payload)
+        if errors:
+            raise errors.pop(0)
+
+    monkeypatch.setattr(call_workers, "monitor_timeout", worker)
+    monkeypatch.setattr(local_scheduler, "RETRY_BACKOFF_SECONDS", (0, 0, 0))
+    local_scheduler.schedule("/api/calls/monitor-timeout", {"call_log_id": "x"}, 0, "k")
+    await drain()
+    assert len(seen) == attempts
+
+
+@pytest.mark.asyncio
+async def test_recovery_sweep(backend, queue, add_parent, add_log):
+    parent = add_parent(ad_hoc_calls_remaining=1)
+    lost = add_log(parent, created_at=ago(minutes=4))
+    fresh = add_log(parent, created_at=ago(minutes=1))
+    talking = add_log(parent, status="in-progress", created_at=ago(minutes=20))
+    hung = add_log(parent, status="processing", created_at=ago(minutes=40))
+    old = add_log(parent, created_at=ago(hours=5))
+    manual = add_log(parent, is_ad_hoc=True, created_at=ago(hours=5))
+    ancient = add_log(parent, created_at=ago(hours=30))
+    assert await call_workers.recover_stuck_calls() == 4
+    assert [x["status"] for x in (lost, hung, old, manual)] == ["failed"] * 4
+    assert (fresh["status"], talking["status"], ancient["status"]) == (
+        "pending",
+        "in-progress",
+        "pending",
+    )
+    assert len(queue) == 2  # the old scheduled call starts no late retry chain
+    assert parent["ad_hoc_calls_remaining"] == 2
+
+
+@pytest.mark.asyncio
+async def test_tick_refills_manual_calls_once_a_month(backend, queue, add_parent):
+    parent = add_parent(ad_hoc_calls_remaining=0, ad_hoc_reset_month="2020-01")
+    await local_scheduler.tick()
+    assert parent["ad_hoc_calls_remaining"] == 5
+    parent["ad_hoc_calls_remaining"] = 2
+    await local_scheduler.tick()
+    assert parent["ad_hoc_calls_remaining"] == 2
+
+
+@pytest.mark.asyncio
+async def test_tick_survives_a_failing_job(backend, queue, add_parent):
+    backend.db.fail("call_logs", "select", api_error("XX000"))
+    await local_scheduler.tick()

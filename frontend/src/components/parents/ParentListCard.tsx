@@ -1,0 +1,65 @@
+import { CalendarClock } from "lucide-react";
+import { callOutcome } from "@/lib/callStatus";
+import { moodEmoji } from "@/lib/health";
+import { DEFAULT_TIME_ZONE, formatWhen, isPaused, upcomingCall } from "@/lib/schedule";
+import type { Parent } from "@/lib/types";
+import { styles } from "../ui/styles";
+import { CallNowButton } from "./CallNowButton";
+
+interface Props {
+  parent: Parent;
+  selected: boolean;
+  onSelect: () => void;
+  onSchedule: () => void;
+  onCallPlaced: () => void;
+}
+
+export function ParentListCard({ parent, selected, onSelect, onSchedule, onCallPlaced }: Props) {
+  const zone = parent.timezone || DEFAULT_TIME_ZONE;
+  const next = formatWhen(upcomingCall(parent), zone);
+  const latest = parent.call_logs?.[0];
+  const mood = latest?.extracted_data?.mood;
+
+  return (
+    <article className={`${styles.card} ${selected ? "border-brand-navy ring-1 ring-brand-navy" : ""}`}>
+      <h3>
+        <button type="button" onClick={onSelect} aria-current={selected || undefined} className="flex min-h-11 w-full items-center gap-3 rounded-xl text-left">
+          <span aria-hidden="true" className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-brand-cream font-extrabold text-brand-amber ring-1 ring-amber-200">
+            {parent.name.slice(0, 1).toUpperCase()}
+          </span>
+          <span className="min-w-0 break-words text-lg font-extrabold text-brand-navy">{parent.name}</span>
+          <span className="sr-only">, view details</span>
+        </button>
+      </h3>
+
+      <p className="mt-3 flex items-start gap-2 text-sm font-semibold text-slate-700">
+        <CalendarClock size={16} className="mt-0.5 shrink-0 text-brand-amber" aria-hidden="true" />
+        <span>
+          {isPaused(parent.paused_until) ? "Paused · resumes " : "Next call "}
+          {next} <span className="text-xs font-medium text-slate-500">({zone})</span>
+        </span>
+      </p>
+
+      <div className="mt-3 rounded-2xl bg-slate-50 p-3 text-sm">
+        {latest ? (
+          <>
+            <p className="font-bold text-slate-700">
+              {callOutcome(latest.status, latest.extracted_data?.dynamic_reschedule)} · {formatWhen(new Date(latest.created_at), zone)}
+              {mood && ` · ${moodEmoji(mood)} ${mood}`}
+            </p>
+            {latest.summary && <p className="mt-1 line-clamp-3 break-words text-slate-600">{latest.summary}</p>}
+          </>
+        ) : (
+          <p className="text-slate-500">No check-ins yet.</p>
+        )}
+      </div>
+
+      <div className="mt-4 grid grid-cols-2 items-start gap-2">
+        <CallNowButton parent={parent} onPlaced={onCallPlaced} />
+        <button type="button" className={styles.secondary} onClick={onSchedule}>
+          Schedule<span className="sr-only"> calls for {parent.name}</span>
+        </button>
+      </div>
+    </article>
+  );
+}

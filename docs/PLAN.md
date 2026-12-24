@@ -53,7 +53,7 @@ Next.js dashboard ──JWT──> FastAPI ──> Supabase (Postgres, Auth, RLS
 - Backend: config, database, auth, parents, calls, cron, user routers, guards, metrics, memory.
 - Frontend: landing, login, dashboard. Billing, admin, analytics, and private branding removed before the first commit.
 - `scripts/public_safety_scan.py`: fails on key-shaped strings, `.env` files, cloud URLs, real-looking
-  phone numbers, personal email addresses, and a hashed denylist. Hashing keeps the private terms out of this repo.
+  phone numbers, personal email addresses, and a private denylist. The denylist comes from an untracked file or a CI secret, so the terms never appear here.
 - CI: safety scan, mocked backend `pytest`, frontend lint, tests, and build, as parallel jobs.
 - **Done when:** all CI jobs pass with no real credentials.
 
