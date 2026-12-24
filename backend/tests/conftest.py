@@ -56,6 +56,13 @@ USER_ID = "user-1"
 OTHER_USER_ID = "user-2"
 
 
+@pytest.fixture(autouse=True)
+def no_retry_wait(monkeypatch):
+    from app import database
+
+    monkeypatch.setattr(database, "RETRY_DELAY_SECONDS", 0)
+
+
 @pytest.fixture
 def db(monkeypatch):
     from fake_supabase import FakeSupabase

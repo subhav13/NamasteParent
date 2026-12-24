@@ -198,7 +198,8 @@ async def process_call_result(
         if is_ad_hoc:
             await adjust_ad_hoc_calls(parent_id, 1)
             return
-        if _is_cancelled(await database.get_call_log(call_id)):
+        log = await database.with_retries(lambda: database.get_call_log(call_id))
+        if _is_cancelled(log):
             logger.info(f"[CallManager] Retry chain for call {call_id} was cancelled.")
             return
         if attempt_count < MAX_ATTEMPTS:
@@ -225,11 +226,13 @@ async def fail_call_once(
 
     Only the caller whose update lands runs the retry or refund.
     """
-    response = await database.execute(
-        database.table("call_logs")
-        .update({**updates, "status": "failed"})
-        .eq("id", call_id)
-        .in_("status", list(from_statuses))
+    response = await database.with_retries(
+        lambda: database.execute(
+            database.table("call_logs")
+            .update({**updates, "status": "failed"})
+            .eq("id", call_id)
+            .in_("status", list(from_statuses))
+        )
     )
     if not response.data:
         return False

@@ -24,6 +24,7 @@ from app.services.communications_guard import (
     ensure_communications_allowed,
 )
 from app.services.parent_service import owned_parent
+from app.services.post_call import had_conversation
 from app.utils.scheduling import local_day_start, parse_iso, utc_now, within_calling_hours
 
 PENDING_STUCK_AFTER = timedelta(minutes=3)
@@ -58,7 +59,7 @@ def is_nonrecoverable(error: Exception) -> bool:
     text = str(error)
     code = getattr(error, "code", None)
     return (
-        code in ("23503", "PGRST116")
+        code in ("22P02", "23503", "PGRST116")
         or "23503" in text
         or "PGRST116" in text
         or "foreign key" in text.lower()
@@ -253,7 +254,31 @@ async def monitor_timeout(payload: TimeoutMonitorRequest) -> dict:
         return {"status": "ok", "reason": "marked_failed_and_processed"}
     except Exception as e:
         logger.error(f"[Calls] Timeout check failed ({type(e).__name__}).")
-        return {"status": "error", "message": "Timeout monitor processing failed."}
+        if is_nonrecoverable(e):
+            return _acknowledged("The timeout check cannot be run.")
+        # A 5xx makes the scheduler deliver the task again.
+        raise HTTPException(status_code=500, detail="Timeout check failed.") from e
+
+
+async def _close_stuck(log: dict[str, Any], age: timedelta) -> bool:
+    status = log["status"]
+    extracted = log.get("extracted_data") or {}
+    if (
+        status == "processing"  # the session finished; only saving its result did not
+        and not extracted.get("dynamic_reschedule")
+        and had_conversation(log.get("transcript") or "", extracted)
+    ):
+        response = await database.execute(
+            database.table("call_logs")
+            .update({"status": "completed", "summary": "The call summary could not be saved."})
+            .eq("id", log["id"])
+            .eq("status", "processing")
+        )
+        return bool(response.data)
+    updates = UNANSWERED if status == "pending" else {"summary": "The call did not finish."}
+    # An old scheduled call is closed without starting a late retry chain.
+    follow_up = bool(log.get("is_ad_hoc")) or age <= RETRY_CHAIN_MAX_AGE
+    return await fail_call_once(log["id"], updates, (status,), follow_up=follow_up)
 
 
 async def recover_stuck_calls() -> int:
@@ -261,20 +286,19 @@ async def recover_stuck_calls() -> int:
     now = utc_now()
     response = await database.execute(
         database.table("call_logs")
-        .select("id, status, created_at, is_ad_hoc")
+        .select("id, status, created_at, is_ad_hoc, transcript, extracted_data")
         .in_("status", list(ACTIVE_STATUSES))
         .gte("created_at", (now - timedelta(hours=24)).isoformat())
     )
     closed = 0
     for log in response.data or []:
         age = now - parse_iso(log["created_at"])
-        pending = log["status"] == "pending"
-        if age < (PENDING_STUCK_AFTER if pending else LIVE_STUCK_AFTER):
+        if age < (PENDING_STUCK_AFTER if log["status"] == "pending" else LIVE_STUCK_AFTER):
             continue
-        updates = UNANSWERED if pending else {"summary": "The call did not finish."}
-        # An old scheduled call is closed without starting a late retry chain.
-        follow_up = bool(log.get("is_ad_hoc")) or age <= RETRY_CHAIN_MAX_AGE
-        closed += await fail_call_once(log["id"], updates, (log["status"],), follow_up=follow_up)
+        try:
+            closed += await _close_stuck(log, age)
+        except Exception as e:  # one bad row must not stop the others
+            logger.error(f"[Calls] Could not recover call {log['id']} ({type(e).__name__}).")
     return closed
 
 

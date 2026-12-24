@@ -4,7 +4,8 @@ The service role bypasses row level security, so every caller must check ownersh
 """
 
 import asyncio
-from typing import Any
+from collections.abc import Awaitable, Callable
+from typing import Any, TypeVar
 
 from postgrest.exceptions import APIError
 from supabase import Client, create_client
@@ -12,6 +13,12 @@ from supabase import Client, create_client
 from app.logger import logger
 from app.utils.scheduling import metrics_date, utc_now
 from config import settings
+
+# For the reads and writes a call cannot do without: enough to ride out a brief error.
+ATTEMPTS = 3
+RETRY_DELAY_SECONDS = 0.5
+
+T = TypeVar("T")
 
 _supabase: Client = create_client(settings.SUPABASE_URL, settings.SUPABASE_SECRET_KEY)
 
@@ -31,6 +38,22 @@ def auth_admin():
 async def execute(query):
     """Run a blocking query off the event loop."""
     return await asyncio.to_thread(query.execute)
+
+
+async def with_retries(operation: Callable[[], Awaitable[T]]) -> T:
+    """Run a critical read or idempotent write, trying a few times.
+
+    `operation` must build a fresh query each time it is called.
+    """
+    for attempt in range(1, ATTEMPTS):
+        try:
+            return await operation()
+        except ValueError:  # there is no such record: trying again cannot help
+            raise
+        except Exception as e:
+            logger.warning(f"[Database] {type(e).__name__}; trying again.")
+            await asyncio.sleep(RETRY_DELAY_SECONDS * attempt)
+    return await operation()
 
 
 def _first(response) -> dict[str, Any] | None:

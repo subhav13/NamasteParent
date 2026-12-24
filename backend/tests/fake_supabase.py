@@ -140,6 +140,10 @@ class FakeQuery:
             data = matched
         else:
             data = self._shape(matched, None)
+        for entry in self.db.lost:
+            if entry[:2] == (self.name, self.op):
+                self.db.lost.remove(entry)
+                raise entry[2]
         data = [self._embed(copy.deepcopy(row)) for row in data]
         if self.single:
             return SimpleNamespace(data=data[0]) if data else None
@@ -150,6 +154,7 @@ class FakeSupabase:
     def __init__(self):
         self.tables: dict[str, list[dict]] = {}
         self.failures: list[tuple] = []
+        self.lost: list[tuple] = []
         self.deleted_auth_users: list[str] = []
         self.auth = SimpleNamespace(
             admin=SimpleNamespace(delete_user=self.deleted_auth_users.append)
@@ -167,6 +172,10 @@ class FakeSupabase:
 
     def fail(self, table: str, op: str, error: Exception, times: int = 1) -> None:
         self.failures.append([table, op, error, times])
+
+    def lose_response(self, table: str, op: str, error: Exception) -> None:
+        """The next such write is applied, but its caller sees `error`."""
+        self.lost.append((table, op, error))
 
     def raise_if_failing(self, table: str, op: str) -> None:
         for failure in self.failures:

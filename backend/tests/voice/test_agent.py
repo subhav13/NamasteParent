@@ -203,6 +203,26 @@ async def test_a_breakdown_is_passed_on(db, post_call, pipelines):
     assert post_call.finalized[0]["assistant_failed"] is True
 
 
+@pytest.mark.parametrize("name", ["get_call_log", "update_call_log", "get_parent_context"])
+async def test_a_brief_database_error_does_not_drop_the_call(
+    db, post_call, pipelines, monkeypatch, name
+):
+    real = getattr(agent.database, name)
+    failures = [ConnectionError("reset")]
+
+    async def flaky(*args):
+        if failures:
+            raise failures.pop()
+        return await real(*args)
+
+    monkeypatch.setattr(agent.database, name, flaky)
+    task = start(METADATA)
+    await until(lambda: pipelines)
+    await pipelines[0].stop()
+    await task
+    assert post_call.aborted == [] and len(post_call.finalized) == 1
+
+
 async def test_maximum_call_length(db, post_call, hangups, pipelines, monkeypatch):
     monkeypatch.setattr(agent, "MAX_CALL_SECONDS", 0.05)
     await asyncio.wait_for(start(METADATA), 5)

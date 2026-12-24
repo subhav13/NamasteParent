@@ -17,10 +17,11 @@ from app.services.metrics_service import process_call_report, vitality_score
 from app.services.recording_service import delete_recording
 from app.services.summarize import apply_accepted_metrics, summarize_transcript
 from app.utils.scheduling import utc_now
-from app.voice.heuristics import has_recording_refusal
+from app.voice.heuristics import has_recording_refusal, is_carrier_recording
 
 MIN_USER_WORDS = 3
 NO_SUMMARY = "Call completed. An automatic summary is not available; see the transcript."
+NOT_PROCESSED = "The call could not be processed."
 FINAL_STATUSES = ("completed", "failed")
 
 
@@ -32,58 +33,89 @@ def _user_speech(transcript: str) -> str:
     )
 
 
+def had_conversation(transcript: str, answers: dict) -> bool:
+    """One recorded answer is enough. Without any, the parent must have said a few words."""
+    speech = _user_speech(transcript)
+    if is_carrier_recording(speech):
+        return False
+    return bool(answers) or len(speech.split()) >= MIN_USER_WORDS
+
+
+def _answers(accepted_metrics: dict[str, dict] | None) -> dict[str, dict]:
+    """"unavailable" means the question got no answer."""
+    return {
+        name: metric
+        for name, metric in (accepted_metrics or {}).items()
+        if metric.get("status") != "unavailable"
+    }
+
+
 async def _withdraw_recording(parent_id: str, call_id: str) -> None:
     """The parent said no: stop future recording and delete this one."""
-    await database.execute(
-        database.table("parents").update({"allow_audio_recording": False}).eq("id", parent_id)
+    await database.with_retries(
+        lambda: database.execute(
+            database.table("parents").update({"allow_audio_recording": False}).eq("id", parent_id)
+        )
     )
-    log = await database.get_call_log(call_id)
+    log = await database.with_retries(lambda: database.get_call_log(call_id))
     url = (log or {}).get("recording_url")
     if url:
         if not await asyncio.to_thread(delete_recording, url):
             logger.warning(f"[PostCall] Provider deletion failed for call {call_id}.")
-        await database.update_call_log(call_id, {"recording_url": None})
+        await database.with_retries(
+            lambda: database.update_call_log(call_id, {"recording_url": None})
+        )
 
 
-async def _schedule_callback(
-    log: dict, parent_id: str, reschedule: dict, transcript: str
-) -> None:
-    delay = reschedule.get("delay_minutes", 30)
+async def _claim(call_id: str, updates: dict) -> dict | None:
+    """Move a live call to processing. None if something else has already closed it."""
+    claimed = await database.with_retries(
+        lambda: database.execute(
+            database.table("call_logs")
+            .update({**updates, "status": "processing"})
+            .eq("id", call_id)
+            .in_("status", ["pending", "in-progress"])
+        )
+    )
+    if claimed.data:
+        return claimed.data[0]
+    log = await database.with_retries(lambda: database.get_call_log(call_id))
+    # Our own write can land and still report an error, so the second attempt matches nothing.
+    ours = log and log["status"] == "processing" and log.get("transcript") == updates["transcript"]
+    return log if ours else None
+
+
+async def _queue_callback(log: dict, parent_id: str, reschedule: dict) -> bool:
     try:
-        scheduled = await schedule_busy_callback_task(
+        return await schedule_busy_callback_task(
             parent_id,
-            delay,
+            reschedule.get("delay_minutes", 30),
             reschedule.get("reason", "busy_callback"),
             is_ad_hoc=bool(log.get("is_ad_hoc")),
             originating_call_id=log["id"],
         )
     except Exception as e:
         logger.error(f"[PostCall] Callback scheduling failed ({type(e).__name__}).")
-        scheduled = False
-    if not scheduled:
-        await fail_call_once(
-            log["id"],
-            {
-                "summary": "Parent was busy and the callback could not be scheduled.",
-                "transcript": transcript,
-            },
-        )
-        return
-    # The callback replaces the retry chain, so there is no follow-up here.
-    await fail_call_once(
-        log["id"],
-        {
-            "summary": f"Parent was busy. Calling back in {delay} minutes.",
+        return False
+
+
+def _busy_result(reschedule: dict, queued: bool, transcript: str, answered: dict) -> dict:
+    if not queued:
+        return {
+            "summary": "Parent was busy and the callback could not be scheduled.",
             "transcript": transcript,
-            "extracted_data": {
-                "dynamic_reschedule": reschedule,
-                RETRY_CHAIN_CANCELLED_KEY: True,
-                "retry_chain_cancelled_reason": "dynamic_reschedule",
-                "retry_chain_cancelled_at": utc_now().isoformat(),
-            },
+        }
+    return {
+        "summary": f"Parent was busy. Calling back in {reschedule.get('delay_minutes', 30)} minutes.",
+        "transcript": transcript,
+        "extracted_data": {
+            **answered,
+            "dynamic_reschedule": reschedule,
+            RETRY_CHAIN_CANCELLED_KEY: True,
+            "retry_chain_cancelled_reason": "dynamic_reschedule",
+            "retry_chain_cancelled_at": utc_now().isoformat(),
         },
-        follow_up=False,
-    )
+    }
 
 
 async def _save_completed(
@@ -111,18 +143,20 @@ async def _save_completed(
     report.vitality_score = vitality_score(report) if summarised else None
     refused = getattr(report, "explicit_recording_refusal", False)
 
-    saved = await database.execute(
-        database.table("call_logs")
-        .update(
-            {
-                "status": "completed",
-                "transcript": transcript,
-                "summary": report.summary,
-                "extracted_data": report.model_dump(mode="json"),
-            }
+    result = {
+        "status": "completed",
+        "transcript": transcript,
+        "summary": report.summary,
+        "extracted_data": report.model_dump(mode="json"),
+    }
+    # "completed" is matched too, so a repeat of a write that already landed carries on.
+    saved = await database.with_retries(
+        lambda: database.execute(
+            database.table("call_logs")
+            .update(result)
+            .eq("id", call_id)
+            .in_("status", ["processing", "completed"])
         )
-        .eq("id", call_id)
-        .eq("status", "processing")
     )
     if not saved.data:
         return
@@ -130,11 +164,12 @@ async def _save_completed(
         await _withdraw_recording(parent_id, call_id)
 
     if not log.get("is_ad_hoc"):
-        await advance_next_call(parent)
-    await database.execute(
-        database.table("parents")
-        .update({"call_count": (parent.get("call_count") or 0) + 1})
-        .eq("id", parent_id)
+        await database.with_retries(lambda: advance_next_call(parent))
+    count = (parent.get("call_count") or 0) + 1
+    await database.with_retries(
+        lambda: database.execute(
+            database.table("parents").update({"call_count": count}).eq("id", parent_id)
+        )
     )
     if summarised or accepted_metrics:
         await process_call_report(parent, report)
@@ -154,52 +189,79 @@ async def finalize_call(
 ) -> None:
     """Called once per finished session. Never raises and never drops the transcript."""
     transcript = transcript or ""
+    # Nothing a recording "said" counts as the parent's answer.
+    answers = {} if voicemail else _answers(accepted_metrics)
+    answered = apply_accepted_metrics(HealthReport(), answers).model_dump(
+        mode="json", exclude_defaults=True
+    )
+    success = (
+        not voicemail
+        and not dynamic_reschedule
+        and had_conversation(transcript, answers)
+        # A call that broke down on our side and learnt nothing gets the normal retry.
+        and not (assistant_failed and not answers)
+    )
+    callback_queued = False
     try:
-        claimed = await database.execute(
-            database.table("call_logs")
-            .update({"status": "processing", "transcript": transcript})
-            .eq("id", call_id)
-            .in_("status", ["pending", "in-progress"])
-        )
-        if not claimed.data:
-            log = await database.get_call_log(call_id)
+        # What was said and answered is stored first, whatever the call turns out to be.
+        first = {"transcript": transcript} | ({"extracted_data": answered} if answered else {})
+        log = await _claim(call_id, first)
+        if not log:
+            log = await database.with_retries(lambda: database.get_call_log(call_id))
             # Already closed, for example by the ring timeout: keep what was said.
             if log and log["status"] in FINAL_STATUSES and transcript.strip():
                 await database.update_call_log(call_id, {"transcript": transcript})
+                if answered:
+                    await process_call_report(parent_context, HealthReport(**answered))
             return
 
-        log = claimed.data[0]
         parent_id = log["parent_id"]
-        speech = _user_speech(transcript)
-        if has_recording_refusal(speech):
+        if answered and not success:  # a successful call saves them with its report
+            await process_call_report(
+                {**parent_context, "id": parent_id}, HealthReport(**answered)
+            )
+        if has_recording_refusal(_user_speech(transcript)):
             await _withdraw_recording(parent_id, call_id)
 
         if voicemail:
             await fail_call_once(call_id, {"summary": "Call went to voicemail or was unanswered."})
         elif dynamic_reschedule:
-            await _schedule_callback(log, parent_id, dynamic_reschedule, transcript)
-        elif assistant_failed and not accepted_metrics:
-            # Our fault and nothing learnt, so the normal retry should run.
+            callback_queued = await _queue_callback(log, parent_id, dynamic_reschedule)
+            # A callback replaces the retry chain, so there is no follow-up when one is queued.
+            await fail_call_once(
+                call_id,
+                _busy_result(dynamic_reschedule, callback_queued, transcript, answered),
+                follow_up=not callback_queued,
+            )
+        elif success:
+            # Re-read: consent or the schedule may have changed during the call.
+            parent = await database.with_retries(lambda: database.get_parent_context(parent_id))
+            await _save_completed(log, {**parent_context, **parent}, transcript, answers)
+        elif assistant_failed:
             await fail_call_once(
                 call_id,
                 {"summary": "The call could not be completed.", "transcript": transcript},
             )
-        elif len(speech.split()) < MIN_USER_WORDS:
-            await fail_call_once(call_id, {"summary": "Call was too short to be meaningful."})
         else:
-            # Re-read: consent or the schedule may have changed during the call.
-            parent = await database.get_parent_context(parent_id)
-            await _save_completed(
-                log, {**parent_context, **parent}, transcript, accepted_metrics or {}
-            )
+            await fail_call_once(call_id, {"summary": "Call was too short to be meaningful."})
     except Exception as e:
         logger.error(f"[PostCall] Processing call {call_id} failed ({type(e).__name__}).")
         try:
-            await fail_call_once(
-                call_id,
-                {"summary": "The call could not be processed.", "transcript": transcript},
-                ACTIVE_STATUSES,
-            )
+            updates = {"summary": NOT_PROCESSED, "transcript": transcript}
+            if success:
+                # The call went well and only saving it failed: do not ring the parent again.
+                await database.with_retries(
+                    lambda: database.execute(
+                        database.table("call_logs")
+                        .update({**updates, "status": "completed"})
+                        .eq("id", call_id)
+                        .in_("status", list(ACTIVE_STATUSES))
+                    )
+                )
+            else:
+                await fail_call_once(
+                    call_id, updates, ACTIVE_STATUSES, follow_up=not callback_queued
+                )
         except Exception as inner:
             logger.error(f"[PostCall] Could not close call {call_id} ({type(inner).__name__}).")
 

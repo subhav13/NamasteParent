@@ -92,12 +92,14 @@ class _Call:
             await asyncio.shield(task)
 
     async def _converse(self) -> None:
-        log = await database.get_call_log(self.log_id)
+        log = await database.with_retries(lambda: database.get_call_log(self.log_id))
         if log and log.get("status") not in OPEN_STATUSES:
             logger.warning(f"[Voice] Call {self.log_id} is already closed; not talking.")
             self.already_finished = True
             return
-        await database.update_call_log(self.log_id, {"status": "in-progress"})
+        await database.with_retries(
+            lambda: database.update_call_log(self.log_id, {"status": "in-progress"})
+        )
         # Without the parent's details there is no conversation to have: this raises.
         context = await _load_parent_context(self.parent_id)
         session = CallSession(
@@ -172,7 +174,7 @@ class _Call:
 
 
 async def _load_parent_context(parent_id: str) -> dict:
-    context = dict(await database.get_parent_context(parent_id))
+    context = dict(await database.with_retries(lambda: database.get_parent_context(parent_id)))
     try:
         memory = await database.get_parent_memory(parent_id)
         context["memory"] = memory.get("rolling_short_term_context") or ""

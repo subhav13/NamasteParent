@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from app.logger import logger
 from app.security.compare import secret_matches
 from app.services.call_manager import reset_monthly_allowance
+from app.services.call_workers import recover_stuck_calls
 from app.services.due_calls import run_due_calls
 from config import settings
 
@@ -22,6 +23,11 @@ router = APIRouter(prefix="/cron", tags=["cron"], dependencies=[Depends(require_
 
 @router.post("/trigger-daily-calls")
 async def trigger_daily_calls() -> dict:
+    # With Cloud Tasks nothing else closes a call whose session or timeout check was lost.
+    try:
+        await recover_stuck_calls()
+    except Exception as e:
+        logger.error(f"[Cron] Recovery sweep failed ({type(e).__name__}).")
     return await run_due_calls()
 
 

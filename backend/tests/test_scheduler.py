@@ -257,6 +257,62 @@ async def test_recovery_sweep(backend, queue, add_parent, add_log):
     assert parent["ad_hoc_calls_remaining"] == 2
 
 
+@pytest.mark.parametrize(
+    "values,outcome,retries",
+    [
+        ({"transcript": "User: haan maine nashta kar liya"}, "completed", 0),
+        ({"transcript": "User: ji", "extracted_data": {"mood": "Good"}}, "completed", 0),
+        ({"transcript": "User: ji"}, "failed", 1),
+        (
+            {
+                "transcript": "User: baad mein call karna please",
+                "extracted_data": {"dynamic_reschedule": {"delay_minutes": 30}},
+            },
+            "failed",
+            1,
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_recovering_a_call_that_was_never_saved(
+    backend, queue, add_parent, add_log, values, outcome, retries
+):
+    log = add_log(add_parent(), status="processing", created_at=ago(minutes=40), **values)
+    assert await call_workers.recover_stuck_calls() == 1
+    assert (log["status"], len(queue)) == (outcome, retries)
+
+
+@pytest.mark.asyncio
+async def test_one_bad_row_does_not_stop_recovery(backend, queue, add_parent, add_log):
+    parent = add_parent()
+    first = add_log(parent, created_at=ago(minutes=10))
+    second = add_log(parent, created_at=ago(minutes=10))
+    backend.db.fail("call_logs", "update", api_error("XX000"), times=3)
+    assert await call_workers.recover_stuck_calls() == 1
+    assert [first["status"], second["status"]] == ["pending", "failed"]
+
+
+@pytest.mark.asyncio
+async def test_timeout_check_asks_to_be_redelivered_after_a_database_error(backend, queue):
+    backend.db.fail("call_logs", "select", api_error("XX000"))
+    with pytest.raises(HTTPException) as failure:
+        await call_workers.monitor_timeout(TimeoutMonitorRequest(call_log_id="x"))
+    assert failure.value.status_code == 500
+    backend.db.fail("call_logs", "select", api_error("22P02"))  # not an id at all
+    assert (await call_workers.monitor_timeout(TimeoutMonitorRequest(call_log_id="x")))[
+        "status"
+    ] == "error"
+
+
+def test_cron_sweep_closes_stuck_calls(client, queue, add_parent, add_log):
+    log = add_log(add_parent(), created_at=ago(minutes=40))
+    response = client.post(
+        "/api/cron/trigger-daily-calls", headers={"X-Cron-Secret": "test-cron-secret"}
+    )
+    assert response.status_code == 200
+    assert log["status"] == "failed"
+
+
 @pytest.mark.asyncio
 async def test_tick_refills_manual_calls_once_a_month(backend, queue, add_parent):
     parent = add_parent(ad_hoc_calls_remaining=0, ad_hoc_reset_month="2020-01")

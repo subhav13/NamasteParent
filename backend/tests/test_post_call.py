@@ -1,4 +1,5 @@
 import pytest
+from fake_supabase import api_error
 
 from app.services import memory_service, post_call, summarize
 from app.services.llm_json import LLMUnavailable
@@ -153,3 +154,106 @@ async def test_abort_call(backend, queue, add_parent, add_log):
     await post_call.abort_call(log["id"], None, "again")
     await post_call.abort_call("unknown", None, "missing")
     assert log["status"] == "failed" and len(queue) == 1
+
+
+ATE = {"breakfast": {"status": "confirmed", "details": "poha"}}
+SHORT = "Assistant: nashta hua?\nUser: haan ji"
+
+
+@pytest.mark.parametrize("queued", [True, False])
+@pytest.mark.asyncio
+async def test_answers_survive_a_callback(backend, queue, add_parent, add_log, monkeypatch, queued):
+    if not queued:
+
+        async def refuse(*args, **kwargs):
+            return False
+
+        monkeypatch.setattr(post_call, "schedule_busy_callback_task", refuse)
+    parent = add_parent()
+    log = add_log(parent, status="in-progress")
+    await finalize(parent, log, accepted_metrics=ATE, dynamic_reschedule=RESCHEDULE)
+    assert backend.db.rows("parent_daily_metrics")[0]["raw_report"]["breakfast_items"] == ["poha"]
+    assert log["extracted_data"]["breakfast_items"] == ["poha"]
+    assert bool(log["extracted_data"].get("dynamic_reschedule")) is queued
+
+
+@pytest.mark.asyncio
+async def test_one_recorded_answer_is_enough(backend, queue, llm, add_parent, add_log):
+    parent = add_parent()
+    log = add_log(parent, status="in-progress")
+    await finalize(parent, log, SHORT, accepted_metrics=ATE)
+    assert log["status"] == "completed" and queue == []
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"accepted_metrics": {"meds": {"status": "unavailable", "details": ""}}},
+        {"accepted_metrics": ATE, "voicemail": True},
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_non_answer_does_not_make_a_call_successful(
+    backend, queue, add_parent, add_log, values
+):
+    parent = add_parent()
+    log = add_log(parent, status="in-progress")
+    await finalize(parent, log, SHORT, **values)
+    assert log["status"] == "failed" and len(queue) == 1
+    assert backend.db.rows("parent_daily_metrics") == []
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [("call_logs", "update", 1), ("parents", "select", 2), ("parents", "update", 1)],
+)
+@pytest.mark.asyncio
+async def test_a_brief_database_error_is_ridden_out(backend, queue, llm, add_parent, add_log, broken):
+    parent = add_parent()
+    log = add_log(parent, status="in-progress")
+    table, op, times = broken
+    backend.db.fail(table, op, api_error("XX000"), times=times)
+    await finalize(parent, log)
+    assert (log["status"], log["summary"]) == ("completed", "Asha had breakfast.")
+    assert parent["call_count"] == 1 and queue == []
+
+
+@pytest.mark.asyncio
+async def test_a_write_that_landed_but_reported_an_error(backend, queue, llm, add_parent, add_log):
+    parent = add_parent()
+    log = add_log(parent, status="in-progress")
+    backend.db.lose_response("call_logs", "update", api_error("XX000"))  # the claim
+    await finalize(parent, log)
+    assert (log["status"], log["summary"]) == ("completed", "Asha had breakfast.")
+    assert queue == []
+
+
+@pytest.mark.asyncio
+async def test_failing_to_save_never_rings_the_parent_again(backend, queue, llm, add_parent, add_log):
+    parent = add_parent()
+    log = add_log(parent, status="in-progress")
+    backend.db.fail("parents", "select", api_error("XX000"), times=99)
+    await finalize(parent, log)
+    assert (log["status"], log["summary"]) == ("completed", post_call.NOT_PROCESSED)
+    assert log["transcript"] == TRANSCRIPT and queue == []
+
+
+@pytest.mark.asyncio
+async def test_an_error_after_queueing_a_callback_adds_no_retry(
+    backend, queue, add_parent, add_log, monkeypatch
+):
+    real = post_call.fail_call_once
+    calls = []
+
+    async def fail_once(*args, **kwargs):
+        calls.append(kwargs)
+        if len(calls) == 1:
+            raise api_error("XX000")
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(post_call, "fail_call_once", fail_once)
+    parent = add_parent()
+    log = add_log(parent, status="in-progress")
+    await finalize(parent, log, dynamic_reschedule=RESCHEDULE)
+    assert log["status"] == "failed"
+    assert [t.path for t in queue] == ["/api/calls/execute-busy-callback"]
