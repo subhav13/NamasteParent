@@ -289,8 +289,10 @@ async def test_gemini_fallback_builds_with_the_same_tools_and_greets(monkeypatch
 
 
 def test_openai_resources_are_imported_before_any_call():
+    # conftest gives the child the same offline setup as this process.
     code = (
-        "import sys, app.voice.sarvam_services;"
+        "import sys; sys.path.insert(0, 'tests');"
+        "import conftest, app.voice.sarvam_services;"
         "sys.exit('openai.resources.chat.completions' not in sys.modules)"
     )
     assert subprocess.run([sys.executable, "-c", code], cwd=BACKEND).returncode == 0

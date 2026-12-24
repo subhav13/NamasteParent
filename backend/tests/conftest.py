@@ -4,10 +4,16 @@ import os
 import socket
 import sys
 import types
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from pydantic_settings import DotEnvSettingsSource
+
+# The voice library downloads NLTK's sentence tokenizer on import if it cannot find it. An empty
+# set of its parameters is enough here, and keeps tests offline and the same on every machine.
+# An environment variable, set before NLTK is imported, so child processes get it too.
+os.environ["NLTK_DATA"] = str(Path(__file__).parent / "fixtures" / "nltk_data")
 
 # Must happen before `config` is imported anywhere.
 DotEnvSettingsSource._read_env_files = lambda self: {}

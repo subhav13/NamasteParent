@@ -9,6 +9,10 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+# Sentence splitting for speech. Without this the voice library downloads it at startup.
+RUN python -m nltk.downloader -d /usr/local/share/nltk_data punkt_tab \
+    && python -c "import nltk; nltk.data.find('tokenizers/punkt_tab')"
+
 COPY main.py config.py ./
 COPY app ./app
 

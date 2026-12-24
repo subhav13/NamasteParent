@@ -57,6 +57,7 @@ cp .env.example .env          # fill in the Supabase values and CRON_SECRET
 cd backend
 python3.12 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
+python -m nltk.downloader punkt_tab   # sentence splitting for speech
 uvicorn main:app --port 8001
 ```
 
