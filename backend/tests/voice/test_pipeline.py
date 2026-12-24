@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -58,6 +59,19 @@ class Harness:
 
 def events(server, kind="event"):
     return [m[kind] for m in server.stt_messages]
+
+
+def test_the_voice_detector_does_not_phone_home():
+    code = (
+        "import sys, os, app.voice; "
+        "assert 'onnxruntime' not in sys.modules, 'loaded before telemetry was switched off'; "
+        "print(os.environ['ORT_DISABLE_TELEMETRY'])"
+    )
+    env = {k: v for k, v in os.environ.items() if k != "ORT_DISABLE_TELEMETRY"}
+    run = subprocess.run(
+        [sys.executable, "-c", code], cwd=BACKEND, env=env, capture_output=True, text=True
+    )
+    assert run.returncode == 0 and run.stdout.strip().endswith("1"), run.stderr[-500:]
 
 
 def test_voice_detection_settings():
