@@ -58,6 +58,11 @@ export function AddParentSlideOver({ parent, onClose, onSaved }: Props) {
   return (
     <Dialog title={parent ? `Edit ${parent.name}` : "Add a parent"} onClose={onClose} side>
       <form onSubmit={submit} noValidate className="space-y-4">
+        {!parent && (
+          <p className="text-sm text-slate-600">
+            A short daily check-in gives you something real to talk about when you call them.
+          </p>
+        )}
         <ParentFormFields
           values={values}
           errors={errors}

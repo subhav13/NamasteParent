@@ -70,6 +70,10 @@ export function SchedulePanel({ parent, onChanged }: Props) {
       <p className="rounded-xl bg-brand-cream p-3 text-sm font-semibold text-brand-navy">
         {paused ? "Paused. Next call" : "Next call"}: {next} ({zone})
       </p>
+      <p className="text-sm text-slate-600">
+        Pick a time they are usually free, a little before you are. Then you can read the check-in and
+        call them yourself.
+      </p>
       <StatusNote message={message} />
       {error && <ErrorNote message={error} />}
 

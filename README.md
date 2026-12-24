@@ -34,6 +34,11 @@ Next.js dashboard ──> FastAPI ──> Supabase (Postgres, Auth, row level se
 [`sarvam_bot.py`](backend/app/voice/sarvam_bot.py) wires the three into one phone call. Set
 `VOICE_PROVIDER=gemini_live` to use Gemini Live instead. If only one provider has a key, that one is used.
 
+**On the dashboard**
+
+- The latest check-in suggests a few things to ask, next to a button that dials your parent from your phone.
+- Pick a daily time, pause for a trip, or ask the companion to check in right now.
+
 **What it handles**
 
 - Unanswered calls are retried up to five attempts, 12 minutes apart, between 7 AM and midnight in the parent's time zone.
@@ -75,7 +80,7 @@ You can now sign up, add a parent and set a call time. No calls are placed yet.
 
 **4. Phone calls.** In `.env`, set `SARVAM_API_KEY`, `AGENT_ID`, `AGENT_TOKEN`, `PIOPIY_API_TOKEN` and
 `PIOPIY_CALLER_ID`, then `VOICE_AGENT_ENABLED=true`. Restart the backend and check that
-`http://localhost:8001/health` shows `"voice_agent_connected": true`. Press **Call now**, or wait for the
+`http://localhost:8001/health` shows `"voice_agent_connected": true`. Press **Check in now**, or wait for the
 scheduled time. Only add people who have agreed to be called.
 
 No public URL is needed: the voice agent connects out to Piopiy, and the default scheduler runs inside the

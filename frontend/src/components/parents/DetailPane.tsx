@@ -8,6 +8,7 @@ import { useCallLogs } from "@/lib/useCallLogs";
 import { HealthStatusHero } from "../HealthStatusHero";
 import { HealthTrends } from "../HealthTrends";
 import { CallHistory } from "../history/CallHistory";
+import { CallThemCard } from "./CallThemCard";
 import { styles } from "../ui/styles";
 
 interface Props {
@@ -50,6 +51,8 @@ export function DetailPane({ parent, refreshKey, onBack, onEdit, onDelete, onCal
       </div>
 
       {logs && <HealthStatusHero logs={logs} />}
+
+      <CallThemCard parent={parent} logs={logs ?? []} />
 
       <div className="flex gap-2" role="group" aria-label="View">
         {TABS.map(({ id, label }) => (
