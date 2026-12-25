@@ -72,19 +72,20 @@ async def _withdraw_recording(parent_id: str, call_id: str) -> None:
 
 
 async def _claim(call_id: str, updates: dict) -> dict | None:
-    """Move a live call to processing. None if something else has already closed it."""
-    claimed = await database.with_retries(
-        lambda: database.execute(
-            database.table("call_logs")
-            .update({**updates, "status": "processing"})
-            .eq("id", call_id)
-            .in_("status", ["pending", "in-progress"])
-        )
+    """Move a live call to processing. None if something else has already closed it.
+
+    Safe to repeat: the caller retries it.
+    """
+    claimed = await database.execute(
+        database.table("call_logs")
+        .update({**updates, "status": "processing"})
+        .eq("id", call_id)
+        .in_("status", ["pending", "in-progress"])
     )
     if claimed.data:
         return claimed.data[0]
-    log = await database.with_retries(lambda: database.get_call_log(call_id))
-    # Our own write can land and still report an error, so the second attempt matches nothing.
+    log = await database.get_call_log(call_id)
+    # Our own write can land and still report an error, so a later attempt matches nothing.
     ours = log and log["status"] == "processing" and log.get("transcript") == updates["transcript"]
     return log if ours else None
 
@@ -209,7 +210,10 @@ async def finalize_call(
     try:
         # What was said and answered is stored first, whatever the call turns out to be.
         first = {"transcript": transcript} | ({"extracted_data": answered} if answered else {})
-        log = await _claim(call_id, first)
+        # The line is closed, so an outage can be waited out: a lost result rings the parent again.
+        log = await database.with_retries(
+            lambda: _claim(call_id, first), patience=database.OUTAGE_PATIENCE_SECONDS
+        )
         if not log:
             log = await database.with_retries(lambda: database.get_call_log(call_id))
             # Already closed, for example by the ring timeout: keep what was said.

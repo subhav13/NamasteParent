@@ -525,3 +525,51 @@ async def test_giving_up_waits_for_the_next_scheduled_call(backend, queue, add_p
     # The next chain starts fresh.
     queue.clear()
     assert await _run_chain(backend, queue, parent, add_log, ["not picked up"] * 5) == 5
+
+
+LOST = db_error(None, "D1 could not be reached (ReadTimeout).")
+
+
+@pytest.mark.asyncio
+async def test_a_lost_answer_still_queues_the_retry(backend, queue, add_parent, add_log):
+    log = add_log(add_parent())
+    payload = TimeoutMonitorRequest(call_log_id=log["id"])
+    backend.db.lose_response("call_logs", "update", LOST)
+    result = await call_workers.monitor_timeout(payload)
+    assert result["reason"] == "marked_failed_and_processed"
+    assert (log["status"], log["failure_reason"]) == ("failed", "not_answered")
+    await call_workers.monitor_timeout(payload)  # delivered again
+    assert [t.path for t in queue] == ["/api/calls/execute-retry"] and not backend.db.lost
+
+
+@pytest.mark.parametrize("lost", [True, False])
+@pytest.mark.asyncio
+async def test_a_manual_call_is_refunded_once(backend, queue, add_parent, add_log, lost):
+    parent = add_parent(ad_hoc_calls_remaining=2)
+    log = add_log(parent, is_ad_hoc=True)
+    if lost:
+        backend.db.lose_response("call_logs", "update", LOST)
+    won = await asyncio.gather(
+        *(
+            call_manager.fail_call_once(log["id"], {"summary": "x"}, reason="not_answered")
+            for _ in range(8)
+        )
+    )
+    assert sum(won) == 1 and parent["ad_hoc_calls_remaining"] == 3
+    assert queue == [] and not backend.db.lost
+
+
+def test_a_lost_answer_after_a_failed_dial_still_refunds(backend, client, add_parent):
+    parent = add_parent(ad_hoc_calls_remaining=2)
+    backend.dialer.errors.append(RuntimeError("provider down"))
+    backend.db.lose_response("call_logs", "update", LOST)
+    assert client.post(f"/api/calls/trigger/{parent['id']}").status_code == 500
+    assert parent["ad_hoc_calls_remaining"] == 2 and not backend.db.lost
+
+
+@pytest.mark.asyncio
+async def test_closing_a_call_keeps_what_it_learnt(backend, queue, add_parent, add_log):
+    log = add_log(add_parent(), extracted_data={"breakfast_items": ["poha"]})
+    assert await call_manager.fail_call_once(log["id"], {}, reason="too_short")
+    stored = log["extracted_data"]
+    assert stored["breakfast_items"] == ["poha"] and stored[call_manager.CLOSED_BY_KEY]

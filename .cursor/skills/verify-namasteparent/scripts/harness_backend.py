@@ -77,11 +77,12 @@ from app import database  # noqa: E402
 from app.db import backends  # noqa: E402
 from app.db.query import COLUMNS, DatabaseError, Query, Statement, decode  # noqa: E402
 from app.security import passwords  # noqa: E402
-from app.services import auth_service, call_manager, local_scheduler  # noqa: E402
+from app.services import auth_service, call_manager, local_scheduler, post_call  # noqa: E402
 from config import settings  # noqa: E402
 from main import app  # noqa: E402
 
 DIALS: list[dict] = []
+FINISHING: set[asyncio.Task] = set()
 KEYS = {"user_credentials": "user_id", "parent_dynamic_memory": "parent_id"}
 TOGGLES = ("APP_ENV", "ALLOW_REGISTRATION")
 DEFAULTS = {name: getattr(settings, name) for name in TOGGLES}
@@ -89,10 +90,11 @@ RETRY_SECONDS = 1  # really 12 minutes
 
 
 class Switchable:
-    """Passes statements to the real backend, except to tables a leg has taken down."""
+    """Passes statements to the real backend, except as a leg has asked: a table taken down, or
+    the answer to one write lost after the write was made."""
 
     def __init__(self, real):
-        self.real, self.down = real, set()
+        self.real, self.down, self.lose = real, set(), []
 
     def _check(self, *statements):
         if any(s.table in self.down for s in statements):
@@ -100,7 +102,11 @@ class Switchable:
 
     def run(self, statement):
         self._check(statement)
-        return self.real.run(statement)
+        rows = self.real.run(statement)
+        if rows and (statement.table, statement.op) in self.lose:
+            self.lose.remove((statement.table, statement.op))
+            raise DatabaseError("The answer was lost by the verification harness.")
+        return rows
 
     def batch(self, statements):
         self._check(*statements)
@@ -163,6 +169,7 @@ def set_availability(up: bool) -> None:
 def reset() -> None:
     set_availability(True)
     db.down.clear()
+    db.lose.clear()
     real.run(Statement("DELETE FROM users", (), "users", "delete"))  # takes everything with it
     Query(real, "system_controls").update({"communications_stopped": False}).eq(
         "id", "communications"
@@ -192,6 +199,7 @@ def counts() -> dict:
 @app.get("/__verify__/state")
 async def state() -> dict:
     return {
+        "lost_answers_waiting": len(db.lose),
         "isolated": database._backend is db,
         "database": "d1 (live scratch)" if LIVE_D1 else "d1 (stand-in)" if args.db == "d1" else "sqlite",
         # The files a leg may search for things that must not be stored.
@@ -243,6 +251,29 @@ async def outage(everything: bool = Body(False), only: list[str] = Body([])) -> 
     set_availability(not everything)
     db.down = set(only)
     return {"everything": everything, "only": only}
+
+
+@app.post("/__verify__/lose")
+async def lose(table: str = Body(...), op: str = Body(...)) -> dict:
+    """The next such write is made, but the app is told it failed."""
+    db.lose.append((table, op))
+    return {"waiting": len(db.lose)}
+
+
+@app.post("/__verify__/finalize")
+async def finalize(
+    call_id: str = Body(...), parent: dict = Body(...), transcript: str = Body(...)
+) -> dict:
+    """End a call as the voice agent does once the line is closed, without waiting for it."""
+    task = asyncio.create_task(
+        post_call.finalize_call(
+            call_id, parent, transcript,
+            accepted_metrics={}, dynamic_reschedule=None, voicemail=False,
+        )
+    )
+    FINISHING.add(task)
+    task.add_done_callback(FINISHING.discard)
+    return {"started": True}
 
 
 @app.post("/__verify__/restart")

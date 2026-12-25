@@ -45,6 +45,13 @@ CONTROLS = [
      f"{BACKEND}/services/communications_guard.py",
      "fail_closed = settings.is_production or _has_live_provider_credentials()",
      "fail_closed = False", "stop switch unreadable"),
+    ("a call's result gets only the short retries", "api-outage-at-call-end",
+     f"{BACKEND}/services/post_call.py", "patience=database.OUTAGE_PATIENCE_SECONDS", "patience=0",
+     "saved once the database is back"),
+    ("a lost answer is taken for another caller's", "api-lost-answer",
+     f"{BACKEND}/services/call_manager.py",
+     "return log if stored.get(CLOSED_BY_KEY) == mark else None", "return None",
+     "the retry still rings"),
     ("sign-out keeps the token", "ui-register-and-sign-in", "frontend/src/lib/session.ts",
      "      storage()?.removeItem(KEY);\n", "", "and stays signed out"),
 ]

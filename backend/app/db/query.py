@@ -136,6 +136,7 @@ class Query:
         self._orders: list[tuple[str, str]] = []
         self._limit: int | None = None
         self._single = False
+        self._stamp: tuple[str, str, str] | None = None
 
     def _column(self, name: str) -> str:
         if name not in COLUMNS[self._table]:
@@ -165,6 +166,13 @@ class Query:
 
     def delete(self) -> "Query":
         self._op = "delete"
+        return self
+
+    def stamp(self, column: str, key: str, value: str) -> "Query":
+        """In an update, also set one key of a JSON column and keep the rest of it."""
+        if column not in JSON_COLUMNS or not key.isidentifier():
+            raise TypeError("stamp sets a named key of a JSON column.")
+        self._stamp = (self._column(column), key, value)
         return self
 
     # --- which rows ---
@@ -229,6 +237,8 @@ class Query:
             return "?"
 
         table = self._table
+        if self._stamp and self._op != "update":
+            raise TypeError("stamp is part of an update.")
         if self._op in ("insert", "upsert"):
             values = dict(self._values)
             if "id" in COLUMNS[table]:
@@ -247,11 +257,18 @@ class Query:
         if self._op in ("update", "delete") and not self._where:
             raise TypeError(f"Refusing to {self._op} every row of {table}.")
         if self._op == "update":
-            changes = ", ".join(
+            stamped = self._stamp[0] if self._stamp else None
+            changes = [
                 f"{self._column(name)} = {bind(name, value)}"
                 for name, value in self._values.items()
-            )
-            sql = f"UPDATE {table} SET {changes}"
+                if name != stamped
+            ]
+            if self._stamp:
+                column, key, mark = self._stamp
+                base = bind(column, self._values[column]) if column in self._values else column
+                changes.append(f"{column} = json_set(COALESCE({base}, '{{}}'), '$.{key}', ?)")
+                params.append(mark)
+            sql = f"UPDATE {table} SET {', '.join(changes)}"
         elif self._op == "delete":
             sql = f"DELETE FROM {table}"
         else:

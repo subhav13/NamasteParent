@@ -1,7 +1,11 @@
+from datetime import timedelta
+from types import SimpleNamespace
+
 import pytest
 from sqlite_db import db_error
 
-from app.services import memory_service, post_call, summarize
+from app import database
+from app.services import call_workers, memory_service, post_call, summarize
 from app.services.llm_json import LLMUnavailable
 from app.services.summarize import HealthSummarySchema
 
@@ -257,3 +261,81 @@ async def test_an_error_after_queueing_a_callback_adds_no_retry(
     await finalize(parent, log, dynamic_reschedule=RESCHEDULE)
     assert log["status"] == "failed"
     assert [t.path for t in queue] == ["/api/calls/execute-busy-callback"]
+
+
+@pytest.fixture
+def outage(backend, monkeypatch):
+    """Cuts the database off for a while, on a clock that only waiting moves."""
+    now = [0.0]
+
+    async def sleep(seconds):
+        now[0] += seconds
+
+    monkeypatch.setattr(database, "_sleep", sleep)
+    monkeypatch.setattr(database, "_clock", lambda: now[0])
+
+    def start(seconds):
+        real, until = backend.db.run, now[0] + seconds
+
+        def run(statement):
+            if now[0] < until:
+                raise db_error(None, "D1 could not be reached (ConnectError).")
+            return real(statement)
+
+        monkeypatch.setattr(backend.db, "run", run)
+
+    return SimpleNamespace(start=start, waited=lambda: now[0])
+
+
+@pytest.mark.parametrize("seconds", [10, 5 * 60])
+@pytest.mark.asyncio
+async def test_a_call_that_ends_during_an_outage_is_saved_afterwards(
+    backend, queue, llm, outage, add_parent, add_log, seconds
+):
+    parent = add_parent()
+    log = add_log(parent, status="in-progress")
+    context = dict(parent)
+    outage.start(seconds)
+    await post_call.finalize_call(
+        log["id"], context, TRANSCRIPT, accepted_metrics=ATE,
+        dynamic_reschedule=None, voicemail=False,
+    )
+    assert (log["status"], log["transcript"]) == ("completed", TRANSCRIPT)
+    assert log["extracted_data"]["breakfast_items"] == ["poha"]
+    assert outage.waited() >= seconds
+
+    log["created_at"] = (database.utc_now() - timedelta(minutes=31)).isoformat()
+    assert await call_workers.recover_stuck_calls() == 0 and queue == []
+
+
+@pytest.mark.asyncio
+async def test_an_outage_is_not_waited_out_for_ever(backend, outage, add_parent, add_log):
+    parent = add_parent()
+    log = add_log(parent, status="in-progress")
+    context = dict(parent)
+    outage.start(24 * 60 * 60)
+    await post_call.finalize_call(
+        log["id"], context, TRANSCRIPT, accepted_metrics={},
+        dynamic_reschedule=None, voicemail=False,
+    )  # gives up without raising
+    patience = database.OUTAGE_PATIENCE_SECONDS
+    assert patience - database.MAX_OUTAGE_DELAY_SECONDS <= outage.waited() <= patience
+
+
+@pytest.mark.asyncio
+async def test_a_broken_rule_is_not_waited_out(backend, outage, add_parent, add_log):
+    log = add_log(add_parent(), status="in-progress")
+    backend.db.fail("call_logs", "update", db_error("23514"), times=99)
+    await post_call.finalize_call(
+        log["id"], {"id": log["parent_id"]}, TRANSCRIPT, accepted_metrics={},
+        dynamic_reschedule=None, voicemail=False,
+    )
+    assert outage.waited() == 0
+
+
+def test_the_wait_ends_before_the_sweep_for_stuck_calls():
+    from app.voice.agent import MAX_CALL_SECONDS
+
+    ringing, one_slow_attempt = 90, 30
+    longest = ringing + MAX_CALL_SECONDS + database.OUTAGE_PATIENCE_SECONDS + one_slow_attempt
+    assert longest < call_workers.LIVE_STUCK_AFTER.total_seconds()

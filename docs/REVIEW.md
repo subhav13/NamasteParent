@@ -490,3 +490,26 @@ No problems found in the tracked files or the branch history.
 
 R3-1 and R3-2 together, because both change how a call is closed when the database misbehaves. If D1 is not going to
 be used yet, they can wait without affecting a SQLite setup.
+
+### Resolution of R3-1 and R3-2
+
+| Finding | What changed | Regression test |
+|---|---|---|
+| R3-1 | The first save of a call's result waits out a database that cannot be reached, for 10 minutes at growing intervals. That ends before the 30-minute sweep. A broken database rule is not waited for. | `backend/tests/test_post_call.py`, outages of 10 seconds and 5 minutes; leg `api-outage-at-call-end` |
+| R3-2 | Marking a call failed stores a mark for that attempt in `extracted_data`. A later try that finds its own mark knows the call is its own, so it retries or refunds, and no other caller does. No schema change. | `backend/tests/test_scheduler.py`, lost answers, with eight callers at once; leg `api-lost-answer` |
+
+The new tests were run against the code as reviewed: 7 failed there.
+
+What the fixes do not cover:
+
+- The wait is in memory. A restart during an outage still loses the result.
+- Only the first save waits. If the database goes away just after it, the transcript is kept, but the summary,
+  the day's scores or a requested call back can still be lost
+  ([#17](https://github.com/subhav13/NamasteParent/issues/17)).
+- R3-2 covers a lost answer, not an outage. If all three tries to mark a call failed get no answer, nothing
+  follows it up.
+- A lost answer when a manual call's record is created behaves as described above, until the sweep closes it.
+
+`verify.py run` has not been run for these fixes: local networking on the machine used had failed. Its API legs,
+including the two new ones, passed on SQLite and the D1 stand-in with the connections moved to Unix sockets. The
+dashboard and voice legs were not run.

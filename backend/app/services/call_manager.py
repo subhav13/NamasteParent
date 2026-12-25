@@ -2,6 +2,7 @@
 
 import hashlib
 import time
+import uuid
 from datetime import timedelta
 from typing import Any
 
@@ -21,6 +22,7 @@ ACTIVE_STATUSES = ("pending", "in-progress", "processing")
 # Five retries 12 minutes apart take about an hour; the margin covers slow workers.
 RETRY_CHAIN_MAX_AGE = timedelta(hours=3)
 RETRY_CHAIN_CANCELLED_KEY = "retry_chain_cancelled"
+CLOSED_BY_KEY = "closed_by"  # which attempt marked a call failed
 
 # Why a call failed, stored with it: the dashboard must not blame the parent for our faults.
 NOT_ANSWERED = "not_answered"
@@ -372,20 +374,29 @@ async def fail_call_once(
 ) -> bool:
     """Mark a call failed only if it is still in one of `from_statuses`.
 
-    Only the caller whose update lands runs the retry or refund.
+    Only the caller whose update lands runs the retry or refund. Its mark is stored with the
+    change, so that it still knows the call is its own if the database's answer is lost.
     """
-    response = await database.with_retries(
-        lambda: database.execute(
+    mark = uuid.uuid4().hex
+
+    async def close() -> dict[str, Any] | None:
+        response = await database.execute(
             database.table("call_logs")
             .update({**updates, "status": "failed", "failure_reason": reason})
+            .stamp("extracted_data", CLOSED_BY_KEY, mark)
             .eq("id", call_id)
             .in_("status", list(from_statuses))
         )
-    )
-    if not response.data:
+        if response.data:
+            return response.data[0]
+        log = await database.get_call_log(call_id)
+        stored = (log or {}).get("extracted_data") or {}
+        return log if stored.get(CLOSED_BY_KEY) == mark else None
+
+    row = await database.with_retries(close)
+    if not row:
         return False
     if follow_up:
-        row = response.data[0]
         await process_call_result(
             row["parent_id"],
             "failed",

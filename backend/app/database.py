@@ -4,6 +4,7 @@ Only the API reaches it, so every caller must check ownership.
 """
 
 import asyncio
+import time
 from collections.abc import Awaitable, Callable
 from typing import Any, TypeVar
 
@@ -18,6 +19,11 @@ __all__ = ["DatabaseError", "Query", "execute", "table", "with_retries"]
 # For the reads and writes a call cannot do without: enough to ride out a brief error.
 ATTEMPTS = 3
 RETRY_DELAY_SECONDS = 0.5
+# For a call's result, which nobody is waiting on and which must not be lost. The sweep for stuck
+# calls steps in 30 minutes after a call was placed, so this and the longest call must fit inside.
+OUTAGE_PATIENCE_SECONDS = 10 * 60
+MAX_OUTAGE_DELAY_SECONDS = 30
+_sleep, _clock = asyncio.sleep, time.monotonic  # replaced by tests
 
 T = TypeVar("T")
 
@@ -53,20 +59,30 @@ async def execute(query):
     return await asyncio.to_thread(query.execute)
 
 
-async def with_retries(operation: Callable[[], Awaitable[T]]) -> T:
+async def with_retries(operation: Callable[[], Awaitable[T]], *, patience: float = 0) -> T:
     """Run a critical read or idempotent write, trying a few times.
 
-    `operation` must build a fresh query each time it is called.
+    With `patience`, a database that cannot be reached is then waited for, for that many seconds,
+    at growing intervals. `operation` must build a fresh query each time it is called.
     """
-    for attempt in range(1, ATTEMPTS):
+    deadline = _clock() + patience
+    attempt = 0
+    while True:
+        attempt += 1
         try:
             return await operation()
         except ValueError:  # there is no such record: trying again cannot help
             raise
         except Exception as e:
+            delay = RETRY_DELAY_SECONDS * attempt
+            if attempt >= ATTEMPTS:
+                # A broken rule carries a code, and would be broken again.
+                unreachable = isinstance(e, DatabaseError) and e.code is None
+                delay = min(2 ** (attempt - ATTEMPTS + 1), MAX_OUTAGE_DELAY_SECONDS)
+                if not unreachable or _clock() + delay > deadline:
+                    raise
             logger.warning(f"[Database] {type(e).__name__}; trying again.")
-            await asyncio.sleep(RETRY_DELAY_SECONDS * attempt)
-    return await operation()
+            await _sleep(delay)
 
 
 def _first(response) -> dict[str, Any] | None:

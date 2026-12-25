@@ -179,6 +179,8 @@ CI runs all of this on every pull request.
 - In `local` mode, a retry or call back that falls more than three hours behind (because the backend was
   down) is dropped. The next day's call goes ahead.
 - Run one backend process. The phone connection, the local scheduler and the sign-in lockout live inside it.
+- If the database is unreachable when a call ends, the backend keeps the result in memory and tries for 10
+  minutes. A restart or a longer outage loses it.
 - The D1 code is tested against a local stand-in that enforces what Cloudflare documents, not against
   Cloudflare itself.
 - There is no password reset by email. Whoever runs the server resets one with `python -m app.accounts`.

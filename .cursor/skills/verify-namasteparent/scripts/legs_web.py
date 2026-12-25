@@ -335,6 +335,58 @@ def database_outage(run, api):
         record.data["db_after"] = api.snapshot()
 
 
+def outage_at_call_end(run, api):
+    with api.leg(run, "api-outage-at-call-end", "database-backends", BACKEND_LIVE,
+                 [*BACKEND_MOCKED, "the outage is made by the harness",
+                  "the end of the voice session is started by the harness",
+                  "the summary model is unreachable"]) as record:
+        _start(api, record)
+        parent = api.parent()
+        log = api.seed("call_logs", parent_id=parent["id"], status="in-progress")
+        said = "Assistant: Namaste\nUser: haan maine nashta kar liya hai"
+        record.data["db_before"] = api.snapshot()
+        api.control("outage", {"everything": True})
+        api.control("finalize", {"call_id": log["id"], "parent": parent, "transcript": said})
+        time.sleep(5)  # longer than the short retries last
+        api.control("outage")
+        deadline = time.time() + 30
+        while (stored := api.rows("call_logs")[0])["status"] != "completed" and time.time() < deadline:
+            time.sleep(1)
+        record.equal("saved once the database is back",
+                     (stored["status"], stored["transcript"]), ("completed", said))
+        record.equal("and the parent is not rung again",
+                     (len(api.rows("call_logs")), api.dials(), api.state()["timers"]), (1, 0, []))
+        record.data["db_after"] = api.snapshot()
+
+
+def lost_answer(run, api):
+    with api.leg(run, "api-lost-answer", "database-backends", BACKEND_LIVE,
+                 [*BACKEND_MOCKED, "the lost answer is made by the harness", SHORT_RETRY]) as record:
+        _start(api, record)
+        headers = api.signed_in()
+        api.parent(next_call_at=ago(seconds=5))
+        api.tick()
+        log = api.rows("call_logs")[0]
+        record.data["db_before"] = api.snapshot()
+        api.control("lose", {"table": "call_logs", "op": "update"})
+        record.equal("the report is accepted", api.webhook(log, "no-answer").status_code, 200)
+        record.equal("an answer was lost", api.state()["lost_answers_waiting"], 0)
+        record.check("the retry still rings", api.wait_for_dials(2))
+
+        other = api.parent(name="Vijay", phone_number="+919999900002")
+        call = api.call("POST", f"/api/calls/trigger/{other['id']}", headers=headers, json={})
+        log = next(row for row in api.rows("call_logs") if row["id"] == call.json()["log_id"])
+        left = lambda: next(  # noqa: E731
+            p["ad_hoc_calls_remaining"] for p in api.rows("parents") if p["id"] == other["id"])
+        record.equal("a manual call takes one from the allowance", left(), 4)
+        api.control("lose", {"table": "call_logs", "op": "update"})
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            answers = list(pool.map(lambda _: api.webhook(log, "no-answer"), range(8)))
+        record.equal("every delivery is accepted", [a.status_code for a in answers], [200] * 8)
+        record.equal("refunded once", left(), 5)
+        record.data["db_after"] = api.snapshot()
+
+
 # --- sign-in and what each account can reach ----------------------------------
 
 
@@ -452,7 +504,7 @@ def database_rules(run, api):
 
 API_LEGS = [no_duplicate_calls, webhook_signature, no_answer_retry_cap, dropped_call_limit,
             manual_call_outside_hours, one_winner, restart_keeps_retry, database_outage,
-            sign_in, user_isolation, database_rules]
+            sign_in, user_isolation, database_rules, outage_at_call_end, lost_answer]
 
 
 # --- the dashboard -----------------------------------------------------------

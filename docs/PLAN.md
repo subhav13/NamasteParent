@@ -255,7 +255,7 @@ Work can start on the defaults.
    requests per 5 minutes across the whole Cloudflare user, then blocks for 5 minutes. Counted on the current
    code, an idle backend uses 25 per 5 minutes, a call adds 26 in all, and each dashboard watching a live call uses 180. *Default: yes for one
    household or a demo, with SQLite for judging.* A block stops new calls safely, but a call ending during one can lose
-   its notes (#14) or its retry (#18), so both should be scored again for D1. For more users, a small Worker in front of D1 removes the limit.
+   its notes (#14) or its retry (#18), so both should be scored again for D1. Review 3 did, and both are fixed. For more users, a small Worker in front of D1 removes the limit.
 
 ## Review rule
 

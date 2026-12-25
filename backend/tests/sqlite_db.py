@@ -1,5 +1,6 @@
 """The real database layer for tests, with helpers to seed, read back and inject failures."""
 
+import threading
 from collections.abc import MutableMapping
 
 from app.db.query import DatabaseError, Query, Statement, decode
@@ -49,6 +50,7 @@ class Database:
         self.real = backend
         self.failures: list[list] = []
         self.lost: list[tuple] = []
+        self._lock = threading.Lock()
 
     # --- what the app uses ---
 
@@ -58,10 +60,11 @@ class Database:
                 failure[3] -= 1
                 raise failure[2]
         rows = self.real.run(statement)
-        for entry in self.lost:
-            if entry[:2] == (statement.table, statement.op):
-                self.lost.remove(entry)
-                raise entry[2]
+        with self._lock:
+            for entry in self.lost:
+                if rows and entry[:2] == (statement.table, statement.op):
+                    self.lost.remove(entry)
+                    raise entry[2]
         return rows
 
     def batch(self, statements):
@@ -92,5 +95,5 @@ class Database:
         self.failures.append([table, op, error, times])
 
     def lose_response(self, table: str, op: str, error: Exception) -> None:
-        """The next such write is applied, but its caller sees `error`."""
+        """The next such write that changes a row is applied, but its caller sees `error`."""
         self.lost.append((table, op, error))

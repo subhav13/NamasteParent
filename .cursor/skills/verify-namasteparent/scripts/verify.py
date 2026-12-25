@@ -274,7 +274,8 @@ def drive(names: list[str]) -> bool:
         ("api-manual-call-outside-hours", family), ("api-one-winner", databases),
         ("api-restart-keeps-retry", databases), ("api-database-outage", databases),
         ("api-sign-in", accounts), ("api-user-isolation", accounts),
-        ("api-database-rules", databases)], strict=True))
+        ("api-database-rules", databases), ("api-outage-at-call-end", databases),
+        ("api-lost-answer", databases)], strict=True))
     ui_names = dict(zip(legs_web.UI_LEGS, [
         ("ui-dashboard-status", status), ("ui-dashboard-stale-status", status),
         ("ui-add-parent", family), ("ui-change-schedule", family), ("ui-check-in-now", family),
