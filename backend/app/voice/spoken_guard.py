@@ -4,12 +4,21 @@ The prompt already asks the model not to say these things, and it says them anyw
 are checked here, between the model and the voice. What passes is what the parent hears, and also
 what the transcript, the model's memory and `session.last_assistant_text` get: they cannot differ.
 
-A sentence is said, dropped, or replaced:
+A sentence is said, dropped, or replaced. The rules are tried in this order:
 
-- "I am noting that" is dropped. Nobody needs to hear it.
-- "Take it now", "skip it" and "wait with your next one" become one fixed line, once per turn:
-  ask your doctor or pharmacist about the one you missed, and take the others as they told you.
-- Anything else is said, including "ask first, then take it" and every question.
+1. Emergency advice is said as written, whatever else it holds: it names 112, or sends the parent
+   to a doctor or to someone near at once. Nothing below can touch it.
+2. A question is said. One joined to an instruction ("take it now, and how are you?") is split,
+   and the instruction is checked on its own.
+3. With a medicine in the air, "take it now", "skip it" and "wait with your next one" become one
+   fixed line, once per turn: ask your doctor or pharmacist about the one you missed, and take the
+   others as they told you. Once the parent has spoken of a late dose, "take it" needs no "now".
+   Holding back is left alone where it is the safe advice: more was taken than told, or "take
+   nothing" in a reply that has already called for help.
+4. "I am noting that" is dropped. Nobody needs to hear it.
+
+With no medicine named by the sentence, the reply so far or the parent, "eat something now" is
+about food and is said.
 
 The guard sits in the Sarvam pipeline only. A Gemini Live call produces audio directly and cannot
 be checked this way.
@@ -19,6 +28,7 @@ import asyncio
 import re
 import unicodedata
 from enum import Enum, auto
+from typing import NamedTuple
 
 from piopiy.frames.frames import (
     AggregatedTextFrame,
@@ -33,7 +43,7 @@ from piopiy.utils.text.base_text_aggregator import AggregationType
 
 from app import languages
 from app.voice import spoken
-from app.voice.guard_phrases import PHRASES, Phrases
+from app.voice.guard_phrases import LATIN, PHRASES, Phrases
 from app.voice.sarvam_services import SentenceAggregator
 from app.voice.session import CallSession
 
@@ -50,10 +60,20 @@ def _plain(text: str) -> str:
     return unicodedata.normalize("NFC", text).replace("\u200c", "").replace("\u200d", "")
 
 
+def _compile(field: str, pattern: str) -> re.Pattern:
+    if field in LATIN:
+        pattern = f"(?:{pattern})|(?:{LATIN[field]})"
+    return re.compile(_plain(pattern), re.IGNORECASE)
+
+
 _PATTERNS = {
-    language: Phrases(*(re.compile(_plain(pattern), re.IGNORECASE) for pattern in phrases))
+    language: Phrases(*map(_compile, Phrases._fields, phrases))
     for language, phrases in PHRASES.items()
 }
+# The emergency number, in any script's digits. Not the start of a reading such as 112/80.
+_EMERGENCY = re.compile(r"(?<![\d./])112(?![\d/]|\.\d)")
+# Where one clause of a sentence can end and the next begin.
+_CLAUSE = re.compile(r"(?<=[,;])\s+|\s+(?=(?:और|पर|लेकिन|and|but)\s)", re.IGNORECASE)
 
 
 class Verdict(Enum):
@@ -62,70 +82,172 @@ class Verdict(Enum):
     REPLACE = auto()  # by the line about a missed dose
 
 
-def _slip(text: str, find: Phrases) -> bool:
-    """Whether the sentence tells the parent what to do about a dose."""
-    if find.other.search(text) and not find.medicine.search(text):
-        return False  # a meal or a rest, not a medicine
-    if find.unasked.search(text):
-        return False  # "not without asking" is the advice we want
+class Context(NamedTuple):
+    """What was said around a sentence. The defaults are for when nothing is known."""
+
+    medicine: bool = True  # a medicine is in the air
+    late: bool = False  # the parent spoke of a missed or late dose
+    too_much: bool = False  # they took more than told: holding back is right
+    help_sent: bool = False  # this reply has called for help: "take nothing" belongs to that
+
+
+def _number(text: str) -> bool:
+    return bool(_EMERGENCY.search(re.sub(r"\d", lambda digit: str(int(digit[0])), text)))
+
+
+def _emergency(text: str, find: Phrases) -> bool:
+    """Whether the sentence calls for help at once. Nothing may replace or drop one that does."""
+    if _number(text):
+        return True
+    if not (find.hurry.search(text) and find.helper.search(text) and find.reach.search(text)):
+        return False
+    # "Take it now and ring the doctor later" is still an instruction to take something. Only
+    # help, advice and the like may be taken in a sentence that is let through for a doctor.
+    found = _taken(text, find, [find.helped])
+    if found is None:
+        return True
+    take, rest = found
+    # "Get help from home, get it at once": a verb that opens its clause, with no object of its
+    # own, takes what the clause before it named.
+    opening = find.hurry.sub("", re.split("[,;:।]", rest[: take.start()])[-1])
+    return not opening.strip() and bool(find.helped.search(rest[: take.start()]))
+
+
+def _holds_back(text: str, find: Phrases) -> bool:
+    """Tells the parent not to take a dose, or to wait with one."""
     if find.blanket.search(text):
         return True
     if find.next_dose.search(text) and (find.hold.search(text) or find.ask_first.search(text)):
         return True
-    if find.skip.search(text):
-        # "Do not take it right now" and "ask before you take it" are the advice we want.
-        if not find.not_yet.search(text) and not find.ask_first.search(text):
-            return True
-    take = find.take.search(text)
-    if take is None or not find.now.search(text):
+    # "Do not take it right now" and "ask before you take it" are the advice we want.
+    if not find.skip.search(text):
         return False
-    asked = find.ask_first.search(text)
-    return asked is None or asked.start() > take.start()
+    return not (find.not_yet.search(text) or find.ask_first.search(text))
 
 
-def judge(sentence: str, language: str, *, about_medicine: bool = True) -> Verdict:
+def _taken(text: str, find: Phrases, not_doses: list[re.Pattern], bare: bool = False):
+    """The sentence's "take", unless what it takes is one of `not_doses`: advice, a breath."""
+    # "Do not take" and "eat nothing" hold a "take" that is not one.
+    text = find.blanket.sub(" ", find.skip.sub(" ", text))
+    take = find.take.search(text) or (bare and find.bare.search(text)) or None
+    if take is None:
+        return None
+    for thing in (found for pattern in not_doses for found in pattern.finditer(text)):
+        between = text[thing.end() : take.start()]
+        # The object stands right before its verb, in the same clause.
+        if thing.start() < take.end() and len(between.split()) <= 1 and not set(between) & set(",;:।"):
+            return None
+    return take, text
+
+
+def _takes_a_late_dose(text: str, find: Phrases, late: bool) -> bool:
+    """Tells the parent to take a dose whose time has passed."""
+    # Once a dose is late, naming water or a meal is not enough: it has to be what is taken.
+    found = _taken(text, find, [find.helped, find.other] if late else [find.helped], bare=late)
+    if found is None:
+        return False
+    take, rest = found
+    asked = find.ask_first.search(rest)
+    if asked and asked.start() <= take.start():
+        return False  # "ask first, then take it" is what we want
+    if find.now.search(find.later.sub(" ", rest)):
+        return True
+    return late and not find.later.search(rest)
+
+
+def _slip(text: str, find: Phrases, context: Context) -> bool:
+    """Whether the sentence tells the parent what to do about a dose."""
+    about_other = find.other.search(text) and not find.medicine.search(text)
+    if about_other and not context.late:
+        return False  # a meal or a rest, not a medicine
+    if find.unasked.search(text):
+        return False  # "not without asking" is the advice we want
+    if not about_other and _holds_back(text, find):
+        safe = context.too_much or find.more.search(text)
+        if not (safe or (context.help_sent and find.blanket.search(text))):
+            return True
+    return _takes_a_late_dose(text, find, context.late)
+
+
+def _spoken_part(sentence: str) -> str:
+    """The sentence without an "..., ok?" at its end."""
+    return _TAG_QUESTION.sub("", _plain(sentence).strip())
+
+
+def judge(sentence: str, language: str, context: Context = Context()) -> Verdict:
     """What to do with one sentence of the model's."""
     find = _PATTERNS[language]
-    text = _TAG_QUESTION.sub("", _plain(sentence).strip())
+    text = _spoken_part(sentence)
+    if _emergency(text, find):
+        return Verdict.SAY
     if text.endswith(("?", "？")):
         return Verdict.SAY
-    if about_medicine and _slip(text, find):
+    if context.medicine and _slip(text, find, context):
         return Verdict.REPLACE
     if find.noting.search(text):
         return Verdict.DROP
     return Verdict.SAY
 
 
+def _utterances(sentence: str, find: Phrases) -> list[str]:
+    """A sentence, or the statement and the question joined in it."""
+    if not _spoken_part(sentence).endswith(("?", "？")):
+        return [sentence]
+    clauses = _CLAUSE.split(sentence)
+    for start in range(1, len(clauses)):
+        statement = " ".join(clauses[:start])
+        if find.asking.search(clauses[start]) and not find.asking.search(statement):
+            return [statement.rstrip(",; "), " ".join(clauses[start:])]
+    return [sentence]
+
+
 class Turn:
     """One reply of the model's, sentence by sentence.
 
-    `heard` is what the parent said just before, or None when that is not known.
+    `heard` is what the parent said just before, or None when that is not known. `asked` is what
+    the companion had said before that, which a bare "no" answers.
     """
 
-    def __init__(self, language: str, heard: str | None = None):
+    def __init__(self, language: str, heard: str | None = None, asked: str = ""):
         self._language = language
+        self._find = _PATTERNS[language]
         self._heard = None if heard is None else _plain(heard)
+        self._asked = _plain(asked)
         self.written = ""  # everything the model wrote
         self.said: list[str] = []  # everything that is spoken for it
         self._replaced = False
+        self._help_sent = False
 
-    def _about_medicine(self, written: str) -> bool:
-        """Unsure means yes. Only "off you go and eat" at a goodbye is taken to be about food."""
-        if self._heard is None:
-            return True
-        find = _PATTERNS[self._language]
-        if find.medicine.search(self._heard) or find.medicine.search(written):
-            return True
-        return not find.leaving.search(self._heard)
+    def _context(self, written: str) -> Context:
+        """Unsure means yes only where the parent's words are not known."""
+        find, heard = self._find, self._heard
+        if heard is None:
+            return Context(help_sent=self._help_sent)
+        # "No, not yet" names nothing: it is about whatever was asked.
+        answers = not find.other.search(heard) and bool(find.medicine.search(self._asked))
+        theirs = answers or bool(find.medicine.search(heard))
+        return Context(
+            medicine=theirs or bool(find.medicine.search(written)),
+            late=theirs and bool(find.missed.search(heard)),
+            too_much=bool(find.more.search(heard)),
+            help_sent=self._help_sent,
+        )
 
     def _decide(self, sentence: str) -> tuple[str | None, bool, str]:
         written = f"{self.written} {_plain(sentence)}".strip()
-        verdict = judge(sentence, self._language, about_medicine=self._about_medicine(written))
-        if verdict is Verdict.SAY:
+        context = self._context(written)
+        lines, replaced = [], False
+        parts = _utterances(sentence, self._find)
+        for part in parts:
+            verdict = judge(part, self._language, context)
+            if verdict is Verdict.SAY:
+                lines.append(part)
+            elif verdict is Verdict.REPLACE and not (self._replaced or replaced):
+                lines.append(spoken.SPOKEN[self._language].ask_about_missed)
+                replaced = True
+        if lines == parts:
             return sentence, False, written
-        if verdict is Verdict.DROP or self._replaced:
-            return None, False, written
-        return spoken.SPOKEN[self._language].ask_about_missed, True, written
+        return " ".join(lines) or None, replaced, written
 
     def take(self, sentence: str) -> str | None:
         """What is spoken for a sentence the model has finished, if anything."""
@@ -134,6 +256,7 @@ class Turn:
             return None
         line, replaced, self.written = self._decide(sentence)
         self._replaced = self._replaced or replaced
+        self._help_sent |= _emergency(_spoken_part(sentence), self._find)
         if line:
             self.said.append(line)
         return line
@@ -153,6 +276,18 @@ class Turn:
         return line
 
 
+def last_exchange(transcript: list[str]) -> tuple[str | None, str]:
+    """What the parent last said, and what the companion said just before that."""
+    heard: list[str] = []
+    for line in reversed(transcript):
+        role, _, words = line.partition(": ")
+        if role == "User":
+            heard.insert(0, words)
+        elif heard:
+            return " ".join(heard), words
+    return (" ".join(heard) or None), ""
+
+
 class SpokenGuard(FrameProcessor):
     """Between the model and the voice. Sends the voice whole sentences that have passed.
 
@@ -167,12 +302,8 @@ class SpokenGuard(FrameProcessor):
         self._turn = self._new_turn()
 
     def _new_turn(self) -> Turn:
-        heard = next(
-            (line[6:] for line in reversed(self._session.transcript) if line.startswith("User: ")),
-            None,
-        )
         language = languages.call_language(self._session.parent_context.get("language"))
-        return Turn(language, heard)
+        return Turn(language, *last_exchange(self._session.transcript))
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)

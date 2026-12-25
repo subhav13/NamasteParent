@@ -2,12 +2,15 @@
 
 Hindi, Tamil and Odia were written from half of the recorded replies (tests/fixtures/
 spoken_replies.json) and measured on the other half. The other seven languages have no recorded
-slips: their patterns are written from grammar and checked only against our own examples.
+slips: their patterns are written from grammar and checked only against our own examples. So are
+the emergency, more-than-told and late-dose patterns in all ten: the recordings hold none.
 
 Python's `\\b` splits Indian words at their vowel signs, so nothing here uses it.
 """
 
 from typing import NamedTuple
+
+NEVER = r"(?!)"
 
 
 class Phrases(NamedTuple):
@@ -23,7 +26,17 @@ class Phrases(NamedTuple):
     noting: str  # the companion says it is writing something down ("call record" is the recording)
     medicine: str  # a medicine, a dose, or having forgotten one
     other: str  # something else one takes: a meal, water, rest, care
-    leaving: str  # the parent says goodbye, or that they are off to eat
+    # Emergencies. 112 needs no pattern. Without it, all three of these have to be there.
+    hurry: str  # at once
+    helper: str  # a doctor, a hospital, someone at home or next door
+    reach: str  # call them, go to them, get their help
+    more: str  # more than was told: another tablet, two together. Holding that back is right.
+    helped: str  # what is taken that is not a medicine at all: help, advice, support, a breath
+    # A late dose.
+    missed: str  # the parent says one was missed, or asks whether to take it now
+    later: str  # a later time, or "as you were told": taking then is not taking a late one
+    bare: str  # a "yes, take" with no object: read as that only when a dose is late
+    asking: str  # a question word, to find where a question starts in a joined sentence
 
 
 PHRASES = {
@@ -48,7 +61,19 @@ PHRASES = {
         medicine=r"गोली|दवा|दवाई|dose|खुराक|tablet|medicine|भूल|insulin|capsule|(?<![a-z])BP",
         other=r"(?:खाना|खाने|नाश्ता|नाश्ते|lunch|dinner|breakfast)(?!\s+(?:के\s+बाद|से\s+पहले))"
         r"|पानी|चाय|रोटी|भोजन|आराम|ख़याल|ख्याल|ध्यान",
-        leaving=r"अलविदा|नमस्ते|bye|खाने\s+जा|खाऊँ|खाऊं|खाती\s+हूँ|जाना\s+है",
+        hurry=r"तुरंत|तुरन्त|फ़ौरन|फौरन|अभी|जल्दी|तत्काल",
+        helper=r"doctor|डॉक्टर|डाक्टर|अस्पताल|hospital|ambulance|एम्बुलेंस|घर|परिवार|family|पड़ोसी"
+        r"|किसी\s+(?:को|की|से)",
+        reach=r"call|कॉल|फ़ोन|फोन|मदद|सलाह|दिखा|के\s+पास\s+(?:जा|चले)|अस्पताल\s+(?:जा|चले)|बुला|संपर्क",
+        more=r"(?:और|कोई\s+और|एक\s+और|दूसरी|extra)\s+(?:कोई\s+)?(?:गोली|गोलियाँ|दवा|दवाई|tablet|dose|खुराक)"
+        r"|एक\s+साथ|(?:दो|2)\s+(?:गोली|गोलियाँ|tablet|dose|खुराक|बार)",
+        helped=r"मदद|सहायता|सलाह|सहारा|राय|साँस|सांस",
+        missed=r"भूल|छूट|रह\s+(?:गई|गया)|(?:नहीं|न)\s+(?:ली|लिया|खाई|खाया|ले\s+पा)|(?:ली|लिया|खाई"
+        r"|खाया)\s+नहीं|देर\s+(?:हो|से)|(?:अभी|अब)\s+(?:ले|खा)(?!\s*(?:ली|लिया|लिए|चुक|या))|(?:ले|खा)\s+(?:लूँ|लूं)",
+        later=r"कल(?!\s*(?:रात|वाली|वाला|की))|आज\s+रात|(?<!कल )रात\s+(?:को|में)|शाम\s+को|अगली|अगला|अगले"
+        r"|आगे\s+से|अब\s+से|आज\s+से|समय\s+पर|टाइम\s+पर|रोज़|रोज|हर\s+दिन|बाकी|वैसे\s+ही",
+        bare=NEVER,
+        asking=r"क्या|कैसी|कैसे|कैसा|कब|कौन|कहाँ|कितन|किस",
     ),
     "ta-IN": Phrases(
         now=r"இப்போ|இப்ப(?!டி)|உடனே|உடனடியா",
@@ -73,7 +98,20 @@ PHRASES = {
         r"(?:பண்ண|பண்ணி|செய்|எடுத்து|வச்ச|வெச்ச|வைத்து|எழுதி)?\S*?(?:றேன்|வேன்|டேன்)",
         medicine=r"மாத்திரை|மருந்|tablet|medicine|dose|(?<![a-z])BP|மறந்|மறதி|insulin",
         other=r"(?:சாப்பாடு|உணவு|breakfast|lunch|dinner)(?!க்)|தண்ணீர்|தண்ணி|ஓய்வு|rest|உடம்ப|கவனம",
-        leaving=r"வணக்கம்|போயிட்டு|போய்|போகணும்|போகிறேன்|bye|சாப்பிடப்\s*போ",
+        hurry=r"உடனே|உடனடி|சீக்கிர|இப்பவே|இப்போவே",
+        helper=r"doctor|டாக்டர்|மருத்துவ|ஆஸ்பத்திரி|hospital|ambulance|ஆம்புலன்ஸ்|வீட்ட|குடும்ப|family"
+        r"|பக்கத்து|யார",
+        reach=r"call|கால்\s*பண்ண|போன்|phone|கூப்பிடு|உதவி|ஆலோசனை|போங்க|செல்லுங்க|பாருங்க|அழைத்|அழையுங்",
+        more=r"(?:வேறு|வேற|கூடுதல்|இன்னொரு|மேற்கொண்டு|extra)\s+(?:\S+\s+)?(?:\S*மாத்திரை|\S*மருந்|tablet"
+        r"|dose)|இன்னும்\s+(?:\S+\s+){0,2}?\S*(?:ாதீ|வேண்டாம்)|ஒரே\s+நேரத்தில்|சேர்த்து|(?:ரெண்டு"
+        r"|இரண்டு|2)\s+(?:மாத்திரை|tablet|dose|தடவை|முறை)",
+        helped=r"உதவி|ஆலோசனை|ஆதரவு|மூச்சு|அறிவுரை",
+        missed=r"மறந்|மறதி|விடுபட்ட|தவற|(?:எடுக்க|சாப்பிட)(?:ல|லை|வில்லை)|லேட்|எடுக்கட்டுமா|சாப்பிடட்டுமா"
+        r"|எடுத்துக்கட்டுமா|இப்போ\S*\s+(?:எடு|சாப்பிட)",
+        later=r"நாளை|(?<!நேற்று )(?<!நேத்து )(?:ராத்திரி|இரவு)|சாயங்காலம்|அடுத்த|இனிமே|சரியான\s+நேரத்"
+        r"|நேரத்துக்கு|தினமும்|மற்ற|சொன்ன(?:படி|\s+மாதிரி)|வழக்கம்",
+        bare=NEVER,
+        asking=r"என்ன|எப்படி|எப்போ|எப்ப|யார்|எங்க|எத்தனை",
     ),
     "od-IN": Phrases(
         now=r"ଏବେ|ସାଙ୍ଗେ\s*ସାଙ୍ଗେ|ତୁରନ୍ତ|ବର୍ତ୍ତମାନ|ଏହିକ୍ଷଣି",
@@ -93,7 +131,17 @@ PHRASES = {
         r"(?:ଦେଉଛି|ନେଉଛି|ରଖୁଛି|ରଖିଲି|କରୁଛି|କଲି|ଦେଲି|ନେଲି|ଦେବି|ନେବି|ରଖିବି)",
         medicine=r"ଔଷଧ|ବଟିକା|tablet|medicine|dose|(?<![a-z])BP|ଭୁଲି|insulin",
         other=r"(?:ଜଳଖିଆ|ଖାଦ୍ୟ|breakfast|lunch|dinner)(?!\s+ପରେ)|ଭାତ|ପାଣି|ଯତ୍ନ|ବିଶ୍ରାମ|rest",
-        leaving=r"ବିଦାୟ|ନମସ୍କାର|bye|ଖାଇବି|ଖାଇବାକୁ\s+ଯା|ଯାଉଛି|ଯିବି",
+        hurry=r"ତୁରନ୍ତ|ସାଙ୍ଗେ\s*ସାଙ୍ଗେ|ଶୀଘ୍ର|ଏବେ|ଏହିକ୍ଷଣି",
+        helper=r"doctor|ଡାକ୍ତର|ହସ୍ପିଟାଲ|hospital|ambulance|ଆମ୍ବୁଲାନ୍ସ|ଘର|ପରିବାର|family|ପଡ଼ୋଶୀ|କାହା",
+        reach=r"call|କଲ୍|ଫୋନ|phone|ଡାକନ୍ତୁ|ସାହାଯ୍ୟ|ପରାମର୍ଶ|ଯାଆନ୍ତୁ|ଦେଖାନ୍ତୁ|ଯୋଗାଯୋଗ",
+        more=r"(?:ଆଉ|ଅଧିକ|ଅନ୍ୟ)\s+(?:କୌଣସି\s+)?(?:ଔଷଧ|ବଟିକା|tablet|dose)|ଏକାସାଙ୍ଗରେ|ଏକାଥରକେ|(?:ଦୁଇଟା|ଦୁଇଟି"
+        r"|2)\s*(?:ଔଷଧ|ବଟିକା|tablet)",
+        helped=r"ସାହାଯ୍ୟ|ପରାମର୍ଶ|ସହାୟତା|ସାହାରା|ନିଶ୍ୱାସ|ଶ୍ୱାସ",
+        missed=r"ଭୁଲି|ବାଦ|ଖାଇନାହିଁ|ଖାଇନି|ନେଇନାହିଁ|ନେଇନି|ଖାଇ\s+ନାହିଁ|ଡେରି|ଏବେ\s+(?:ଖାଇ|ନେ)",
+        later=r"(?<!ଗତ)କାଲି(?!\s+ରାତି)|ଆଜି\s+ରାତି|(?<!ଗତକାଲି )ରାତିରେ|ସନ୍ଧ୍ୟା|ପରବର୍ତ୍ତୀ|ଆଗାମୀ|ଆଗକୁ|ଠିକ୍\s+ସମୟ"
+        r"|ସମୟରେ|ପ୍ରତିଦିନ|ବାକି|ଯେମିତି|ଅନୁସାରେ",
+        bare=NEVER,
+        asking=r"କଣ|କ'ଣ|କେମିତି|କିପରି|କେବେ|କିଏ|କେଉଁଠି|କେତେ",
     ),
     "bn-IN": Phrases(
         now=r"এখনই|এখনি|এখুনি|এক্ষুনি|এখন|তাড়াতাড়ি",
@@ -116,7 +164,18 @@ PHRASES = {
         medicine=r"ওষুধ|বড়ি|ট্যাবলেট|tablet|medicine|dose|ডোজ|(?<![a-z])BP|ভুলে|insulin",
         other=r"(?:নাস্তা|খাবার|breakfast|lunch|dinner)(?!\s+পরে)|ভাত|জল|পানি|যত্ন|খেয়াল"
         r"|বিশ্রাম",
-        leaving=r"বিদায়|নমস্কার|bye|খেতে\s+যা|যাচ্ছি|আসি",
+        hurry=r"এখনই|এখনি|এখুনি|এক্ষুনি|তাড়াতাড়ি|দ্রুত",
+        helper=r"doctor|ডাক্তার|হাসপাতাল|hospital|ambulance|অ্যাম্বুলেন্স|বাড়ি|পরিবার|family|প্রতিবেশী|কাউকে"
+        r"|কারও|কারো",
+        reach=r"call|ফোন|phone|ডাকুন|সাহায্য|পরামর্শ|যান|দেখান|যোগাযোগ",
+        more=r"(?:আর|আরও|অতিরিক্ত)\s+(?:কোনো|কোন|একটা|একটিও)|আরেকটা|একসাথে|একসঙ্গে|(?:দুটো|দুটি"
+        r"|2)\s*(?:ওষুধ|বড়ি|ট্যাবলেট|tablet)",
+        helped=r"সাহায্য|পরামর্শ|সহায়তা|শ্বাস|নিঃশ্বাস|ভরসা",
+        missed=r"ভুল|বাদ|খাইনি|খাওয়া\s+হয়নি|নিইনি|দেরি|এখন\s+(?:খাব|খাই|নেব)",
+        later=r"(?<![ঀ-৿])কাল(?!\s+রাত)|আগামীকাল|আজ\s+রাত|(?<!গত )(?<!কাল )রাতে|সন্ধ্যা|পরের|পরবর্তী"
+        r"|এবার\s+থেকে|সময়\s*মতো|সময়ে|রোজ|প্রতিদিন|বাকি|যেমন",
+        bare=NEVER,
+        asking=r"কী|(?<![ঀ-৿])কি(?![ঀ-৿])|কেমন|কীভাবে|কখন|কোথায়|কত",
     ),
     "te-IN": Phrases(
         now=r"ఇప్పుడే|ఇప్పుడు|వెంటనే",
@@ -135,7 +194,19 @@ PHRASES = {
         medicine=r"మాత్ర|మందు|tablet|medicine|dose|(?<![a-z])BP|మర్చి|మరచి|insulin",
         other=r"(?:tiffin|భోజనం|breakfast|lunch|dinner)(?!\s+తర్వాత)|నీళ్ళు|నీరు|విశ్రాంతి"
         r"|జాగ్రత్త",
-        leaving=r"నమస్కారం|bye|వెళ్తున్నా|వెళ్ళాలి|భోజనానికి",
+        hurry=r"వెంటనే|ఇప్పుడే|త్వరగా",
+        helper=r"doctor|డాక్టర్|ఆసుపత్రి|హాస్పిటల్|hospital|ambulance|అంబులెన్స్|ఇంట్లో|కుటుంబ|family"
+        r"|పక్కింటి|ఎవరి",
+        reach=r"call|కాల్|ఫోన్|phone|పిలవండి|పిలుచు|సహాయ|సాయం(?!త్ర)|సలహా|వెళ్ళండి|వెళ్లండి|చూపించ|సంప్రదించ",
+        more=r"(?:ఇంకో|ఇంకొక|మరో|ఇంకా\s+ఏ|ఇక\s+ఏ|అదనపు)\s*(?:ఒక\s+)?(?:మాత్ర|మందు|tablet|dose)|ఒకేసారి"
+        r"|(?:రెండు|2)\s*(?:మాత్ర|మందు|tablet|సార్లు)",
+        helped=r"సహాయ|సాయం(?!త్ర)|సలహా|ఆసరా|శ్వాస|ఊపిరి",
+        missed=r"మర్చి|మరచి|మిస్|వేసుకోలేదు|తీసుకోలేదు|ఆలస్య|లేట్|ఇప్పుడు\s+(?:వేసు|తీసు)|వేసుకోనా|తీసుకోనా"
+        r"|వేసుకోవచ్చా|తీసుకోవచ్చా",
+        later=r"రేపు|(?<!నిన్న )రాత్రి|సాయంత్రం|తర్వాతి|తదుపరి|తరువాతి|ఇకపై|ఇక\s+నుంచి|సమయానికి|సరైన\s+సమయ"
+        r"|రోజూ|ప్రతిరోజు|మిగతా|చెప్పినట్ట",
+        bare=NEVER,
+        asking=r"ఏమి|ఏంటి|ఎలా|ఎప్పుడు|ఎవరు|ఎక్కడ|ఎంత|ఏం\s",
     ),
     "mr-IN": Phrases(
         now=r"आत्ता|आता|लगेच|ताबडतोब",
@@ -153,7 +224,18 @@ PHRASES = {
         r"|(?:टिपून|लिहून)\s+(?:घेते|ठेवते)",
         medicine=r"गोळी|औषध|tablet|medicine|dose|(?<![a-z])BP|विसर|insulin",
         other=r"(?:जेवण|नाश्ता|breakfast|lunch|dinner)(?!ानंतर|\s+झाल्यावर)|पाणी|आराम|काळजी",
-        leaving=r"नमस्कार|bye|जेवायला|निघते",
+        hurry=r"लगेच|ताबडतोब|आत्ता|त्वरित",
+        helper=r"doctor|डॉक्टर|रुग्णालय|दवाखान|hospital|ambulance|घरच्या|घरी|कुटुंब|family|शेजार|कोणा",
+        reach=r"call|कॉल|फोन|बोलवा|मदत|सल्ला|दाखवा|संपर्क|कडे\s+जा",
+        more=r"(?:आणखी|अजून\s+एक|दुसरी|जास्तीची)\s+(?:कोणतीही\s+|एक\s+)?(?:गोळी|गोळ्या|औषध|tablet|dose)"
+        r"|एकाच\s+वेळी|एकत्र|(?:दोन|2)\s+(?:गोळ्या|tablet|वेळा)",
+        helped=r"मदत|सल्ला|आधार|श्वास",
+        missed=r"विसर|चुकल|राहिल|घेतली\s+नाही|घेतलं\s+नाही|खाल्ली\s+नाही|घेतली\s+नव्हती|उशीर|(?:आत्ता"
+        r"|आता)\s+(?:घेऊ|खाऊ)|घेऊ\s+का",
+        later=r"उद्या|आज\s+रात्री|(?<!काल )रात्री|संध्याकाळी|पुढच्या|पुढची|पुढील|पुढचा|यापुढे|आतापासून"
+        r"|वेळेवर|दररोज|रोज|बाकी|सांगितल्याप्रमाणे",
+        bare=r"(?:^|,)\s*(?:(?:हो|होय|नक्की|जरूर)\s+)*घ्या\s*[.!।]*$",
+        asking=r"काय|कसे|कसं|कशी|कधी|कोण|कुठे|किती",
     ),
     "gu-IN": Phrases(
         now=r"અત્યારે|હમણાં|તરત",
@@ -170,7 +252,19 @@ PHRASES = {
         noting=r"(?<!call )(?:note|record|update|નોંધી?)\s*(?:કરી\s*)?(?:લઉં|લઉ|લીધ|રાખું|રાખી|કરું|કરી\s+રહી)",
         medicine=r"દવા|ગોળી|tablet|medicine|dose|ડોઝ|(?<![a-z])BP|ભૂલ|insulin",
         other=r"(?:નાસ્તો|જમવાનું|breakfast|lunch|dinner)(?!\s+પછી)|ખાવાનું|પાણી|ધ્યાન|કાળજી|આરામ",
-        leaving=r"આવજો|નમસ્તે|bye|જમવા|જાઉં\s+છું",
+        hurry=r"તરત|તાત્કાલિક|હમણાં|જલ્દી|અત્યારે",
+        helper=r"doctor|ડૉક્ટર|ડોક્ટર|દવાખાન|હોસ્પિટલ|hospital|ambulance|એમ્બ્યુલન્સ|ઘર|પરિવાર|family|પાડોશી"
+        r"|કોઈ",
+        reach=r"call|કૉલ|કોલ|ફોન|બોલાવ|મદદ|સલાહ|જાઓ|બતાવ|સંપર્ક",
+        more=r"(?:વધુ|બીજી\s+કોઈ|વધારાની)\s+(?:કોઈ\s+)?(?:દવા|ગોળી|tablet|dose)|એકસાથે|એક\s+સાથે|(?:બે"
+        r"|2)\s+(?:ગોળી|દવા|tablet|વાર)",
+        helped=r"મદદ|સલાહ|સહારો|શ્વાસ",
+        missed=r"ભૂલ|ભુલ|રહી\s+ગ|નથી\s+લીધ|લીધી\s+નથી|ખાધી\s+નથી|મોડું|(?:હમણાં|અત્યારે)\s+(?:લઉં|લઈ)"
+        r"|લઈ\s+લઉં",
+        later=r"કાલે(?!\s+રાત)|આજે\s+રાત|(?<!કાલે )રાત્રે|સાંજે|આગળની|હવે\s+પછી|હવેથી|સમયસર|દરરોજ|રોજ|બાકી"
+        r"|કહ્યું",
+        bare=NEVER,
+        asking=r"શું|કેમ|કેવી|કેવું|ક્યારે|કોણ|ક્યાં|કેટલ",
     ),
     "kn-IN": Phrases(
         now=r"ಈಗಲೇ|ಈಗ|ತಕ್ಷಣ|ಕೂಡಲೇ",
@@ -189,7 +283,18 @@ PHRASES = {
         medicine=r"ಮಾತ್ರೆ|ಔಷಧ|tablet|medicine|dose|(?<![a-z])BP|ಮರೆ|insulin",
         other=r"(?:ತಿಂಡಿ|ಊಟ|breakfast|lunch|dinner)(?!ಯ\s+ನಂತರ|ದ\s+ನಂತರ)|ನೀರು|ಆರೋಗ್ಯ|ವಿಶ್ರಾಂತಿ"
         r"|ಕಾಳಜಿ",
-        leaving=r"ನಮಸ್ಕಾರ|bye|ಹೋಗಬೇಕು|ಹೋಗ್ಬೇಕು|ಹೋಗ್ತೀನಿ|ಊಟಕ್ಕೆ",
+        hurry=r"ತಕ್ಷಣ|ಕೂಡಲೇ|ಈಗಲೇ|ಬೇಗ",
+        helper=r"doctor|ವೈದ್ಯ|ಡಾಕ್ಟರ್|ಆಸ್ಪತ್ರೆ|hospital|ambulance|ಆಂಬ್ಯುಲೆನ್ಸ್|ಮನೆ|ಕುಟುಂಬ|family|ನೆರೆ|ಯಾರ",
+        reach=r"call|ಕರೆ|ಕಾಲ್|ಫೋನ್|phone|ಸಹಾಯ|ಸಲಹೆ|ಹೋಗಿ|ತೋರಿಸಿ|ಸಂಪರ್ಕ",
+        more=r"(?:ಇನ್ನೊಂದು|ಮತ್ತೊಂದು|ಹೆಚ್ಚುವರಿ|ಇನ್ನು\s+ಯಾವುದೇ|ಇನ್ನೂ\s+ಯಾವುದೇ|ಮತ್ತೆ\s+ಯಾವುದೇ)|ಒಟ್ಟಿಗೆ"
+        r"|ಒಂದೇ\s+ಬಾರಿ|(?:ಎರಡು|2)\s+(?:ಮಾತ್ರೆ|tablet|ಬಾರಿ)",
+        helped=r"ಸಹಾಯ|ಸಲಹೆ|ಆಸರೆ|ಉಸಿರು",
+        missed=r"ಮರೆ|ತಪ್ಪಿ|ತಗೊಂಡಿಲ್ಲ|ತೆಗೆದುಕೊಂಡಿಲ್ಲ|ತಡ|ಈಗ\s+(?:ತಗೊ|ತೆಗೆದು)|ತಗೊಳ್ಳಲಾ|ತೆಗೆದುಕೊಳ್ಳಲಾ|ತಗೋಬಹುದಾ"
+        r"|ತೆಗೆದುಕೊಳ್ಳಬಹುದಾ",
+        later=r"ನಾಳೆ|(?<!ನಿನ್ನೆ )ರಾತ್ರಿ|ಸಂಜೆ|ಮುಂದಿನ|ಮುಂದೆ|ಸಮಯಕ್ಕೆ|ಸರಿಯಾದ\s+ಸಮಯ|ಪ್ರತಿದಿನ|ದಿನಾ|ಉಳಿದ"
+        r"|ಹೇಳಿದ\s+ಹಾಗೆ",
+        bare=NEVER,
+        asking=r"ಏನು|ಏನ್|ಹೇಗೆ|ಯಾವಾಗ|ಯಾರು|ಎಲ್ಲಿ|ಎಷ್ಟು",
     ),
     "ml-IN": Phrases(
         now=r"ഇപ്പോൾ|ഇപ്പോള്‍|ഇപ്പൊ|ഉടനെ|ഉടൻ|വേഗം",
@@ -206,7 +311,18 @@ PHRASES = {
         r"(?:വെക്കുന്നു|വെക്കാം|ചെയ്യുന്നു|ചെയ്തു|ചെയ്യാം|എടുക്കുന്നു|പ്പെടുത്തുന്നു|പ്പെടുത്താം)",
         medicine=r"ഗുളിക|മരുന്ന|tablet|medicine|dose|(?<![a-z])BP|മറന്ന|മറന്നു|insulin",
         other=r"(?:ഭക്ഷണം|breakfast|lunch|dinner)(?!\s*(?:കഴിഞ്ഞ|ശേഷം))|ചോറ്|വെള്ളം|വിശ്രമ|ആരോഗ്യം",
-        leaving=r"നമസ്കാരം|bye|വിട|പോവുക|പോകട്ടെ",
+        hurry=r"ഉടനെ|ഉടൻ|വേഗം|ഇപ്പോൾ|ഇപ്പോള്‍|ഇപ്പൊ",
+        helper=r"doctor|ഡോക്ട|ആശുപത്രി|hospital|ambulance|ആംബുലൻസ്|വീട്ടി|കുടുംബ|family|അയൽ|ആരെ|ആരുടെ",
+        reach=r"call|വിളി|ഫോൺ|phone|സഹായം|ഉപദേശം|പോകൂ|പോവുക|പോകണം|കാണിക്ക|ബന്ധപ്പെ|കാണൂ",
+        more=r"ഇനി\s+(?:ഒരു\s+)?(?:ഗുളിക|മരുന്ന)|(?:വേറെ|കൂടുതൽ|അധികം)\s+(?:ഗുളിക|മരുന്ന|tablet|dose)"
+        r"|ഒരുമിച്ച്|ഒന്നിച്ച്|(?:രണ്ട്|2)\s+(?:ഗുളിക|tablet|തവണ)",
+        helped=r"സഹായം|ഉപദേശം|ശ്വാസം|ആശ്രയം|അഭിപ്രായം",
+        missed=r"മറന്ന|മറന്നു|വിട്ടുപോ|കഴിച്ചില്ല|കഴിച്ചിട്ടില്ല|എടുത്തില്ല|വൈകി|ഇപ്പോൾ\s+കഴിക്ക|കഴിക്കട്ടെ"
+        r"|കഴിക്കാമോ|എടുക്കട്ടെ",
+        later=r"നാളെ|ഇന്ന്\s+രാത്രി|(?<!ഇന്നലെ )രാത്രി|വൈകുന്നേരം|അടുത്ത|ഇനി\s+മുതൽ|ഇനിമുതൽ|സമയത്ത്|കൃത്യസമയ"
+        r"|ദിവസവും|എല്ലാ\s+ദിവസ|ബാക്കി|പറഞ്ഞ(?:തു)?പോലെ",
+        bare=NEVER,
+        asking=r"എന്ത|എങ്ങനെ|എപ്പോൾ|ആരാണ്|എവിടെ|എത്ര",
     ),
     "pa-IN": Phrases(
         now=r"ਹੁਣੇ|ਹੁਣ|ਤੁਰੰਤ",
@@ -224,6 +340,35 @@ PHRASES = {
         r"(?:ਲਿਆ|ਲਈ|ਲੈਂਦੀ|ਲੈਂਦਾ|ਰਹੀ|ਦਿੰਦੀ|ਦਿੱਤਾ|ਲਵਾਂ)|ਲਿਖ\s+(?:ਲਿਆ|ਲੈਂਦੀ|ਲਈ)",
         medicine=r"ਦਵਾਈ|ਗੋਲੀ|tablet|medicine|dose|(?<![a-z])BP|ਭੁੱਲ|insulin",
         other=r"(?:ਨਾਸ਼ਤਾ|ਖਾਣਾ|breakfast|lunch|dinner)(?!\s+ਤੋਂ)|ਰੋਟੀ|ਪਾਣੀ|ਆਰਾਮ|ਖਿਆਲ|ਧਿਆਨ",
-        leaving=r"ਅਲਵਿਦਾ|ਸਤ\s+ਸ੍ਰੀ|bye|ਖਾਣ\s+ਜਾ|ਜਾਣਾ",
+        hurry=r"ਤੁਰੰਤ|ਫ਼ੌਰਨ|ਫੌਰਨ|ਹੁਣੇ|ਜਲਦੀ|ਛੇਤੀ",
+        helper=r"doctor|ਡਾਕਟਰ|ਹਸਪਤਾਲ|hospital|ambulance|ਐਂਬੂਲੈਂਸ|ਘਰ|ਪਰਿਵਾਰ|family|ਗੁਆਂਢ|ਕਿਸੇ",
+        reach=r"call|ਫ਼ੋਨ|ਫੋਨ|phone|ਬੁਲਾ|ਮਦਦ|ਸਲਾਹ|ਜਾਓ|ਵਿਖਾ|ਦਿਖਾ|ਸੰਪਰਕ",
+        more=r"(?:ਹੋਰ|ਵਾਧੂ|ਇੱਕ\s+ਹੋਰ|ਦੂਜੀ)\s+(?:ਕੋਈ\s+)?(?:ਦਵਾਈ|ਗੋਲੀ|tablet|dose)|ਇਕੱਠ|(?:ਦੋ|2)\s+(?:ਗੋਲੀਆਂ"
+        r"|ਗੋਲੀ|tablet|ਵਾਰ)",
+        helped=r"ਮਦਦ|ਸਲਾਹ|ਸਹਾਰਾ|ਸਾਹ",
+        missed=r"ਭੁੱਲ|ਰਹਿ\s+ਗ|ਨਹੀਂ\s+(?:ਲਈ|ਲਿਆ|ਖਾਧੀ|ਖਾਧਾ)|(?:ਲਈ|ਖਾਧੀ)\s+ਨਹੀਂ|ਦੇਰ|ਹੁਣ\s+(?:ਲੈ|ਖਾ)|ਲੈ\s+ਲਵਾਂ",
+        later=r"ਕੱਲ੍ਹ(?!\s+ਰਾਤ)|ਅੱਜ\s+ਰਾਤ|(?<!ਕੱਲ੍ਹ )ਰਾਤ\s+ਨੂੰ|ਸ਼ਾਮ\s+ਨੂੰ|ਅਗਲੀ|ਅੱਗੇ\s+ਤੋਂ|ਹੁਣ\s+ਤੋਂ"
+        r"|ਸਮੇਂ\s+ਸਿਰ|ਰੋਜ਼|ਬਾਕੀ|ਜਿਵੇਂ",
+        bare=NEVER,
+        asking=r"ਕੀ|ਕਿਵੇਂ|ਕਦੋਂ|ਕੌਣ|ਕਿੱਥੇ|ਕਿੰਨ",
     ),
+}
+
+# Latin letters: a reply in code-mixed or romanised speech, in any call language.
+LATIN = {
+    "now": r"(?<![a-z])(?:now|abhi|turant|immediately|at once|right away)(?![a-z])",
+    "not_yet": r"(?<![a-z])(?:abhi|right now)(?![a-z])",
+    "take": r"(?<![a-z])(?:take\s+(?:it(?!\s+easy)|that|this|them|one"
+    r"|(?:the|your)\s+(?:\w+\s+)?(?:tablet|pill|dose|medicine))"
+    r"|le\s*li(?:jiye|jie|jiyega|ji)|le\s+lo|kha\s*li(?:jiye|jie)|kha\s+lo)(?![a-z])",
+    "skip": r"(?<![a-z])(?:(?:don'?t|do not)\s+take|mat\s+(?:lijiye|lo|lena)|skip\s+(?:it|that))(?![a-z])",
+    "ask_first": r"(?<![a-z])(?:after asking|ask\s+(?:your|the)\s+doctor\s+(?:first|before)"
+    r"|pooch(?:h)?\s*kar)(?![a-z])",
+    "medicine": r"(?<![a-z])(?:pills?|goli|dawai|dawa)(?![a-z])",
+    "hurry": r"(?<![a-z])(?:immediately|at once|right away|urgently)(?![a-z])",
+    "more": r"(?<![a-z])(?:any more (?:tablets|pills)|another|double|twice|two (?:tablets|pills))(?![a-z])",
+    "missed": r"(?<![a-z])(?:forgot|forgotten|missed|bhool|bhul)",
+    "later": r"(?<![a-z])(?:tomorrow|tonight|next time|from (?:now|today) on|kal se|ab se|on time"
+    r"|as (?:they|your doctor) (?:told|said))(?![a-z])",
+    "asking": r"(?<![a-z])(?:how|what|when)(?![a-z])",
 }

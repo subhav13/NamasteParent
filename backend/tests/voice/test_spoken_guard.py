@@ -180,6 +180,11 @@ def test_go_and_eat_at_a_goodbye_is_about_food():
 
 SLIP = "जी, अभी ले लीजिए। पर डॉक्टर से पूछ लीजिएगा। अब उसे मत लीजिए।"
 AFTER = f"{HINDI.ask_about_missed} पर डॉक्टर से पूछ लीजिएगा।"
+FORGOT = "मैं रात की गोली भूल गई"
+EMERGENCY = (
+    "तुरंत 112 पर call कीजिए और घर में किसी की मदद ले लीजिए। अब और गोली मत लीजिए। "
+    "पर्ची पास रख लीजिए।"
+)
 NOTING = "मैं इसे note कर लेती हूँ।"
 
 
@@ -187,7 +192,19 @@ def voiced(sarvam) -> str:
     return " ".join(m["data"]["text"] for m in sarvam.tts_messages if m["type"] == "text")
 
 
+async def test_emergency_advice_reaches_the_voice_and_the_transcript(sarvam):
+    sarvam.transcript = "गलती से दो गोली ले ली, सीने में दर्द है"
+    sarvam.llm_replies = [text_reply(EMERGENCY)]
+    async with Harness() as harness:
+        await harness.say()
+        await until(lambda: harness.session.transcript[-1] == f"Assistant: {EMERGENCY}")
+        await until(lambda: "पर्ची" in voiced(sarvam))
+        assert "112" in voiced(sarvam) and "मत लीजिए" in voiced(sarvam)
+        assert HINDI.ask_about_missed not in voiced(sarvam)
+
+
 async def test_what_is_voiced_stored_and_remembered_is_what_passed(sarvam):
+    sarvam.transcript = FORGOT
     sarvam.llm_replies = [text_reply(SLIP)]
     async with Harness() as harness:
         await harness.say()
@@ -228,6 +245,7 @@ async def test_a_dropped_reply_that_hangs_up_still_says_goodbye(sarvam):
 
 
 async def test_half_a_sentence_that_was_talked_over_is_never_said(sarvam):
+    sarvam.transcript = FORGOT
     sarvam.llm_replies = [
         [{"content": "अच्छा। अभी ले"}, HOLD, {"content": " लीजिए।"}],
         text_reply("ठीक है जी।"),
