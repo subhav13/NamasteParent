@@ -93,8 +93,8 @@ synthetic voice.
 | What | Result | How to repeat it |
 | --- | --- | --- |
 | Languages in which a whole call passed every check | 10 of 10 | `scripts/check_calls_live.py` |
-| From the parent falling silent to the reply starting | median 1.6 s, 90% within 1.8 s, slowest 2.6 s (57 replies, 18 calls) | the same, with and without `--people scripts/demo_people.json` |
-| From answering to the greeting, beyond our half-second pause | median 0.2 s; 3 of 18 calls took 1 to 3 s | the same |
+| From the parent falling silent to the reply starting | median 1.7 s, 90% within 1.8 s, slowest 2.0 s (47 replies, 15 calls) | the same, with and without `--people scripts/demo_people.json` |
+| From answering to the greeting, beyond our half-second pause | median 0.2 s; 2 of 15 calls took 1 to 2 s | the same |
 | A confirmed medicine asked about by name | 10 of 10 languages | the same |
 | Medicines read correctly from printed prescriptions | 13 of 13, in English, in a table and in Hindi | `scripts/check_documents_live.py` |
 | The same from a tilted, blurred photo | 5 of 5 | the same |
@@ -283,8 +283,9 @@ CI runs all of this on every pull request.
   with the paper. Lab values are shown as printed and never explained.
 - Sarvam may keep a document it has read for up to 45 days. This app does not keep it at all.
 - In about a third of live calls the companion says aloud that it is "noting" an answer, though it is told not to.
-- If a parent says they will take a missed medicine now, the companion may agree before it adds that they should
-  check with their doctor first (13 of 42 tries; it added that in all 42).
+- In 213 live replies about a missed dose, the companion named the doctor in 205. When the parent said they would
+  take it now, it agreed first in 12 of 108 tries. The demo's first call also has it say to ask the doctor before
+  the next dose, which none of 120 later tries did.
 - "Too short to count" goes by the number of words, which some languages need fewer of.
 - With `VOICE_PROVIDER=gemini_live`, Punjabi and Odia calls use Hindi speech settings; the voice SDK lists only
   the other eight.
