@@ -17,6 +17,7 @@ from config import settings
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     validate_startup()
+    await asyncio.to_thread(database.prepare)
     await database.check_connection()
 
     tasks: list[asyncio.Task] = []

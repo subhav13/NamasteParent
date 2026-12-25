@@ -15,8 +15,10 @@ RUN python -m nltk.downloader -d /usr/local/share/nltk_data punkt_tab \
 
 COPY main.py config.py ./
 COPY app ./app
+COPY migrations ./migrations
 
-RUN useradd --create-home appuser
+# /data holds the SQLite database: mount a volume there to keep it.
+RUN useradd --create-home appuser && mkdir /data && chown appuser /data
 USER appuser
 
 # One worker: the signaling socket and the local scheduler live in the process.

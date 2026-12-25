@@ -1,239 +1,135 @@
--- NamasteParent schema for Supabase. Safe to run more than once.
--- All writes go through the API (service role). Signed-in users may only read their own rows.
+-- NamasteParent schema for SQLite and Cloudflare D1. Safe to run more than once.
+-- Only the API reaches this database, and it checks who owns what.
+-- Timestamps are UTC text, always the same width, so comparing the text compares the moments.
+-- Apply it with `python -m app.migrate` from backend/. A local SQLite file is set up at startup.
 
-CREATE TABLE IF NOT EXISTS public.users (
-    id           uuid PRIMARY KEY REFERENCES auth.users (id) ON DELETE CASCADE,
-    name         text,
-    email        text,
-    phone_number text,
-    age          integer,
-    gender       text,
-    deleted_at   timestamptz,
-    deleted_by   uuid
-);
+CREATE TABLE IF NOT EXISTS users (
+    id           TEXT PRIMARY KEY NOT NULL,
+    email        TEXT NOT NULL UNIQUE,
+    name         TEXT,
+    phone_number TEXT,
+    age          INTEGER,
+    gender       TEXT,
+    deleted_at   TEXT CHECK (deleted_at GLOB '????-??-??T??:??:??.??????+00:00'),
+    deleted_by   TEXT
+) STRICT;
 
-CREATE TABLE IF NOT EXISTS public.parents (
-    id                         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id                    uuid NOT NULL REFERENCES public.users (id) ON DELETE CASCADE,
-    name                       text NOT NULL,
-    phone_number               text NOT NULL,
-    child_name                 text NOT NULL DEFAULT '',
-    age                        integer,
-    gender                     text,
-    medical_context            text NOT NULL DEFAULT '',
-    takes_medications          boolean NOT NULL DEFAULT false,
-    daily_call_time            text NOT NULL,
-    call_frequency             text NOT NULL DEFAULT 'daily',
-    timezone                   text NOT NULL DEFAULT 'Asia/Kolkata',
-    verification_status        text NOT NULL DEFAULT 'pending',
-    consent_confirmed_at       timestamptz,
+-- Kept apart from `users`, so that reading a user can never return a password hash.
+CREATE TABLE IF NOT EXISTS user_credentials (
+    user_id       TEXT PRIMARY KEY NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    password_hash TEXT NOT NULL,
+    token_version INTEGER NOT NULL DEFAULT 0
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS parents (
+    id                         TEXT PRIMARY KEY NOT NULL,
+    user_id                    TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    name                       TEXT NOT NULL,
+    phone_number               TEXT NOT NULL,
+    child_name                 TEXT NOT NULL DEFAULT '',
+    age                        INTEGER,
+    gender                     TEXT,
+    medical_context            TEXT NOT NULL DEFAULT '',
+    takes_medications          INTEGER NOT NULL DEFAULT 0 CHECK (takes_medications IN (0, 1)),
+    daily_call_time            TEXT NOT NULL,
+    call_frequency             TEXT NOT NULL DEFAULT 'daily',
+    timezone                   TEXT NOT NULL DEFAULT 'Asia/Kolkata',
+    verification_status        TEXT NOT NULL DEFAULT 'pending',
+    consent_confirmed_at       TEXT CHECK (consent_confirmed_at GLOB '????-??-??T??:??:??.??????+00:00'),
     -- NULL means the parent has not been asked; calls are recorded only when true.
-    allow_audio_recording      boolean DEFAULT NULL,
-    call_count                 integer NOT NULL DEFAULT 0,
-    ad_hoc_calls_remaining     integer NOT NULL DEFAULT 5 CHECK (ad_hoc_calls_remaining >= 0),
-    ad_hoc_reset_month         text NOT NULL DEFAULT to_char(now() AT TIME ZONE 'utc', 'YYYY-MM'),
-    reschedule_count_this_week integer NOT NULL DEFAULT 0,
-    reschedule_window_start    timestamptz,
-    next_call_at               timestamptz,
-    paused_until               timestamptz,
-    is_active                  boolean NOT NULL DEFAULT true,
-    deleted_at                 timestamptz,
-    deleted_by                 uuid,
-    created_at                 timestamptz NOT NULL DEFAULT now()
-);
+    allow_audio_recording      INTEGER CHECK (allow_audio_recording IN (0, 1)),
+    call_count                 INTEGER NOT NULL DEFAULT 0,
+    ad_hoc_calls_remaining     INTEGER NOT NULL DEFAULT 5 CHECK (ad_hoc_calls_remaining >= 0),
+    ad_hoc_reset_month         TEXT NOT NULL DEFAULT (strftime('%Y-%m', 'now')),
+    reschedule_count_this_week INTEGER NOT NULL DEFAULT 0,
+    reschedule_window_start    TEXT CHECK (reschedule_window_start GLOB '????-??-??T??:??:??.??????+00:00'),
+    next_call_at               TEXT CHECK (next_call_at GLOB '????-??-??T??:??:??.??????+00:00'),
+    paused_until               TEXT CHECK (paused_until GLOB '????-??-??T??:??:??.??????+00:00'),
+    is_active                  INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    deleted_at                 TEXT CHECK (deleted_at GLOB '????-??-??T??:??:??.??????+00:00'),
+    deleted_by                 TEXT,
+    created_at                 TEXT NOT NULL
+                               DEFAULT (strftime('%Y-%m-%dT%H:%M:%f000+00:00', 'now'))
+                               CHECK (created_at GLOB '????-??-??T??:??:??.??????+00:00')
+) STRICT;
 
-CREATE INDEX IF NOT EXISTS idx_parents_user_id ON public.parents (user_id);
+CREATE INDEX IF NOT EXISTS idx_parents_user_id ON parents (user_id);
 CREATE UNIQUE INDEX IF NOT EXISTS unique_active_parent_phone
-    ON public.parents (phone_number) WHERE is_active;
+    ON parents (phone_number) WHERE is_active = 1;
 
-CREATE TABLE IF NOT EXISTS public.call_logs (
-    id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    parent_id      uuid NOT NULL REFERENCES public.parents (id) ON DELETE CASCADE,
-    status         text NOT NULL DEFAULT 'pending'
+CREATE TABLE IF NOT EXISTS call_logs (
+    id             TEXT PRIMARY KEY NOT NULL,
+    parent_id      TEXT NOT NULL REFERENCES parents (id) ON DELETE CASCADE,
+    status         TEXT NOT NULL DEFAULT 'pending'
                    CHECK (status IN ('pending', 'in-progress', 'processing', 'completed', 'failed')),
-    attempt_count  integer NOT NULL DEFAULT 1,
-    is_ad_hoc      boolean NOT NULL DEFAULT false,
-    transcript     text,
-    summary        text,
-    extracted_data jsonb,
-    recording_url  text,
-    created_at     timestamptz NOT NULL DEFAULT now()
-);
+    attempt_count  INTEGER NOT NULL DEFAULT 1,
+    is_ad_hoc      INTEGER NOT NULL DEFAULT 0 CHECK (is_ad_hoc IN (0, 1)),
+    transcript     TEXT,
+    summary        TEXT,
+    extracted_data TEXT CHECK (json_valid(extracted_data)),
+    recording_url  TEXT,
+    failure_reason TEXT,
+    -- When the retry or call back that follows this call is due. NULL: nothing is waiting.
+    next_retry_at  TEXT CHECK (next_retry_at GLOB '????-??-??T??:??:??.??????+00:00'),
+    created_at     TEXT NOT NULL
+                   DEFAULT (strftime('%Y-%m-%dT%H:%M:%f000+00:00', 'now'))
+                   CHECK (created_at GLOB '????-??-??T??:??:??.??????+00:00')
+) STRICT;
 
--- Added after the table: ALTER keeps a second run of this file working on an older database.
-ALTER TABLE public.call_logs ADD COLUMN IF NOT EXISTS failure_reason text;
--- When the retry or call back that follows this call is due. NULL: nothing is waiting.
-ALTER TABLE public.call_logs ADD COLUMN IF NOT EXISTS next_retry_at timestamptz;
+CREATE INDEX IF NOT EXISTS idx_call_logs_parent_created ON call_logs (parent_id, created_at DESC);
+-- The minute sweep looks for open and due calls; neither may scan the whole history.
+CREATE INDEX IF NOT EXISTS idx_call_logs_status_created ON call_logs (status, created_at);
 CREATE INDEX IF NOT EXISTS idx_call_logs_next_retry
-    ON public.call_logs (next_retry_at) WHERE next_retry_at IS NOT NULL;
+    ON call_logs (status, next_retry_at) WHERE next_retry_at IS NOT NULL;
 
-CREATE INDEX IF NOT EXISTS idx_call_logs_parent_created
-    ON public.call_logs (parent_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_call_logs_status ON public.call_logs (status);
+CREATE TABLE IF NOT EXISTS parent_dynamic_memory (
+    parent_id                  TEXT PRIMARY KEY NOT NULL REFERENCES parents (id) ON DELETE CASCADE,
+    call_count                 INTEGER NOT NULL DEFAULT 0,
+    rolling_short_term_context TEXT NOT NULL DEFAULT '',
+    last_call_at               TEXT CHECK (last_call_at GLOB '????-??-??T??:??:??.??????+00:00')
+) STRICT;
 
-CREATE TABLE IF NOT EXISTS public.parent_dynamic_memory (
-    parent_id                  uuid PRIMARY KEY REFERENCES public.parents (id) ON DELETE CASCADE,
-    call_count                 integer NOT NULL DEFAULT 0,
-    rolling_short_term_context text NOT NULL DEFAULT '',
-    last_call_at               timestamptz
-);
-
-CREATE TABLE IF NOT EXISTS public.parent_daily_metrics (
-    id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    parent_id        uuid NOT NULL REFERENCES public.parents (id) ON DELETE CASCADE,
-    date             date NOT NULL,
-    mood_score       smallint,
-    nutrition_score  smallint,
-    medication_score real,
-    sleep_score      smallint,
-    concerns_count   smallint NOT NULL DEFAULT 0,
-    vitality_score   integer,
-    raw_report       jsonb,
-    coverage_report  jsonb NOT NULL DEFAULT '{}'::jsonb,
-    coverage_score   smallint,
-    report_state     text NOT NULL DEFAULT 'partial',
+CREATE TABLE IF NOT EXISTS parent_daily_metrics (
+    id               TEXT PRIMARY KEY NOT NULL,
+    parent_id        TEXT NOT NULL REFERENCES parents (id) ON DELETE CASCADE,
+    date             TEXT NOT NULL CHECK (date GLOB '????-??-??'),
+    mood_score       INTEGER,
+    nutrition_score  INTEGER,
+    medication_score REAL,
+    sleep_score      INTEGER,
+    concerns_count   INTEGER NOT NULL DEFAULT 0,
+    vitality_score   INTEGER,
+    raw_report       TEXT CHECK (json_valid(raw_report)),
+    coverage_report  TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(coverage_report)),
+    coverage_score   INTEGER,
+    report_state     TEXT NOT NULL DEFAULT 'partial',
     UNIQUE (parent_id, date)
-);
+) STRICT;
 
-CREATE TABLE IF NOT EXISTS public.system_controls (
-    id                     text PRIMARY KEY CHECK (id = 'communications'),
-    communications_stopped boolean NOT NULL DEFAULT false,
-    reason                 text NOT NULL,
-    updated_at             timestamptz NOT NULL DEFAULT now(),
-    updated_by             text NOT NULL
-);
+CREATE TABLE IF NOT EXISTS system_controls (
+    id                     TEXT PRIMARY KEY NOT NULL CHECK (id = 'communications'),
+    communications_stopped INTEGER NOT NULL DEFAULT 0 CHECK (communications_stopped IN (0, 1)),
+    reason                 TEXT NOT NULL,
+    updated_at             TEXT NOT NULL
+                           DEFAULT (strftime('%Y-%m-%dT%H:%M:%f000+00:00', 'now')),
+    updated_by             TEXT NOT NULL
+) STRICT;
 
-INSERT INTO public.system_controls (id, communications_stopped, reason, updated_by)
-VALUES ('communications', false, 'Initial state', 'migration')
+INSERT INTO system_controls (id, communications_stopped, reason, updated_by)
+VALUES ('communications', 0, 'Initial state', 'migration')
 ON CONFLICT (id) DO NOTHING;
 
--- Functions and triggers ------------------------------------------------------
-
-CREATE OR REPLACE FUNCTION public.handle_new_user()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+-- Writes are serialised, so the count cannot be passed by two inserts at once.
+CREATE TRIGGER IF NOT EXISTS trg_max_parents_per_user
+BEFORE INSERT ON parents
+WHEN (SELECT count(*) FROM parents WHERE user_id = NEW.user_id AND is_active = 1) >= 4
 BEGIN
-    INSERT INTO public.users (id, email, name, phone_number)
-    VALUES (
-        NEW.id,
-        NEW.email,
-        COALESCE(NEW.raw_user_meta_data ->> 'full_name', NEW.raw_user_meta_data ->> 'name'),
-        NEW.phone
-    )
-    ON CONFLICT (id) DO NOTHING;
-    RETURN NEW;
+    SELECT RAISE(ABORT, 'A user may have a maximum of 4 parents.');
 END;
-$$;
 
-DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
-CREATE TRIGGER on_auth_user_created
-    AFTER INSERT ON auth.users
-    FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
-
--- Accounts created before this script ran.
-INSERT INTO public.users (id, email, phone_number)
-SELECT id, email, phone FROM auth.users
-ON CONFLICT (id) DO NOTHING;
-
-CREATE OR REPLACE FUNCTION public.enforce_max_parents()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+CREATE TRIGGER IF NOT EXISTS trg_create_parent_memory
+AFTER INSERT ON parents
 BEGIN
-    -- Serialise inserts per user so two requests cannot both pass the count.
-    PERFORM 1 FROM public.users WHERE id = NEW.user_id FOR UPDATE;
-    IF (SELECT count(*) FROM public.parents WHERE user_id = NEW.user_id AND is_active) >= 4 THEN
-        RAISE EXCEPTION 'A user may have a maximum of 4 parents.' USING ERRCODE = 'check_violation';
-    END IF;
-    RETURN NEW;
-END;
-$$;
-
-DROP TRIGGER IF EXISTS trg_max_parents_per_user ON public.parents;
-CREATE TRIGGER trg_max_parents_per_user
-    BEFORE INSERT ON public.parents
-    FOR EACH ROW EXECUTE FUNCTION public.enforce_max_parents();
-
-CREATE OR REPLACE FUNCTION public.create_parent_memory()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-BEGIN
-    INSERT INTO public.parent_dynamic_memory (parent_id) VALUES (NEW.id)
+    INSERT INTO parent_dynamic_memory (parent_id) VALUES (NEW.id)
     ON CONFLICT (parent_id) DO NOTHING;
-    RETURN NEW;
 END;
-$$;
-
-DROP TRIGGER IF EXISTS trg_create_parent_memory ON public.parents;
-CREATE TRIGGER trg_create_parent_memory
-    AFTER INSERT ON public.parents
-    FOR EACH ROW EXECUTE FUNCTION public.create_parent_memory();
-
-CREATE OR REPLACE FUNCTION public.increment_parent_call_count(
-    p_parent_id uuid,
-    p_new_context text
-)
-RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $$
-    UPDATE public.parent_dynamic_memory
-    SET call_count = call_count + 1,
-        rolling_short_term_context = p_new_context,
-        last_call_at = now()
-    WHERE parent_id = p_parent_id;
-$$;
-
-REVOKE ALL ON FUNCTION public.handle_new_user() FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.enforce_max_parents() FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.create_parent_memory() FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.increment_parent_call_count(uuid, text)
-    FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.increment_parent_call_count(uuid, text) TO service_role;
-
--- Row level security ----------------------------------------------------------
--- No INSERT, UPDATE or DELETE policies on purpose: a client that could write directly could,
--- for example, reset its own call allowance.
-
-ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.parents ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.call_logs ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.parent_dynamic_memory ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.parent_daily_metrics ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.system_controls ENABLE ROW LEVEL SECURITY;
-
-REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON
-    public.users, public.parents, public.call_logs,
-    public.parent_dynamic_memory, public.parent_daily_metrics
-    FROM anon, authenticated;
-REVOKE ALL ON public.system_controls FROM anon, authenticated;
-GRANT SELECT ON
-    public.users, public.parents, public.call_logs,
-    public.parent_dynamic_memory, public.parent_daily_metrics
-    TO authenticated;
-GRANT ALL ON
-    public.users, public.parents, public.call_logs,
-    public.parent_dynamic_memory, public.parent_daily_metrics, public.system_controls
-    TO service_role;
-
-DROP POLICY IF EXISTS "owner can read" ON public.users;
-CREATE POLICY "owner can read" ON public.users
-    FOR SELECT USING ((SELECT auth.uid()) = id);
-
-DROP POLICY IF EXISTS "owner can read" ON public.parents;
-CREATE POLICY "owner can read" ON public.parents
-    FOR SELECT USING ((SELECT auth.uid()) = user_id);
-
-DROP POLICY IF EXISTS "owner can read" ON public.call_logs;
-CREATE POLICY "owner can read" ON public.call_logs
-    FOR SELECT USING (EXISTS (
-        SELECT 1 FROM public.parents p
-        WHERE p.id = call_logs.parent_id AND p.user_id = (SELECT auth.uid())
-    ));
-
-DROP POLICY IF EXISTS "owner can read" ON public.parent_dynamic_memory;
-CREATE POLICY "owner can read" ON public.parent_dynamic_memory
-    FOR SELECT USING (EXISTS (
-        SELECT 1 FROM public.parents p
-        WHERE p.id = parent_dynamic_memory.parent_id AND p.user_id = (SELECT auth.uid())
-    ));
-
-DROP POLICY IF EXISTS "owner can read" ON public.parent_daily_metrics;
-CREATE POLICY "owner can read" ON public.parent_daily_metrics
-    FOR SELECT USING (EXISTS (
-        SELECT 1 FROM public.parents p
-        WHERE p.id = parent_daily_metrics.parent_id AND p.user_id = (SELECT auth.uid())
-    ));

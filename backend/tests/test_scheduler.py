@@ -2,7 +2,7 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from fake_supabase import api_error
+from sqlite_db import db_error
 from fastapi import HTTPException
 from piopiy.voice.exceptions import PiopiyAPIError, PiopiyNetworkError
 
@@ -143,7 +143,7 @@ async def test_one_parents_failure_does_not_stop_the_sweep(backend, queue, add_p
     add_parent(next_call_at=DUE)
     if broken == ("call_logs", "update"):  # closing the failed dial also fails
         backend.dialer.errors.append(PiopiyNetworkError("down"))
-    backend.db.fail(*broken, api_error("XX000"))
+    backend.db.fail(*broken, db_error("XX000"))
     assert (await run_due_calls(NOW))["triggered"] == 1
 
 
@@ -151,7 +151,7 @@ async def test_one_parents_failure_does_not_stop_the_sweep(backend, queue, add_p
 async def test_stale_update_failure_does_not_stop_the_sweep(backend, queue, add_parent):
     add_parent(next_call_at="2030-03-10T03:30:00+00:00")
     add_parent(next_call_at=DUE)
-    backend.db.fail("parents", "update", api_error("XX000"))
+    backend.db.fail("parents", "update", db_error("XX000"))
     assert (await run_due_calls(NOW))["triggered"] == 1
 
 
@@ -287,18 +287,18 @@ async def test_one_bad_row_does_not_stop_recovery(backend, queue, add_parent, ad
     parent = add_parent()
     first = add_log(parent, created_at=ago(minutes=10))
     second = add_log(parent, created_at=ago(minutes=10))
-    backend.db.fail("call_logs", "update", api_error("XX000"), times=3)
+    backend.db.fail("call_logs", "update", db_error("XX000"), times=3)
     assert await call_workers.recover_stuck_calls() == 1
     assert [first["status"], second["status"]] == ["pending", "failed"]
 
 
 @pytest.mark.asyncio
 async def test_timeout_check_asks_to_be_redelivered_after_a_database_error(backend, queue):
-    backend.db.fail("call_logs", "select", api_error("XX000"))
+    backend.db.fail("call_logs", "select", db_error("XX000"))
     with pytest.raises(HTTPException) as failure:
         await call_workers.monitor_timeout(TimeoutMonitorRequest(call_log_id="x"))
     assert failure.value.status_code == 500
-    backend.db.fail("call_logs", "select", api_error("22P02"))  # not an id at all
+    backend.db.fail("call_logs", "select", db_error("22P02"))  # not an id at all
     assert (await call_workers.monitor_timeout(TimeoutMonitorRequest(call_log_id="x")))[
         "status"
     ] == "error"
@@ -325,7 +325,7 @@ async def test_tick_refills_manual_calls_once_a_month(backend, queue, add_parent
 
 @pytest.mark.asyncio
 async def test_tick_survives_a_failing_job(backend, queue, add_parent):
-    backend.db.fail("call_logs", "select", api_error("XX000"))
+    backend.db.fail("call_logs", "select", db_error("XX000"))
     await local_scheduler.tick()
 
 

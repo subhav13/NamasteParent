@@ -30,6 +30,7 @@ CONTENT_RULES: list[tuple[str, re.Pattern[str]]] = [
     ("Slack token or webhook", re.compile(r"\bxox[abprs]-[\w-]{10,}|hooks\.slack\.com/services/T")),
     ("AWS access key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
     ("Supabase key", re.compile(r"\bsb_(?:secret|publishable)_[A-Za-z0-9_-]{16,}")),
+    ("Cloudflare API token", re.compile(r"\bcf(?:ut|at)_[A-Za-z0-9]{40,}")),
     ("JWT", re.compile(r"\beyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}\.")),
     ("payment key", re.compile(r"\brzp_(?:live|test)_\w+")),
     ("Sentry DSN", re.compile(r"https://[0-9a-f]{20,}@[\w.-]*sentry\.io")),
@@ -46,6 +47,7 @@ PATH_RULES: list[tuple[str, re.Pattern[str]]] = [
     ("environment file", re.compile(r"(^|/)\.env(\.(?!example$)[^/]+)?$")),
     ("Firebase project file", re.compile(r"(^|/)\.firebaserc$")),
     ("credential file", re.compile(r"\.(pem|p12|key)$|service-account.*\.json$")),
+    ("database file", re.compile(r"\.(db|sqlite3?)(-wal|-shm)?$")),
     (
         "stripped area",
         re.compile(

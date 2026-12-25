@@ -2,6 +2,7 @@ import httpx
 import pytest
 
 from app.routers import parents as parents_router
+from app.utils.scheduling import parse_iso
 from config import settings
 from conftest import OTHER_USER_ID
 
@@ -124,7 +125,7 @@ def test_pause_and_unpause(client, add_parent):
     url = f"/api/parents/{parent['id']}"
     until = "2030-05-01T00:00:00+00:00"
     assert client.post(f"{url}/pause", json={"paused_until": until}).status_code == 200
-    assert parent["paused_until"] == until
+    assert parse_iso(parent["paused_until"]) == parse_iso(until)
     assert client.post(f"{url}/unpause").status_code == 200
     assert parent["paused_until"] is None and parent["next_call_at"]
 
@@ -223,10 +224,12 @@ def test_delete_recording(client, add_parent, add_log, monkeypatch):
 
 
 def test_profile_and_account_deletion(client, backend, add_parent):
-    parent = add_parent()
+    add_parent()
     patch = client.patch("/api/user/profile", json={"name": "Ravi", "age": 40})
     assert patch.json()["name"] == "Ravi"
     assert client.get("/api/user/profile").json()["age"] == 40
     assert client.delete("/api/user/account").status_code == 204
-    assert parent["deleted_at"] and not parent["is_active"]
-    assert backend.db.deleted_auth_users == ["user-1"]
+    # The user goes, and takes parents, calls and notes along.
+    assert [row["id"] for row in backend.db.rows("users")] == ["user-2"]
+    for table in ("parents", "call_logs", "parent_dynamic_memory", "parent_daily_metrics"):
+        assert backend.db.rows(table) == [], table

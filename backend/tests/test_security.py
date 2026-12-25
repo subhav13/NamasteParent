@@ -133,7 +133,7 @@ def test_communications_guard(db, monkeypatch):
     db.row("system_controls", "communications")["communications_stopped"] = True
     assert get_communications_status_sync().stopped
 
-    db.tables["system_controls"] = []
+    db.clear("system_controls")
     assert not get_communications_status_sync().stopped  # development, no credentials
     for name in ("PIOPIY_API_TOKEN", "AGENT_ID", "PIOPIY_CALLER_ID"):
         monkeypatch.setattr(settings, name, "set")

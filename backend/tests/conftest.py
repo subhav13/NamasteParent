@@ -1,9 +1,12 @@
 """Hermetic test setup: no .env file, no real credentials, no network."""
 
 import os
+import shutil
 import socket
+import sqlite3
 import sys
 import types
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -63,19 +66,62 @@ def no_retry_wait(monkeypatch):
     monkeypatch.setattr(database, "RETRY_DELAY_SECONDS", 0)
 
 
+# The whole suite can run through the D1 client, against a local stand-in for Cloudflare.
+BACKEND = os.environ.get("TEST_DB_BACKEND", "sqlite")
+
+
+@pytest.fixture(scope="session")
+def empty_database(tmp_path_factory):
+    """The schema, applied once; each test gets a copy."""
+    from app.db.backends import SQLiteBackend
+
+    path = tmp_path_factory.mktemp("schema") / "empty.db"
+    SQLiteBackend(path).apply_schema()
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    return path
+
+
+@pytest.fixture(scope="session")
+def d1_stand_in():
+    from d1_server import D1StandIn
+
+    server = D1StandIn().start()
+    yield server
+    server.stop()
+
+
 @pytest.fixture
-def db(monkeypatch):
-    from fake_supabase import FakeSupabase
+def db_backend(tmp_path, empty_database, request, monkeypatch):
+    """A fresh database, reached the way TEST_DB_BACKEND says."""
+    from app.db import backends
+
+    path = tmp_path / "test.db"
+    shutil.copy(empty_database, path)
+    if BACKEND == "sqlite":
+        yield backends.SQLiteBackend(path)
+        return
+    import d1_server
+
+    server = request.getfixturevalue("d1_stand_in")
+    server.path = path
+    monkeypatch.setattr(backends, "D1_API", server.url)
+    backend = backends.D1Backend(d1_server.ACCOUNT, d1_server.DATABASE, d1_server.TOKEN)
+    yield backend
+    backend.close()
+
+
+@pytest.fixture
+def db(monkeypatch, db_backend):
+    from sqlite_db import Database
 
     from app import database
-    from app.services import communications_guard
 
-    fake = FakeSupabase()
-    monkeypatch.setattr(database, "_supabase", fake)
-    monkeypatch.setattr(communications_guard, "_fresh_service_client", lambda: fake)
-    fake.add("users", {"id": USER_ID})
-    fake.add("users", {"id": OTHER_USER_ID})
-    return fake
+    seeded = Database(db_backend)
+    monkeypatch.setattr(database, "_backend", seeded)
+    seeded.add("users", {"id": USER_ID, "email": "one@example.com"})
+    seeded.add("users", {"id": OTHER_USER_ID, "email": "two@example.com"})
+    return seeded
 
 
 @pytest.fixture

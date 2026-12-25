@@ -36,11 +36,8 @@ async def condense_memory(parent: dict, summary: str) -> None:
         except Exception as e:
             logger.warning(f"[Memory] Condensing failed ({type(e).__name__}); truncating.")
             note = f"{summary} {previous}"
-        await database.execute(
-            database.rpc(
-                "increment_parent_call_count",
-                {"p_parent_id": parent["id"], "p_new_context": note.strip()[:MAX_MEMORY_CHARS]},
-            )
+        await database.increment_parent_call_count(
+            parent["id"], note.strip()[:MAX_MEMORY_CHARS]
         )
     except Exception as e:
         logger.error(f"[Memory] Could not update memory ({type(e).__name__}).")

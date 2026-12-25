@@ -22,6 +22,13 @@ class Settings(BaseSettings):
     SUPABASE_SECRET_KEY: str
     SUPABASE_PUBLISHABLE_KEY: str = ""
 
+    # Database: a local SQLite file, or Cloudflare D1
+    DB_BACKEND: Literal["sqlite", "d1"] = "sqlite"
+    SQLITE_PATH: str = "data/namasteparent.db"  # relative to the repository root
+    CLOUDFLARE_ACCOUNT_ID: Optional[str] = None
+    CLOUDFLARE_D1_DATABASE_ID: Optional[str] = None
+    CLOUDFLARE_API_TOKEN: Optional[str] = None
+
     # Voice
     VOICE_PROVIDER: Literal["sarvam", "gemini_live"] = "sarvam"
     VOICE_AGENT_ENABLED: bool = False
@@ -66,6 +73,7 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         env_ignore_empty=True,
         extra="ignore",
+        hide_input_in_errors=True,  # a startup error must not print the other settings
     )
 
     @property

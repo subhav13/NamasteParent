@@ -1,18 +1,19 @@
-"""Supabase service-role client and the queries shared across the app.
+"""The database, and the queries shared across the app: a SQLite file or Cloudflare D1.
 
-The service role bypasses row level security, so every caller must check ownership.
+Only the API reaches it, so every caller must check ownership.
 """
 
 import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any, TypeVar
 
-from postgrest.exceptions import APIError
-from supabase import Client, create_client
-
+from app.db.backends import SQLiteBackend, create_backend
+from app.db.query import DatabaseError, Query, Statement, decode, encode
 from app.logger import logger
 from app.utils.scheduling import metrics_date, utc_now
 from config import settings
+
+__all__ = ["DatabaseError", "Query", "execute", "table", "with_retries"]
 
 # For the reads and writes a call cannot do without: enough to ride out a brief error.
 ATTEMPTS = 3
@@ -20,19 +21,31 @@ RETRY_DELAY_SECONDS = 0.5
 
 T = TypeVar("T")
 
-_supabase: Client = create_client(settings.SUPABASE_URL, settings.SUPABASE_SECRET_KEY)
+_backend = None
 
 
-def table(name: str):
-    return _supabase.table(name)
+def backend():
+    """Created on first use, so that importing the app touches nothing."""
+    global _backend
+    if _backend is None:
+        _backend = create_backend(settings)
+    return _backend
 
 
-def rpc(name: str, params: dict):
-    return _supabase.rpc(name, params)
+def table(name: str) -> Query:
+    return Query(backend(), name)
 
 
-def auth_admin():
-    return _supabase.auth.admin
+def prepare() -> None:
+    """Set up a local database file. A shared D1 database only changes on `app.migrate`."""
+    if isinstance(backend(), SQLiteBackend):
+        backend().apply_schema()
+
+
+async def _sql(name: str, op: str, sql: str, *params: str) -> list[dict[str, Any]]:
+    """For the few statements the builder cannot express."""
+    rows = await asyncio.to_thread(backend().run, Statement(sql, params, name, op))
+    return [decode(row) for row in rows]
 
 
 async def execute(query):
@@ -63,25 +76,80 @@ def _first(response) -> dict[str, Any] | None:
 
 async def check_connection() -> None:
     try:
-        await execute(table("parents").select("id").limit(1))
-        logger.info("[Database] Supabase is reachable.")
+        # The newest columns: an older database must be noticed before a call depends on it.
+        await execute(table("call_logs").select("failure_reason, next_retry_at").limit(1))
+        await execute(table("user_credentials").select("token_version").limit(1))
+        logger.info(f"[Database] {settings.DB_BACKEND} database is ready.")
     except Exception as e:
-        logger.error(f"[Database] Connection check failed ({type(e).__name__}).")
+        logger.error(
+            f"[Database] The database is not ready ({type(e).__name__}). "
+            "Run `python -m app.migrate` from backend/ and check the database settings."
+        )
 
 
 async def get_parent_context(parent_id: str) -> dict[str, Any]:
-    """The parent row with its owner nested under `users`."""
-    try:
-        response = await execute(
-            table("parents").select("*, users(*)").eq("id", parent_id).maybe_single()
-        )
-    except APIError as e:
-        if e.code == "22P02":  # not a UUID
-            raise ValueError("Parent not found.") from e
-        raise
-    if not response or not response.data:
+    """The parent row, with the owner's name (and nothing else of theirs) under `users`."""
+    rows = await _sql(
+        "parents",
+        "select",
+        "SELECT parents.*, users.name AS owner_name FROM parents "
+        "LEFT JOIN users ON users.id = parents.user_id WHERE parents.id = ?",
+        parent_id,
+    )
+    if not rows:
         raise ValueError("Parent not found.")
-    return response.data
+    parent = rows[0]
+    parent["users"] = {"name": parent.pop("owner_name")}
+    return parent
+
+
+async def get_family(user_id: str) -> list[dict[str, Any]]:
+    """A user's active parents, each with its memory and its latest call."""
+    response = await execute(
+        table("parents")
+        .select("*")
+        .eq("user_id", user_id)
+        .eq("is_active", True)
+        .is_("deleted_at", "null")
+        .order("created_at")
+    )
+    parents = response.data
+    if not parents:
+        return []
+    ids = [parent["id"] for parent in parents]
+    memories = await execute(
+        table("parent_dynamic_memory")
+        .select("parent_id, rolling_short_term_context")
+        .in_("parent_id", ids)
+    )
+    latest = await _sql(
+        "call_logs",
+        "select",
+        "SELECT * FROM call_logs WHERE id IN ("
+        "SELECT (SELECT id FROM call_logs AS newest WHERE newest.parent_id = wanted.value "
+        "ORDER BY newest.created_at DESC, newest.rowid DESC LIMIT 1) "
+        "FROM json_each(?) AS wanted)",
+        encode("extracted_data", ids),
+    )
+    memory = {row.pop("parent_id"): row for row in memories.data}
+    calls = {row["parent_id"]: row for row in latest}
+    for parent in parents:
+        parent["parent_dynamic_memory"] = memory.get(parent["id"])
+        parent["call_logs"] = [calls[parent["id"]]] if parent["id"] in calls else []
+    return parents
+
+
+async def increment_parent_call_count(parent_id: str, context: str) -> None:
+    """Count the call and store the new note. Not idempotent, so never retried."""
+    await _sql(
+        "parent_dynamic_memory",
+        "rpc",
+        "UPDATE parent_dynamic_memory SET call_count = call_count + 1, "
+        "rolling_short_term_context = ?, last_call_at = ? WHERE parent_id = ?",
+        context,
+        encode("last_call_at", utc_now()),
+        parent_id,
+    )
 
 
 async def soft_delete_parents(column: str, value: str, deleted_by: str) -> None:

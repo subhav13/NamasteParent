@@ -4,7 +4,6 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException
-from postgrest.exceptions import APIError
 
 from app import database
 from app.logger import logger
@@ -33,24 +32,15 @@ async def owned_parent(parent_id: str, user_id: str) -> dict[str, Any]:
 
 
 async def list_parents(user_id: str) -> list[dict[str, Any]]:
-    response = await database.execute(
-        database.table("parents")
-        .select("*, parent_dynamic_memory(rolling_short_term_context), call_logs(*)")
-        .eq("user_id", user_id)
-        .eq("is_active", True)
-        .is_("deleted_at", "null")
-        .order("created_at")
-        .order("created_at", desc=True, foreign_table="call_logs")
-        .limit(1, foreign_table="call_logs")
-    )
-    for parent in response.data:
-        for log in parent.get("call_logs") or []:
+    parents = await database.get_family(user_id)
+    for parent in parents:
+        for log in parent["call_logs"]:
             if log.get("recording_url"):
                 log["recording_url"] = recording_path(parent["id"], log["id"])
-    return response.data
+    return parents
 
 
-def _write_error(error: APIError) -> HTTPException:
+def _write_error(error: database.DatabaseError) -> HTTPException:
     if error.code == "23505":
         return HTTPException(status_code=409, detail="This phone number is already registered.")
     if error.code == "23514" and "maximum of" in (error.message or ""):
@@ -97,7 +87,7 @@ async def create_parent(payload: ParentCreate, user_id: str) -> dict[str, Any]:
         row["next_call_at"] = next_call.isoformat()
     try:
         response = await database.execute(database.table("parents").insert(row))
-    except APIError as e:
+    except database.DatabaseError as e:
         raise _write_error(e) from e
     return response.data[0]
 
@@ -171,7 +161,7 @@ async def update_parent(parent_id: str, payload: ParentUpdate, user_id: str) -> 
         response = await database.execute(
             database.table("parents").update(changes).eq("id", parent_id)
         )
-    except APIError as e:
+    except database.DatabaseError as e:
         raise _write_error(e) from e
     if not response.data:
         raise HTTPException(status_code=500, detail="Could not save the parent.")

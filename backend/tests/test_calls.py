@@ -1,7 +1,7 @@
 from datetime import datetime
 
 import pytest
-from fake_supabase import api_error
+from sqlite_db import db_error
 from fastapi import HTTPException
 from piopiy.voice.exceptions import PiopiyNetworkError
 
@@ -92,7 +92,7 @@ def test_trigger_failure_refunds_exactly_once(client, backend, queue, add_parent
     if failure == "dial":
         backend.dialer.errors.append(PiopiyNetworkError("down"))
     else:
-        backend.db.fail("call_logs", "insert", api_error("XX000"))
+        backend.db.fail("call_logs", "insert", db_error("XX000"))
     assert trigger(client, parent).status_code == 500
     assert parent["ad_hoc_calls_remaining"] == 2
     assert queue == []
@@ -207,11 +207,13 @@ async def test_retry_offline_is_retryable(backend, add_parent):
     assert error.value.status_code == 503
 
 
-@pytest.mark.parametrize("code", ["23503", "PGRST116"])
+@pytest.mark.parametrize(
+    "error", [db_error("23503"), db_error("22P02"), ValueError("Parent not found.")]
+)
 @pytest.mark.parametrize("op", [("parents", "select"), ("call_logs", "insert")])
-def test_foreign_environment_tasks_are_acknowledged(client, backend, add_parent, code, op):
+def test_foreign_environment_tasks_are_acknowledged(client, backend, add_parent, error, op):
     parent = add_parent()
-    backend.db.fail(*op, api_error(code))
+    backend.db.fail(*op, error)
     response = client.post(
         RETRY_PATH,
         json={"parent_id": parent["id"], "attempt_number": 2},
@@ -224,7 +226,7 @@ def test_foreign_environment_tasks_are_acknowledged(client, backend, add_parent,
 @pytest.mark.asyncio
 async def test_retry_transient_database_error_is_retryable(backend, add_parent):
     parent = add_parent()
-    backend.db.fail("call_logs", "insert", api_error("XX000"))
+    backend.db.fail("call_logs", "insert", db_error("XX000"))
     with pytest.raises(HTTPException) as error:
         await call_workers.execute_retry(retry(parent))
     assert error.value.status_code == 500
@@ -329,7 +331,7 @@ def test_webhook_ignores_what_it_cannot_match(client, backend, queue, add_parent
     assert webhook(client, parent, log, "weird").json()["reason"] == "unknown_status"
     stranger = webhook(client, {"id": "elsewhere"}, log, "failed")
     assert stranger.status_code == 200 and stranger.json()["status"] == "ignored"
-    backend.db.fail("parents", "select", api_error("PGRST116"))
+    backend.db.fail("parents", "select", db_error("23503"))
     assert webhook(client, parent, log, "failed").json()["status"] == "ignored"
     assert log["status"] == "pending" and queue == []
 

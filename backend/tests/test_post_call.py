@@ -1,5 +1,5 @@
 import pytest
-from fake_supabase import api_error
+from sqlite_db import db_error
 
 from app.services import memory_service, post_call, summarize
 from app.services.llm_json import LLMUnavailable
@@ -212,7 +212,7 @@ async def test_a_brief_database_error_is_ridden_out(backend, queue, llm, add_par
     parent = add_parent()
     log = add_log(parent, status="in-progress")
     table, op, times = broken
-    backend.db.fail(table, op, api_error("XX000"), times=times)
+    backend.db.fail(table, op, db_error("XX000"), times=times)
     await finalize(parent, log)
     assert (log["status"], log["summary"]) == ("completed", "Asha had breakfast.")
     assert parent["call_count"] == 1 and queue == []
@@ -222,7 +222,7 @@ async def test_a_brief_database_error_is_ridden_out(backend, queue, llm, add_par
 async def test_a_write_that_landed_but_reported_an_error(backend, queue, llm, add_parent, add_log):
     parent = add_parent()
     log = add_log(parent, status="in-progress")
-    backend.db.lose_response("call_logs", "update", api_error("XX000"))  # the claim
+    backend.db.lose_response("call_logs", "update", db_error("XX000"))  # the claim
     await finalize(parent, log)
     assert (log["status"], log["summary"]) == ("completed", "Asha had breakfast.")
     assert queue == []
@@ -232,7 +232,7 @@ async def test_a_write_that_landed_but_reported_an_error(backend, queue, llm, ad
 async def test_failing_to_save_never_rings_the_parent_again(backend, queue, llm, add_parent, add_log):
     parent = add_parent()
     log = add_log(parent, status="in-progress")
-    backend.db.fail("parents", "select", api_error("XX000"), times=99)
+    backend.db.fail("parents", "select", db_error("XX000"), times=99)
     await finalize(parent, log)
     assert (log["status"], log["summary"]) == ("completed", post_call.NOT_PROCESSED)
     assert log["transcript"] == TRANSCRIPT and queue == []
@@ -248,7 +248,7 @@ async def test_an_error_after_queueing_a_callback_adds_no_retry(
     async def fail_once(*args, **kwargs):
         calls.append(kwargs)
         if len(calls) == 1:
-            raise api_error("XX000")
+            raise db_error("XX000")
         return await real(*args, **kwargs)
 
     monkeypatch.setattr(post_call, "fail_call_once", fail_once)

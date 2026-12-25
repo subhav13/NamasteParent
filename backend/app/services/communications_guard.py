@@ -3,8 +3,8 @@
 import asyncio
 from dataclasses import dataclass
 
-from supabase import Client, create_client
 
+from app import database
 from app.logger import logger
 from config import settings
 
@@ -21,14 +21,9 @@ class CommunicationsStoppedError(RuntimeError):
         self.status = status
 
 
-def _fresh_service_client() -> Client:
-    return create_client(settings.SUPABASE_URL, settings.SUPABASE_SECRET_KEY)
-
-
 def _database_stopped() -> bool:
     response = (
-        _fresh_service_client()
-        .table("system_controls")
+        database.table("system_controls")
         .select("communications_stopped")
         .eq("id", "communications")
         .maybe_single()

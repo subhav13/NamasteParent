@@ -4,7 +4,7 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
-from fake_supabase import api_error
+from sqlite_db import db_error
 from fastapi import HTTPException
 
 from app import dependencies
@@ -65,7 +65,7 @@ async def test_only_a_rejected_token_signs_the_user_out(db, monkeypatch, error, 
 async def test_a_database_outage_does_not_sign_the_user_out(db, monkeypatch):
     user = SimpleNamespace(user=SimpleNamespace(id=USER_ID))
     monkeypatch.setattr(dependencies, "_fetch_auth_user", lambda token: user)
-    db.fail("users", "select", api_error("XX000"))
+    db.fail("users", "select", db_error("XX000"))
     with pytest.raises(HTTPException) as failure:
         await dependencies.get_current_user_id("Bearer token")
     assert failure.value.status_code == 503

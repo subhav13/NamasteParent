@@ -72,9 +72,8 @@ def is_nonrecoverable(error: Exception) -> bool:
     text = str(error)
     code = getattr(error, "code", None)
     return (
-        code in ("22P02", "23503", "PGRST116")
+        code in ("22P02", "23503")
         or "23503" in text
-        or "PGRST116" in text
         or "foreign key" in text.lower()
     )
 
