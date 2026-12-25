@@ -11,6 +11,8 @@ A photo or PDF becomes fields, the family corrects and confirms them, and the ne
 - The companion is told of confirmed doses that came due in the last 24 hours and since the last call that found
   them taken, and of a visit within three days.
 - A confirmed medicine counts like the "takes medicines" box: in the prompt, the scores and the chart.
+- A forgotten dose is saved as missed, so the chart, the score, the coverage and the headline agree.
+  "Will take it later" stays pending.
 - A lab report can be kept with nothing to remind about.
 - A call asks only about meals that are due, and its note cannot report one the clock has not reached.
 

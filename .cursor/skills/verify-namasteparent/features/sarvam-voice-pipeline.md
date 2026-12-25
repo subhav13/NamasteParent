@@ -9,6 +9,8 @@ The check-in conversation: Saaras v4 speech to text, Sarvam 105B, Bulbul v4 Flas
 - Provider choice: Sarvam when it has a key, Gemini Live otherwise, refuse to start with neither.
 - Each sentence is checked before it is spoken (`voice-spoken-guard`): a dose instruction is replaced, a remark
   about taking notes is dropped, and the voice, the transcript and the model's memory get the same words.
+- Emergency advice is never replaced, and neither is advice to eat when no medicine is in question. Once the
+  parent speaks of a missed dose, a plain "yes, take it" is replaced.
 
 Code: `backend/app/voice/sarvam_bot.py`, `sarvam_services.py`, `spoken_guard.py`, `guard_phrases.py`, `agent.py`,
 `session.py`.

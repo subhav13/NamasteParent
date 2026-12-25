@@ -275,15 +275,27 @@ async def call_plan_leg() -> None:
             record.equal("nor a dinner eaten", note.get("dinner_items"), [])
             record.equal("a forgotten dose is drawn as 0, not left blank",
                          [row["medication_score"] for row in rows], [0.0])
+            record.equal("and saved as missed, which is what the headline reads",
+                         note.get("medicine_status"), "missed")
+            record.equal("the vitality score counts it", note.get("vitality_score"), 70)
+            record.check("and so does the coverage",
+                         "Missed critical medicine" in str(rows[0].get("coverage_report")))
             record.data["db_after"] = {"note": note, "metrics": rows}
 
 
 async def spoken_guard_leg() -> None:
-    """A reply with a dose instruction and a remark about taking notes, then one that is all remark."""
+    """What is stopped before it is spoken, and what must never be."""
     with leg(args.run, "voice-spoken-guard", FEATURE, LIVE, MOCKED) as record:
         server = await fake_sarvam()
         noting, take, ask = "मैं इसे note कर लेती हूँ।", "जी, अभी ले लीजिए।", "पर डॉक्टर से पूछ लीजिएगा।"
-        server.llm_replies = [text_reply(f"{noting} {take} {ask}"), text_reply(noting)]
+        emergency = "अभी 112 पर call कीजिए और कुछ मत खाइए।"
+        food, yes = "अभी कुछ हल्का खा लीजिए।", "हाँ, ले लीजिए।"
+        # What the parent says before each reply.
+        heard = ["मैं रात की गोली भूल गई", "मैंने गोली के बारे में बता दिया",
+                 "सुबह गोली ली थी, अब सीने में दर्द है", "अभी तक कुछ खाया नहीं",
+                 "गोली भूल गई, अभी ले लूँ?"]
+        server.llm_replies = [text_reply(f"{noting} {take} {ask}"), text_reply(noting),
+                              text_reply(emergency), text_reply(food), text_reply(yes)]
         voiced = lambda: " ".join(m["data"]["text"] for m in server.tts_messages if m["type"] == "text")
 
         async def settled(predicate) -> None:
@@ -295,6 +307,7 @@ async def spoken_guard_leg() -> None:
         try:
             async with Harness() as call:
                 lines = lambda: [l for l in call.session.transcript if l.startswith("Assistant:")]
+                server.transcript = heard[0]
                 await call.say()
                 await settled(lambda: ask in voiced() and len(lines()) == 1)
                 first = lines()[-1] if lines() else ""
@@ -307,6 +320,7 @@ async def spoken_guard_leg() -> None:
                 record.equal("and so does what end_call reads",
                              f"Assistant: {call.session.last_assistant_text}", first)
 
+                server.transcript = heard[1]
                 await call.say()
                 await settled(lambda: len(lines()) == 2 and HINDI.all_right in voiced())
                 record.check("a reply with nothing left is never silence",
@@ -316,6 +330,17 @@ async def spoken_guard_leg() -> None:
                               if m["role"] == "assistant"]
                 record.equal("the model remembers what was said, not what it wrote", remembered,
                              [f"{HINDI.ask_about_missed} {ask}"])
+
+                for number, expected, label in (
+                    (2, emergency, "emergency advice is said as written"),
+                    (3, food, "advice to eat is not taken for advice about a medicine"),
+                    (4, HINDI.ask_about_missed, "a plain yes to a late dose is stopped"),
+                ):
+                    server.transcript = heard[number]
+                    await call.say()
+                    await settled(lambda: len(lines()) == number + 1)
+                    said = lines()[-1] if len(lines()) == number + 1 else ""
+                    record.equal(label, said, f"Assistant: {expected}")
                 transcript(record, call.session)
         finally:
             await server.stop()

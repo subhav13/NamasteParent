@@ -127,9 +127,12 @@ handwriting font was read without a mistake, which says little about a real one.
 - "I'm busy, call me in half an hour" becomes a real call back.
 - Voicemail and network announcements (in Hindi and English) are recognised and hung up on.
 - It introduces itself as an AI, gives no medical advice, and points to 112 in an emergency.
-- Every sentence the model writes is checked before it is spoken. Telling a parent to take a missed dose now, to
-  skip it or to hold the next one is replaced by a fixed line: ask your doctor or pharmacist. "I am noting that"
-  is dropped. The voice, the transcript and the model's own memory get the same words.
+- Every sentence the model writes is checked before it is spoken. Emergency advice goes through untouched: a
+  sentence that names 112, or sends the parent to a doctor or to someone near at once. Otherwise, telling a
+  parent to take a missed dose, to skip it or to hold the next one is replaced by a fixed line: ask your doctor
+  or pharmacist. "No more tablets" is left alone, and so is advice to eat, drink or rest when no medicine is in
+  question. "I am noting that" is dropped. The voice, the transcript and the model's own memory get the same words.
+- A dose the parent says they forgot counts as missed on the chart, in the score and in the family's headline.
 - It asks only about meals and doses that have had time to happen, and a note cannot report a lunch as skipped
   at half past ten.
 - One switch (`GLOBAL_COMMUNICATIONS_STOP`) stops all outgoing calls.
@@ -298,6 +301,9 @@ CI runs all of this on every pull request.
   and none, but by then that half had been read, so this figure is not a blind one. The three still missed only
   agree with a parent who says they will take the dose. The other seven languages are tried only on examples we
   wrote. `backend/tests/voice/test_spoken_guard.py` prints these numbers.
+- Those recordings are a narrow test of harm done. Only 117 of the 275 harmless replies involve a medicine at
+  all, only 8 follow a parent who missed one, and none holds an emergency or a double dose. The rules for those
+  were written from grammar and are tried only on our own sentences (`test_spoken_safety.py`), never on a call.
 - The check does not cover `VOICE_PROVIDER=gemini_live`, where the model makes the sound itself.
 - The demo's calls were recorded before the check and the meal rules, and their words are as spoken then. In
   one, the companion tells Sunita not to take last night's tablet and to ask before the next: the check now
