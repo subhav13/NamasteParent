@@ -3,7 +3,8 @@
  *
  * The people are invented. Everything they and the companion say, and every note and translation,
  * was recorded from real calls with Sarvam by scripts/check_calls_live.py. The prescription was
- * drawn and read by scripts/check_documents_live.py.
+ * drawn and read by scripts/check_documents_live.py. What the app makes of each call (meals,
+ * scores) is worked out again by its own rules: scripts/rebuild_demo.py.
  */
 
 import { DEFAULT_TIME_ZONE, zonedDay, zonedParts, zonedTimeToUtc } from "../schedule";
@@ -11,6 +12,7 @@ import type {
   CallLog,
   CareDocument,
   DocumentConfirmation,
+  DocumentKind,
   DocumentDraft,
   NoteTranslation,
   Parent,
@@ -28,6 +30,10 @@ interface RecordedCall {
   log: Omit<CallLog, "id" | "created_at">;
   trend: Omit<TrendPoint, "date"> | null;
   translations: Record<string, Omit<NoteTranslation, "language">>;
+  /** A call about a document, shown once the visitor has confirmed that document. */
+  needs?: DocumentKind;
+  /** Why an answer in this recording was added by hand. */
+  marked_by_hand?: string;
 }
 
 interface RecordedPerson extends Partial<Parent> {
@@ -56,6 +62,19 @@ const profile: Profile = {
   reading_language: "en-IN",
 };
 
+/** The calls that have happened, as far as this visitor's story has got: newest first. */
+function happened(person: RecordedPerson): RecordedCall[] {
+  const confirmed = (kind: DocumentKind) =>
+    documents.get(person.id)?.some((document) => document.kind === kind && document.status === "confirmed");
+  return person.calls.filter((call) => !call.needs || confirmed(call.needs));
+}
+
+/** The call before the one about the document: the day the visitor's confirmation is dated to. */
+function dayBefore(person: RecordedPerson, now: Date): Date {
+  const call = person.calls.find((candidate) => !candidate.needs)!;
+  return callTime(person, call, now);
+}
+
 /** Calls are always recent. Before today's call time, the latest one was yesterday. */
 export function callTime(person: RecordedPerson, call: RecordedCall, now: Date): Date {
   const today = zonedParts(now, DEFAULT_TIME_ZONE);
@@ -79,6 +98,7 @@ function toLog(person: RecordedPerson, call: RecordedCall, now: Date): CallLog {
     transcript: call.transcript,
     recording_url: call.days_ago === 0 ? `/demo/${call.key}.m4a` : null,
     translation: translated(call, profile.reading_language),
+    marked_by_hand: call.marked_by_hand,
   };
 }
 
@@ -94,19 +114,22 @@ function medicinesConfirmed(parentId: string, now: Date): boolean {
   );
 }
 
-function toParent({ calls, ...person }: RecordedPerson, now: Date): Parent {
-  const latest = toLog({ ...person, calls }, calls[0], now);
+function toParent(recordedPerson: RecordedPerson, now: Date): Parent {
+  const latest = toLog(recordedPerson, happened(recordedPerson)[0], now);
+  const person: Partial<RecordedPerson> = { ...recordedPerson };
+  delete person.calls;
+  delete person.document;
   return {
     takes_medications: true,
-    medicines_confirmed: medicinesConfirmed(person.id, now),
+    medicines_confirmed: medicinesConfirmed(recordedPerson.id, now),
     timezone: DEFAULT_TIME_ZONE,
-    ...person,
+    ...(person as Omit<RecordedPerson, "calls" | "document">),
     call_logs: [{ ...latest, extracted_data: { mood: latest.mood } }],
   };
 }
 
 function toTrends(person: RecordedPerson, now: Date): TrendPoint[] {
-  return person.calls
+  return happened(person)
     .flatMap((call) => {
       if (!call.trend) return [];
       const { year, month, day } = zonedParts(callTime(person, call, now), DEFAULT_TIME_ZONE);
@@ -125,7 +148,7 @@ const documents = new Map<string, CareDocument[]>(
             id: `${person.id}-prescription`,
             kind: "prescription",
             status: "review",
-            created_at: callTime(person, person.calls[1], new Date()).toISOString(), // the day before
+            created_at: dayBefore(person, new Date()).toISOString(),
             reminders: [],
             ...person.document,
           },
@@ -138,8 +161,7 @@ function addDays(day: string, days: number): string {
   return new Date(Date.parse(day) + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
-function toReminders({ medicines, follow_up }: DocumentConfirmation): Reminder[] {
-  const starts_on = zonedDay(new Date(), DEFAULT_TIME_ZONE);
+function toReminders({ medicines, follow_up }: DocumentConfirmation, starts_on: string): Reminder[] {
   const rows: Reminder[] = medicines.map(({ name, strength, slots, days }) => ({
     kind: "medicine",
     title: name,
@@ -190,7 +212,7 @@ const ROUTES: [method: string, path: RegExp, handler: Handler][] = [
   [
     "GET",
     /^\/parents\/([^/]+)\/logs$/,
-    withPerson((person) => person.calls.map((call) => toLog(person, call, new Date()))),
+    withPerson((person) => happened(person).map((call) => toLog(person, call, new Date()))),
   ],
   ["GET", /^\/parents\/([^/]+)\/trends$/, withPerson((person) => toTrends(person, new Date()))],
   [
@@ -218,9 +240,13 @@ const ROUTES: [method: string, path: RegExp, handler: Handler][] = [
   [
     "PUT",
     /^\/parents\/([^/]+)\/prescriptions\/([^/]+)\/confirm$/,
-    withDocument((document, body) =>
-      json(Object.assign(document, { status: "confirmed", reminders: toReminders(body as DocumentConfirmation) })),
-    ),
+    withDocument((document, body, parentId) => {
+      // Dated to yesterday's call, so that the next one asks about last night's dose too.
+      const person = PEOPLE.find((candidate) => candidate.id === parentId)!;
+      const starts_on = zonedDay(dayBefore(person, new Date()), DEFAULT_TIME_ZONE);
+      const reminders = toReminders(body as DocumentConfirmation, starts_on);
+      return json(Object.assign(document, { status: "confirmed", reminders }));
+    }),
   ],
   [
     "DELETE",

@@ -24,6 +24,13 @@ interface Props {
 
 const KINDS = { prescription: "Prescription", lab_report: "Lab report" };
 
+function demoHint(parentName: string, documents: CareDocument[] | null): string {
+  if (!documents?.length) return "Basanti has a sample to try.";
+  return documents.some(({ status }) => status === "confirmed")
+    ? `The call that asked ${parentName} about these medicines is now under Call history.`
+    : `Below is a sample that Sarvam Document AI read. Check it and confirm, to see the call that then asks ${parentName} about it.`;
+}
+
 /** From a photo of a prescription to what a call asks about, with the family in between. */
 export function Medicines({ parentId, parentName, timeZone, onChanged }: Props) {
   const inDemo = useDemo();
@@ -44,7 +51,7 @@ export function Medicines({ parentId, parentName, timeZone, onChanged }: Props) 
         </p>
         {inDemo ? (
           <p className="rounded-xl bg-brand-cream p-3 text-sm text-slate-700">
-            The demo cannot read your own document. {documents?.length ? `Below is a sample that Sarvam Document AI read. Today's call, under Call history, asked ${parentName} about it.` : "Basanti has a sample to try."}
+            The demo cannot read your own document. {demoHint(parentName, documents)}
           </p>
         ) : (
           <UploadForm

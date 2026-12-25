@@ -91,7 +91,15 @@ export function DetailPane(props: Props) {
       )}
       {tab === "trends" && <HealthTrends parentId={parent.id} takesMedicines={parent.takes_medications || parent.medicines_confirmed} />}
       {tab === "medicines" && (
-        <Medicines parentId={parent.id} parentName={parent.name} timeZone={zone} onChanged={onDocumentsChanged} />
+        <Medicines
+          parentId={parent.id}
+          parentName={parent.name}
+          timeZone={zone}
+          onChanged={() => {
+            reload();
+            onDocumentsChanged();
+          }}
+        />
       )}
     </section>
   );

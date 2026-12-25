@@ -69,6 +69,20 @@ describe("the demo", () => {
     const [sample] = lists[2];
     assert.deepEqual([sample.status, sample.reminders], ["review", []]);
     assert.ok(existsSync(path.join(PUBLIC, "..", sample.picture!)));
+    const names = sample.draft!.medicines!.map(({ name }) => name);
+    const shown = async () => ({
+      calls: await api.getCallLogs(basanti),
+      card: (await api.listParents())[2],
+      trends: await api.getTrends(basanti),
+    });
+    const named = (text: string) => names.filter((name) => text.includes(name));
+
+    // Until it is confirmed, the newest call is yesterday's, which names none of it.
+    const before = await shown();
+    assert.equal(before.calls.length, 1);
+    assert.equal(before.card.call_logs?.[0].id, before.calls[0].id);
+    assert.deepEqual([before.card.medicines_confirmed, before.trends.length], [false, 1]);
+    assert.deepEqual(named(before.calls[0].transcript!), []);
 
     const today = zonedDay(new Date(), DEFAULT_TIME_ZONE);
     const form = reviewForm(sample, today);
@@ -77,14 +91,21 @@ describe("the demo", () => {
     assert.deepEqual(saved.reminders.map(({ kind, title }) => `${kind} ${title}`), [
       "medicine Metformin", "medicine Amlodipine", "medicine Paracetamol", "follow_up Sugar test",
     ]);
-    const lasting = Date.parse(saved.reminders[0].ends_on!) - Date.parse(today);
-    assert.equal(lasting / (24 * 60 * 60 * 1000), 29, "30 days, counting today");
-    // The call on the dashboard asked about the same medicines.
-    const [call] = await api.getCallLogs(basanti);
+    const lasting = Date.parse(saved.reminders[0].ends_on!) - Date.parse(saved.reminders[0].starts_on);
+    assert.equal(lasting / (24 * 60 * 60 * 1000), 29, "30 days, counting the first");
+    // Confirming brings the call that asks about both by name, on the card and in the trends.
+    const after = await shown();
+    assert.equal(after.calls.length, 2);
+    assert.equal(after.card.call_logs?.[0].id, after.calls[0].id);
+    assert.deepEqual([after.card.medicines_confirmed, after.trends.length], [true, 2]);
     for (const name of ["Metformin", "Amlodipine"]) {
-      assert.match(call.transcript ?? "", new RegExp(`Assistant: [^\\n]*${name}`), name);
+      assert.match(after.calls[0].transcript ?? "", new RegExp(`Assistant: [^\\n]*${name}`), name);
     }
+    // Dated to the day of the call before, so that last night's dose was already running.
+    const yesterday = zonedDay(new Date(before.calls[0].created_at), DEFAULT_TIME_ZONE);
+    assert.equal(saved.reminders[0].starts_on, yesterday);
     await api.deleteDocument(basanti, sample.id);
+    assert.equal((await api.getCallLogs(basanti)).length, 1);
     assert.deepEqual(await api.listDocuments(basanti), []);
     await assert.rejects(api.getDocument(basanti, sample.id), { status: 404 });
   });

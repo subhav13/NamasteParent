@@ -11,7 +11,8 @@ each English line into a natural reply in their language, and a Bulbul voice spe
 measures how long the parent waits, and checks the transcript, the note and its translation.
 
 It never dials, never runs in CI, and uses its own temporary database. With --save it also
-writes each call, its note in every language and its audio, for the dashboard's demo.
+writes each call, its note in every language and its audio, for the dashboard's demo. After
+copying a new recording into the demo, run scripts/rebuild_demo.py.
 """
 
 import argparse
@@ -416,7 +417,10 @@ async def _saved(conversation: Conversation, folder: Path) -> dict:
         .select("mood_score, nutrition_score, medication_score, sleep_score, concerns_count")
         .eq("parent_id", row["parent_id"])
     )
+    answers = (row.get("extracted_data") or {}).get("medicine_answers")
     return {
+        **({"needs": call["needs"]} if "needs" in call else {}),
+        **({"medicine_answers": answers} if answers else {}),
         "key": conversation.key,
         "days_ago": call.get("days_ago", 0),
         "at": call.get("at", "09:00"),

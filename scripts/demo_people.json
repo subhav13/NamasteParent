@@ -105,6 +105,7 @@
         {
           "days_ago": 0,
           "at": "09:45",
+          "needs": "prescription",
           "reminders": [
             {"title": "Metformin", "strength": "500 mg", "slots": ["after_dinner"]},
             {"title": "Amlodipine", "strength": "5 mg", "slots": ["after_breakfast"]}

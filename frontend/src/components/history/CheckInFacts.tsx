@@ -23,13 +23,18 @@ export function CheckInFacts({ log }: { log: CallLog }) {
 
   if (known.length === 0) return null;
   return (
-    <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
-      {known.map(([label, value]) => (
-        <div key={label} className="rounded-xl bg-slate-50 p-2">
-          <dt className="text-xs font-bold uppercase tracking-wide text-slate-500">{label}</dt>
-          <dd className="break-words font-medium text-slate-800">{value}</dd>
-        </div>
-      ))}
-    </dl>
+    <>
+      <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
+        {known.map(([label, value]) => (
+          <div key={label} className="rounded-xl bg-slate-50 p-2">
+            <dt className="text-xs font-bold uppercase tracking-wide text-slate-500">{label}</dt>
+            <dd className="break-words font-medium text-slate-800">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {log.marked_by_hand && (
+        <p className="text-xs font-medium text-slate-500">Marked by hand for the demo. {log.marked_by_hand}</p>
+      )}
+    </>
   );
 }
