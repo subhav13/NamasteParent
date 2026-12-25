@@ -1,6 +1,6 @@
 ---
 name: verify-namasteparent
-description: Launch an isolated NamasteParent (FastAPI backend, Next.js dashboard, Sarvam voice pipeline), drive its real user paths and guardrails, and keep a proof bundle under .audit/proof/. Use to verify a change, prove a fix before claiming it works, or hand a reviewer exact evidence. Never contacts Supabase, Sarvam or Piopiy, and never places a call.
+description: Launch an isolated NamasteParent (FastAPI backend, Next.js dashboard, Sarvam voice pipeline), drive its real user paths and guardrails, and keep a proof bundle under .audit/proof/. Use to verify a change, prove a fix before claiming it works, or hand a reviewer exact evidence. Never contacts Sarvam, Piopiy or Cloudflare, and never places a call.
 ---
 
 # Verify NamasteParent
@@ -32,20 +32,29 @@ python $V run      # launch, doctor, drive all, restore, cleanup, report
 ```
 
 Exit code 0 means every step passed. Use the single steps below while working on a change.
+After adding or changing a guardrail, also see it fail:
+
+```bash
+python .cursor/skills/verify-namasteparent/scripts/negative_controls.py
+```
 
 ## Launch
 
 ```bash
-python $V launch
+python $V launch             # both backends and the dashboard
+python $V launch --no-web    # backends only, for api-* and voice-* legs
 ```
 
-- Backend on `127.0.0.1:8001`, dashboard on `127.0.0.1:3000`. If either port is taken, the next
-  free one is used and the holder is left alone. Override with `VERIFY_API_PORT` and
-  `VERIFY_WEB_PORT`. The ports actually used are printed and stored in `run.json`.
-- Ready means `GET /health` (backend) and `GET /login` (dashboard) both answer 200.
-- Data is isolated: an in-memory database, fake sign-in, fake dialler, dummy settings, and no
-  network beyond loopback. `.env` is never read by the launched processes, and the dashboard
-  gets its settings as environment variables, which win over `frontend/.env.local`.
+- Backend on `127.0.0.1:8001` over a SQLite file, a second on `127.0.0.1:8002` over the D1 client
+  and a local stand-in for Cloudflare, dashboard on `127.0.0.1:3000`. If a port is taken, the next
+  free one is used and the holder is left alone. Override with `VERIFY_API_PORT`, `VERIFY_D1_PORT`
+  and `VERIFY_WEB_PORT`. The ports actually used are printed and stored in `run.json`.
+- The dashboard is built as the static export (`next build`) and served the way Cloudflare Pages
+  routes it. An existing `frontend/out` is moved aside and put back.
+- Ready means `GET /health` (both backends) and `GET /login` (dashboard) answer 200.
+- Data is isolated: databases in a temporary folder removed at cleanup, the harness's own
+  account and secrets, a fake dialler, and no network beyond loopback. `.env` is never read by
+  the launched processes.
 - One instance at a time. A second `launch` is refused until `cleanup` has run.
 
 ## Doctor
@@ -54,11 +63,11 @@ python $V launch
 python $V doctor
 ```
 
-Read-only. Checks that both processes are the ones this run started, `/health` reports
-`ok`, `VOICE_PROVIDER=sarvam` and the local scheduler, the database is the in-memory stand-in,
-the dashboard serves `/login`, and the checkout is still the launched commit. If you have a
-local `.env`, it lists which keys are populated or blank by **name only**, and fails if it sets
-another voice provider.
+Read-only. Checks that the processes are the ones this run started, that each backend reports
+`ok`, `VOICE_PROVIDER=sarvam`, the local scheduler and the run's own database, that the dashboard
+serves `/login`, and that the checkout is still the launched commit. If you have a local `.env`,
+it lists which keys are populated or blank by **name only**, and fails if it sets another voice
+provider.
 
 ## Drive
 
@@ -68,7 +77,8 @@ python $V drive local-scheduler-and-retries      # one feature
 python $V drive api-webhook-signature            # one leg
 ```
 
-Re-driving is safe: each leg restores the data first. An unknown name is an error.
+Re-driving is safe: each leg restores the data first. An unknown name is an error. Every `api-*`
+leg runs twice, on SQLite and then on D1, where it is recorded as `<leg>@d1`.
 The feature map in [features/](features/README.md) lists each leg, the user path it stands for,
 its stable selectors and its traps. HTTP legs call the real routes; `ui-*` legs drive the real
 dashboard in a browser by ARIA role and label; `voice-*` legs run the real Sarvam pipeline
@@ -112,9 +122,17 @@ has the start time recorded in `run.json`. It never kills by name or port and ne
 `.audit/proof/`. Afterwards it records whether the ports are free, the local env files are
 unchanged and the working tree matches what it was at launch.
 
-`next dev` writes its own blocks into `frontend/AGENTS.md` on every start. `cleanup` removes a
-file this run created, or restores the earlier one, and leaves it alone if anyone else wrote
-in it.
+## A real D1 database (optional)
+
+```bash
+export VERIFY_D1_ACCOUNT_ID=... VERIFY_D1_DATABASE_ID=... VERIFY_D1_API_TOKEN=...
+python $V run --live-d1
+```
+
+The `@d1` legs then use Cloudflare itself. The run **deletes every account in that database**, so
+it refuses, before writing anything, a database whose name does not end in `-verify` or that
+already holds rows. Only `api.cloudflare.com` is reachable beyond this machine. Without this
+option nothing here proves how Cloudflare D1 itself behaves.
 
 ## Helpers
 
@@ -124,7 +142,10 @@ All in [scripts/](scripts/):
 | --- | --- |
 | `verify.py` | The only one you run |
 | `isolation.py` | Dummy settings, no `.env`, loopback-only network. Imported before any app code |
-| `harness_backend.py` | The real app with stand-ins at its outside edges, plus `/__verify__/` controls |
+| `harness_backend.py` | The real app and database with stand-ins at its outside edges, plus `/__verify__/` controls |
+| `pages_server.py` | Serves the exported dashboard the way Cloudflare Pages routes it |
+| `negative_controls.py` | Breaks one rule at a time in a throwaway copy; its leg must fail |
+| `scratch_database.py` | The guard that lets `--live-d1` take only a scratch database |
 | `legs_web.py` | HTTP and Playwright legs |
 | `legs_voice.py` | Voice pipeline legs, using the fakes in `backend/tests/voice/` |
 | `proof.py` | Ledger, per-leg results and attempt history |

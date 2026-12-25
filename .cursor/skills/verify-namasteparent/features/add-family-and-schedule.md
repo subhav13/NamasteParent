@@ -41,4 +41,5 @@ Proof: screenshots `add-parent`, `change-schedule`, `check-in-now`; rows before 
 - Calling hours use the real clock. Legs pick a real time zone where it is about 1 PM (or 3 AM
   for the refusal) instead of switching the rule off.
 - Use only placeholder numbers such as `+919999900001`.
+- Sign in with the harness account; the legs do this for you.
 - "Check in now" records one dial on the fake dialler. No phone rings and no audio is involved.

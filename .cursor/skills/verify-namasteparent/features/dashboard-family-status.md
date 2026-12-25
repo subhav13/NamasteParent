@@ -42,5 +42,4 @@ Proof: `screenshots/dashboard-status.png`, `screenshots/dashboard-stale.png`, an
   either, and the leg accepts both.
 - The accessible name of a list button is built from several elements: match a pattern, not an
   exact string.
-- The small round badge at the bottom left of screenshots is the Next.js development
-  indicator, not part of the app.
+- The dashboard is the static export, so a code change needs a new `launch` to show.

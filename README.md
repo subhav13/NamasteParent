@@ -12,7 +12,8 @@ slept, and anything worth asking about. The point is to prompt your own call, no
 ## How it works
 
 ```
-Next.js dashboard ──> FastAPI ──> Supabase (Postgres, Auth, row level security)
+Next.js dashboard ──> FastAPI ──> SQLite file, or Cloudflare D1
+  (static files)         │
                          │
      minute scheduler ───┤  who is due now? retry? call back?
                          ▼
@@ -51,17 +52,21 @@ Next.js dashboard ──> FastAPI ──> Supabase (Postgres, Auth, row level se
 
 ## Run it
 
-You need Python 3.12, Node 20.19 or later, and a free [Supabase](https://supabase.com) project. Phone calls
-also need a [Sarvam](https://dashboard.sarvam.ai) API key and a [Piopiy](https://www.piopiy.com) voice agent
-and number.
+You need Python 3.12 and Node 20.19 or later. No account or cloud service is needed to run the app. Phone
+calls also need a [Sarvam](https://dashboard.sarvam.ai) API key and a [Piopiy](https://www.piopiy.com) voice
+agent and number.
 
-**1. Database.** In the Supabase SQL editor, run [`backend/migrations/001_schema.sql`](backend/migrations/001_schema.sql).
-Run it again after pulling changes; it is safe to repeat.
+**1. Settings.**
+
+```bash
+cp .env.example .env
+```
+
+Fill in `JWT_SECRET` and `CRON_SECRET`, each with its own long random string (`openssl rand -hex 32` makes one).
 
 **2. Backend.**
 
 ```bash
-cp .env.example .env          # fill in the Supabase values and CRON_SECRET
 cd backend
 python3.12 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
@@ -69,16 +74,18 @@ python -m nltk.downloader punkt_tab   # sentence splitting for speech
 uvicorn main:app --port 8001
 ```
 
+The database is a file, `data/namasteparent.db`, created on first start.
+
 **3. Dashboard**, in a second terminal.
 
 ```bash
 cd frontend
-cp .env.example .env.local    # same Supabase project, publishable key only
+cp .env.example .env.local    # the API's address
 npm ci
 npm run dev                   # http://localhost:3000
 ```
 
-You can now sign up, add a parent and set a call time. No calls are placed yet.
+Create an account on the sign-in page, add a parent and set a call time. No calls are placed yet.
 
 **4. Phone calls.** In `.env`, set `SARVAM_API_KEY`, `AGENT_ID`, `AGENT_TOKEN`, `PIOPIY_API_TOKEN` and
 `PIOPIY_CALLER_ID`, then `VOICE_AGENT_ENABLED=true`. Restart the backend and check that
@@ -91,14 +98,61 @@ backend. If you do have one, point Piopiy's status webhook at `/api/calls/status
 
 ## Before you host it for others
 
-Every account can place phone calls that you pay for.
+**Every account can place phone calls that you pay for.** Sign-up is open while `APP_ENV=development`, so that a
+fresh clone works at once. Before anyone else can reach your server:
 
-- Turn off open sign-ups in Supabase (Authentication, "Allow new users to sign up") and create accounts
-  yourself.
+- Set `APP_ENV=production`, which closes sign-up, or `ALLOW_REGISTRATION=false`. A tunnel or a port forward
+  makes a development server public too.
+- Create accounts yourself: `cd backend && python -m app.accounts someone@example.com`. The same command sets a
+  new password and signs out the old sessions.
 - Only numbers starting with `ALLOWED_PHONE_PREFIXES` (default `+91`) are called.
 - Each account is limited to `MAX_DAILY_CALLS_PER_USER` calls (default 30) in any 24 hours.
 
-These limit the damage from a misused account. They do not replace controlling who can sign up.
+The limits reduce the damage from a misused account. They do not replace controlling who can sign up.
+
+`APP_ENV=production` also requires `PIOPIY_WEBHOOK_SECRET`, and `EXPECTED_AGENT_ID` when calls are on; the
+server says which is missing.
+
+## Cloudflare
+
+All three parts are optional and independent.
+
+**Database on D1.** Create a database and an API token that has only the D1 edit permission:
+
+```bash
+npx wrangler d1 create namasteparent   # prints the database_id
+```
+
+In `.env` set `DB_BACKEND=d1`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_D1_DATABASE_ID` and
+`CLOUDFLARE_API_TOKEN`, then create the tables with `cd backend && python -m app.migrate`. The command creates
+what is missing; it does not add columns to tables that already exist. The backend reaches D1 over its REST
+API, which Cloudflare rate limits per user: enough for one household, not for many.
+
+**Dashboard on Pages.** The dashboard is a static export. The API's address is built into it:
+
+```bash
+cd frontend
+NEXT_PUBLIC_API_URL=https://api.example.com npm run build     # writes out/
+npx wrangler pages deploy out
+```
+
+Or connect the repository in the Cloudflare dashboard: root directory `frontend`, build command
+`npm run build`, output directory `out`, and `NEXT_PUBLIC_API_URL` as a build variable. Then set the backend's
+`CORS_ORIGINS` to the Pages address.
+
+**Backend behind a Tunnel.** The backend keeps a live connection for calls, so it runs on your own machine or
+server rather than on Pages. A [named tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/local-management/create-local-tunnel/)
+gives it a stable HTTPS address, on a domain whose DNS is on Cloudflare:
+
+```bash
+cloudflared tunnel login
+cloudflared tunnel create namasteparent
+cloudflared tunnel route dns namasteparent api.example.com
+cloudflared tunnel run --url http://localhost:8001 namasteparent
+```
+
+A quick tunnel (`cloudflared tunnel --url http://localhost:8001`) needs no domain, but its address changes on
+every start, so the dashboard has to be rebuilt each time. Read "Before you host it for others" first.
 
 ## Scheduling
 
@@ -111,6 +165,7 @@ These limit the damage from a misused account. They do not replace controlling w
 
 ```bash
 cd backend && pip install -r requirements-dev.txt && pytest -n auto
+TEST_DB_BACKEND=d1 pytest -n auto     # the same tests through the D1 client, against a local stand-in
 cd frontend && npm run lint && npm test && npm run build
 python scripts/public_safety_scan.py
 ```
@@ -123,7 +178,10 @@ CI runs all of this on every pull request.
 - CI never places a real phone call or contacts Sarvam or Piopiy, so test with your own keys first.
 - In `local` mode, a retry or call back that falls more than three hours behind (because the backend was
   down) is dropped. The next day's call goes ahead.
-- Run one backend process. The phone connection and the local scheduler both live inside it.
+- Run one backend process. The phone connection, the local scheduler and the sign-in lockout live inside it.
+- The D1 code is tested against a local stand-in that enforces what Cloudflare documents, not against
+  Cloudflare itself.
+- There is no password reset by email. Whoever runs the server resets one with `python -m app.accounts`.
 - Calls are not recorded. The code supports it only for a parent whose `allow_audio_recording` is set to
   `true` in the database, and there is no screen for that yet.
 - The person adding a parent confirms their consent. The app does not verify it with the parent.

@@ -23,8 +23,6 @@ Next.js dashboard ──JWT──> FastAPI ──> SQLite file, or Cloudflare D1
           transcript ─> Sarvam 105B (JSON) ─> call log, daily metrics, rolling memory
 ```
 
-Until M2.3 lands, the code still uses Supabase for the database and sign-in.
-
 ## Decisions
 
 | Decision | Reason |
@@ -81,9 +79,8 @@ Until M2.3 lands, the code still uses Supabase for the database and sign-in.
 **Goal:** no Supabase anywhere. A judge runs everything with no account at all. A host gets a free
 database that never pauses.
 
-**Status: planned, not started.** Facts about D1 below come from Cloudflare's documentation. The schema,
-constraints, races and index choices were tried on SQLite 3.45, and the static export was built, both in
-throwaway copies. Nothing has been run against a real D1 database yet.
+**Status: built.** The code is tested on SQLite and on a local stand-in for D1. Facts about D1 below come from
+Cloudflare's documentation: nothing has been run against a real D1 database or a real Pages deployment yet.
 
 #### What we give up, and what replaces it
 
@@ -214,7 +211,7 @@ by a fresh SQLite file per test, copied from a migrated template. Its helper kee
 
 #### Verification skill
 
-The harness runs the real app on a real SQLite file in the run's proof folder, with real registration and sign-in.
+The harness runs the real app on a real SQLite file in a temporary folder, with real registration and sign-in.
 `FakeSupabase` and the fake sign-in endpoints go. Only Piopiy, the phone line and Sarvam's servers stay imitated. The
 `ui-*` legs drive the exported `out/` site through a small server that follows Pages' documented routing, so they test what is deployed.
 
@@ -235,7 +232,7 @@ All 13 current legs stay. New ones:
 - **Real D1 (opt-in):** `verify.py run --live-d1` repeats those legs on Cloudflare. It takes its own `VERIFY_D1_*`
   values, never `.env`, and refuses a database that is not empty or whose name does not end in `-verify`. It also records latency.
 - **Seen to fail:** each new guardrail leg is run once against a deliberately broken copy, and the result is kept.
-- **Restore** deletes every synthetic row, checks that only the stop-switch row is left, then deletes the file.
+- **Restore** deletes every account, leaving only the harness's own and the stop-switch row. Cleanup removes the files.
 
 #### Order of work
 Four commits, each passing tests and the safety scan, pushed together: database layer; sign-in and removal of

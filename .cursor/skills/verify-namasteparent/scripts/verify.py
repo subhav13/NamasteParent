@@ -10,11 +10,12 @@ Proof goes to .audit/proof/<run-id>/ at the repository root and is never deleted
 
 import argparse
 import os
-import re
+import shutil
 import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -27,14 +28,11 @@ REPO = Path(__file__).resolve().parents[4]
 SCRIPTS = Path(__file__).resolve().parent
 PROOF = REPO / ".audit" / "proof"
 ENV_FILES = (".env", "frontend/.env.local")
-# `next dev` writes these blocks into frontend/AGENTS.md on every start.
-NEXT_WRITES = "frontend/AGENTS.md"
-NEXT_BLOCK = re.compile(r"<!-- BEGIN:(nextjs-agent-[a-z]+) -->.*?<!-- END:\1 -->", re.DOTALL)
 EXPECTED_KEYS = (
-    "SUPABASE_URL", "SUPABASE_SECRET_KEY", "SUPABASE_PUBLISHABLE_KEY", "CRON_SECRET",
-    "SARVAM_API_KEY", "AGENT_ID", "AGENT_TOKEN", "PIOPIY_API_TOKEN", "PIOPIY_CALLER_ID",
-    "PIOPIY_WEBHOOK_SECRET",
+    "JWT_SECRET", "CRON_SECRET", "SARVAM_API_KEY", "AGENT_ID", "AGENT_TOKEN",
+    "PIOPIY_API_TOKEN", "PIOPIY_CALLER_ID", "PIOPIY_WEBHOOK_SECRET", "CLOUDFLARE_API_TOKEN",
 )
+LIVE_D1_VARIABLES = ("VERIFY_D1_ACCOUNT_ID", "VERIFY_D1_DATABASE_ID", "VERIFY_D1_API_TOKEN")
 
 
 def git(*args: str) -> str:
@@ -65,26 +63,6 @@ def fingerprint() -> dict:
         name: [(REPO / name).stat().st_size, (REPO / name).stat().st_mtime_ns]
         for name in ENV_FILES if (REPO / name).exists()
     }
-
-
-def read_text(name: str) -> str | None:
-    path = REPO / name
-    return path.read_text() if path.exists() else None
-
-
-def put_back(before: str | None) -> str:
-    """Undo what `next dev` added to its file. Anything else written there is left alone."""
-    after = read_text(NEXT_WRITES)
-    if after == before:
-        return "unchanged"
-    own = lambda text: NEXT_BLOCK.sub("", text or "").strip()
-    if after is None or own(after) != own(before):
-        return "left as it is: it holds changes that are not Next's"
-    if before is None:
-        (REPO / NEXT_WRITES).unlink()
-        return "removed: created by this run"
-    (REPO / NEXT_WRITES).write_text(before)
-    return "restored"
 
 
 def started_at(pid: int) -> str:
@@ -126,55 +104,88 @@ def wait_for(url: str, seconds: float, processes: list[dict]) -> bool:
     return False
 
 
-def launch() -> bool:
+def build_dashboard(run: Path, scratch: Path, api: str, env: dict) -> bool:
+    """`next build` writes frontend/out; it is moved aside, and any earlier one put back."""
+    out, earlier = REPO / "frontend" / "out", scratch / "earlier-out"
+    if out.exists():
+        shutil.move(out, earlier)
+    try:
+        with (run / "logs" / "build.log").open("w") as log:
+            code = subprocess.run(
+                ["npm", "run", "build"], cwd=REPO / "frontend", stdout=log,
+                stderr=subprocess.STDOUT, timeout=600,
+                env=env | {"NEXT_PUBLIC_API_URL": api, "NEXT_TELEMETRY_DISABLED": "1"},
+            ).returncode
+        if code == 0:
+            shutil.move(out, scratch / "site")
+    finally:
+        if earlier.exists():
+            shutil.rmtree(out, ignore_errors=True)  # only ever this build's own leftovers
+            shutil.move(earlier, out)
+    ledger(run, "launch", "npm run build (static export)", code, "ok" if code == 0 else "fail",
+           "logs/build.log")
+    return code == 0
+
+
+def launch(web: bool = True, live_d1: bool = False) -> bool:
     previous = PROOF / "LATEST"
     if previous.exists():
         state = read_json(PROOF / previous.read_text().strip() / "run.json", {})
         if any(group_members(p["pid"]) for p in state.get("processes", [])):
             sys.exit("A verification instance is still running: run `cleanup` first.")
-    if not (REPO / "frontend" / "node_modules").exists():
+    if web and not (REPO / "frontend" / "node_modules").exists():
         sys.exit("Install the frontend first: cd frontend && npm ci")
+    if live_d1 and (missing := [n for n in LIVE_D1_VARIABLES if not os.environ.get(n)]):
+        sys.exit(f"--live-d1 needs {', '.join(missing)}.")
 
     sha, tree = git("rev-parse", "HEAD"), git("status", "--porcelain")
-    next_file_before = read_text(NEXT_WRITES)
     run_id = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{sha[:7]}"
     run = PROOF / run_id
     for folder in ("logs", "legs", "screenshots", "transcripts"):
         (run / folder).mkdir(parents=True, exist_ok=True)
     previous.write_text(run_id)
+    # Databases and the built site: the run's scratch, removed at cleanup. Not proof.
+    scratch = Path(tempfile.mkdtemp(prefix="namasteparent-verify-"))
 
-    preferred_api = int(os.environ.get("VERIFY_API_PORT", 8001))
-    preferred_web = int(os.environ.get("VERIFY_WEB_PORT", 3000))
-    api_port = pick_port(preferred_api, set())
-    web_port = pick_port(preferred_web, {api_port})
-    api, web = f"http://127.0.0.1:{api_port}", f"http://127.0.0.1:{web_port}"
+    preferred = {"api": int(os.environ.get("VERIFY_API_PORT", 8001)),
+                 "api_d1": int(os.environ.get("VERIFY_D1_PORT", 8002)),
+                 "web": int(os.environ.get("VERIFY_WEB_PORT", 3000))}
+    ports: dict[str, int] = {}
+    for name, port in preferred.items():
+        ports[name] = pick_port(port, set(ports.values()))
+    url = {name: f"http://127.0.0.1:{port}" for name, port in ports.items()}
 
     # Only what a process needs to run: nothing from the caller's environment leaks in.
     base = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "TMPDIR") if k in os.environ}
-    frontend_env = base | {
-        "NEXT_PUBLIC_API_URL": api,
-        "NEXT_PUBLIC_SUPABASE_URL": api,  # these win over frontend/.env.local
-        "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "verify-publishable-key",
-        "NEXT_PUBLIC_ENABLE_GOOGLE_SIGN_IN": "false",
-        "NEXT_TELEMETRY_DISABLED": "1",
-    }
+    harness = [sys.executable, str(SCRIPTS / "harness_backend.py"), "--web-port", str(ports["web"])]
     processes = [
-        spawn(run, "backend", [sys.executable, str(SCRIPTS / "harness_backend.py"),
-                               "--port", str(api_port), "--web-port", str(web_port)], REPO, base),
-        spawn(run, "frontend", ["npm", "run", "dev", "--", "-H", "127.0.0.1", "-p", str(web_port)],
-              REPO / "frontend", frontend_env),
+        spawn(run, "backend", [*harness, "--port", str(ports["api"]), "--data", str(scratch)],
+              REPO, base),
+        spawn(run, "backend-d1",
+              [*harness, "--port", str(ports["api_d1"]), "--data", str(scratch), "--db", "d1",
+               *(["--live-d1"] if live_d1 else [])], REPO,
+              base | ({n: os.environ[n] for n in LIVE_D1_VARIABLES} if live_d1 else {})),
     ]
-    write_json(run / "run.json", {
-        "run_id": run_id, "started": now(), "code_sha": sha,
-        "tree_clean": not tree, "tree": tree,
-        "api": api, "web": web, "ports": {"api": api_port, "web": web_port},
-        "preferred_ports": {"api": preferred_api, "web": preferred_web},
-        "env_files": fingerprint(), "next_file_before": next_file_before, "processes": processes,
-    })
-    ready = wait_for(f"{api}/health", 60, processes) and wait_for(f"{web}/login", 120, processes)
-    ledger(run, "launch", "readiness: GET /health and GET /login", 0 if ready else 1,
-           "ok" if ready else "fail", "logs/")
-    print(f"run {run_id}: api {api}, web {web}, ready={ready}")
+    state = {
+        "run_id": run_id, "started": now(), "code_sha": sha, "tree_clean": not tree, "tree": tree,
+        "api": url["api"], "api_d1": url["api_d1"], "web": url["web"] if web else None,
+        "ports": ports, "preferred_ports": preferred, "scratch": str(scratch), "live_d1": live_d1,
+        "env_files": fingerprint(), "processes": processes,
+    }
+    write_json(run / "run.json", state)
+    ready = True
+    if web:
+        ready = build_dashboard(run, scratch, url["api"], base)
+        if ready:
+            processes.append(spawn(
+                run, "web", [sys.executable, str(SCRIPTS / "pages_server.py"), "--root",
+                             str(scratch / "site"), "--port", str(ports["web"])], REPO, base))
+            write_json(run / "run.json", state)
+    urls = [f"{url['api']}/health", f"{url['api_d1']}/health", *([f"{url['web']}/login"] if web else [])]
+    ready = ready and all(wait_for(u, 90, processes) for u in urls)
+    ledger(run, "launch", "readiness: GET /health (both backends) and GET /login",
+           0 if ready else 1, "ok" if ready else "fail", "logs/")
+    print(f"run {run_id}: api {url['api']}, api on d1 {url['api_d1']}, web {state['web']}, ready={ready}")
     if not ready:
         cleanup()
     return ready
@@ -206,25 +217,36 @@ def doctor() -> bool:
         checks[f"{process['name']} process is ours and running"] = (
             bool(group_members(process["pid"])) and started_at(process["pid"]) == process["started"]
         )
-    try:
-        health = httpx.get(f"{state['api']}/health", timeout=10).json()
-        harness = httpx.get(f"{state['api']}/__verify__/state", timeout=10).json()
-        web = httpx.get(f"{state['web']}/login", timeout=60).status_code
-    except httpx.HTTPError as error:
-        health, harness, web = {}, {}, type(error).__name__
+    healths = {}
+    wanted = {"api": "sqlite", "api_d1": "d1 (live scratch)" if state["live_d1"] else "d1 (stand-in)"}
+    for name, database in wanted.items():
+        try:
+            health = healths[name] = httpx.get(f"{state[name]}/health", timeout=10).json()
+            harness = httpx.get(f"{state[name]}/__verify__/state", timeout=30).json()
+        except httpx.HTTPError:
+            health, harness = {}, {}
+        checks |= {
+            f"{database}: backend healthy": health.get("status") == "ok",
+            f"{database}: VOICE_PROVIDER is sarvam": health.get("voice_provider") == "sarvam",
+            f"{database}: local scheduler": health.get("scheduler_backend") == "local",
+            f"{database}: the run's own database": (
+                harness.get("isolated") is True and harness.get("database") == database
+            ),
+        }
+    if state["web"]:
+        try:
+            web = httpx.get(f"{state['web']}/login", timeout=30).status_code
+        except httpx.HTTPError as error:
+            web = type(error).__name__
+        checks["dashboard serves /login"] = web == 200
     report = env_report()
     checks |= {
-        "backend healthy": health.get("status") == "ok",
-        "VOICE_PROVIDER is sarvam": health.get("voice_provider") == "sarvam",
-        "local scheduler": health.get("scheduler_backend") == "local",
-        "database is the in-memory stand-in": harness.get("isolated") is True,
-        "dashboard serves /login": web == 200,
         "code is the launched commit": git("rev-parse", "HEAD") == state["code_sha"],
         ".env keeps VOICE_PROVIDER=sarvam": report.get("VOICE_PROVIDER", "sarvam") == "sarvam",
     }
     healthy = all(checks.values())
     write_json(run / "doctor.json", {"ts": now(), "healthy": healthy, "checks": checks,
-                                     "health": health, "local_env_keys": report})
+                                     "health": healths, "local_env_keys": report})
     ledger(run, "doctor", "verify.py doctor", 0 if healthy else 1, "ok" if healthy else "fail", "doctor.json")
     for name, ok in checks.items():
         print(f"  {'ok  ' if ok else 'FAIL'} {name}")
@@ -245,13 +267,18 @@ def drive(names: list[str]) -> bool:
 
     scheduler, family, status = ("local-scheduler-and-retries", "add-family-and-schedule",
                                  "dashboard-family-status")
+    accounts, databases = "accounts-and-sign-in", "database-backends"
     api_names = dict(zip(legs_web.API_LEGS, [
         ("api-no-duplicate-scheduled-calls", scheduler), ("api-webhook-signature", scheduler),
         ("api-no-answer-retry-cap", scheduler), ("api-dropped-call-rung-once-more", scheduler),
-        ("api-manual-call-outside-hours", family)]))
+        ("api-manual-call-outside-hours", family), ("api-one-winner", databases),
+        ("api-restart-keeps-retry", databases), ("api-database-outage", databases),
+        ("api-sign-in", accounts), ("api-user-isolation", accounts),
+        ("api-database-rules", databases)], strict=True))
     ui_names = dict(zip(legs_web.UI_LEGS, [
         ("ui-dashboard-status", status), ("ui-dashboard-stale-status", status),
-        ("ui-add-parent", family), ("ui-change-schedule", family), ("ui-check-in-now", family)]))
+        ("ui-add-parent", family), ("ui-change-schedule", family), ("ui-check-in-now", family),
+        ("ui-register-and-sign-in", accounts)], strict=True))
 
     known = {n for pair in (*api_names.values(), *ui_names.values()) for n in pair}
     known |= {"sarvam-voice-pipeline", "voice-round-trip", "voice-model-timeout-fallback",
@@ -259,11 +286,15 @@ def drive(names: list[str]) -> bool:
     if unknown := sorted(set(names) - known):
         sys.exit(f"Unknown: {', '.join(unknown)}. Choose from: {', '.join(sorted(known))}")
 
-    api = legs_web.Api(state["api"], run / "transcripts" / "api.jsonl")
-    for function, (name, feature) in api_names.items():
-        if wanted(name, feature):
-            function(run, api)
+    transcript = run / "transcripts" / "api.jsonl"
+    api = legs_web.Api(state["api"], transcript)
+    for target in (api, legs_web.Api(state["api_d1"], transcript, db="d1")):
+        for function, (name, feature) in api_names.items():
+            if wanted(name, feature):
+                function(run, target)
     chosen = [f for f, (name, feature) in ui_names.items() if wanted(name, feature)]
+    if chosen and not state["web"]:
+        sys.exit("This run was launched with --no-web: it cannot drive the ui legs.")
     if chosen:
         from playwright.sync_api import sync_playwright
 
@@ -289,18 +320,20 @@ def drive(names: list[str]) -> bool:
 def restore() -> bool:
     run = current()
     state = read_json(run / "run.json")
+    answers = {}
     try:
-        answer = httpx.post(f"{state['api']}/__verify__/restore", timeout=30).json()
+        for name in ("api", "api_d1"):
+            answers[name] = httpx.post(f"{state[name]}/__verify__/restore", timeout=60).json()
     except httpx.HTTPError as error:
         ledger(run, "restore", "POST /__verify__/restore", 1, "fail", type(error).__name__)
         return False
-    baseline = {"system_controls": 1, "users": 1}
-    clean = answer["after"] == {"tables": baseline, "dials": 0, "timers": 0}
+    baseline = {"system_controls": 1, "user_credentials": 1, "users": 1}
+    expected = {"tables": baseline, "dials": 0, "timers": 0}
+    clean = all(answer["after"] == expected for answer in answers.values())
     evidence = read_json(run / "evidence-post-restore.json", {})
     evidence["data"] = {
-        "restored_at": now(), "before_restore": answer["before"], "after_restore": answer["after"],
-        "synthetic_rows_remaining": sum(answer["after"]["tables"].values()) - sum(baseline.values()),
-        "clean": clean, "note": "The database is in memory and is discarded with the backend process.",
+        "restored_at": now(), "databases": answers, "clean": clean,
+        "note": "What remains is the harness's own account. The database files are removed at cleanup.",
     }
     write_json(run / "evidence-post-restore.json", evidence)
     ledger(run, "restore", "POST /__verify__/restore", 0 if clean else 1, "ok" if clean else "fail",
@@ -328,12 +361,14 @@ def cleanup() -> bool:
         alive = group_members(pid) if ours else []
         stopped.append({"name": process["name"], "pid": pid, "still_running": alive})
     ports = {name: port_free(port) for name, port in state["ports"].items()}
-    next_file = put_back(state["next_file_before"])
+    scratch = Path(state["scratch"])
+    if scratch.name.startswith("namasteparent-verify-"):
+        shutil.rmtree(scratch, ignore_errors=True)
     evidence = read_json(run / "evidence-post-restore.json", {})
     evidence["processes"] = {
         "checked_at": now(), "stopped": stopped, "ports_free": ports,
         "local_env_files_unchanged": fingerprint() == state["env_files"],
-        NEXT_WRITES: next_file,
+        "scratch_removed": not scratch.exists(),
         "tracked_tree_unchanged": git("status", "--porcelain") == state["tree"],
         "proof_kept": (run / "run.json").exists(),
     }
@@ -369,11 +404,13 @@ def report() -> bool:
     lines += ["", "## Live in this run", "", *[f"- {item}" for item in live],
               "", "## Mocked or stood in", "", *[f"- {item}" for item in mocked],
               "", "## Disclosed", "",
-              "- No real Supabase, Sarvam or Piopiy service was contacted, and no phone rang.",
+              "- No real Sarvam or Piopiy service was contacted, and no phone rang.",
+              ("- A real Cloudflare D1 database was used for the `@d1` legs." if state["live_d1"]
+               else "- Cloudflare D1 and Pages were not contacted: their stand-ins do not prove the real ones."),
               "- Silero voice detection, real audio and the Gemini Live conversation are not exercised.",
               "- The webhook check is a shared secret header, not a signature over the body."]
     if state["ports"] != state["preferred_ports"]:
-        ports = lambda p: f"api {p['api']}, web {p['web']}"
+        ports = lambda p: ", ".join(f"{name} {port}" for name, port in p.items())
         lines.append(f"- Preferred ports ({ports(state['preferred_ports'])}) were not all free; "
                      f"this run used {ports(state['ports'])}.")
     replaced = [name for name, entry in legs.items() if len(entry["attempts"]) > 1]
@@ -388,8 +425,8 @@ def report() -> bool:
     return passed == len(legs) > 0
 
 
-def everything() -> bool:
-    if not launch():
+def everything(web: bool = True, live_d1: bool = False) -> bool:
+    if not launch(web, live_d1):
         return False
     results = []
     try:
@@ -406,9 +443,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     parser.add_argument("command", choices=["run", "launch", "doctor", "drive", "restore", "cleanup", "report"])
     parser.add_argument("names", nargs="*", help="leg or feature names for `drive`")
+    parser.add_argument("--no-web", action="store_true", help="backends only, for api and voice legs")
+    parser.add_argument("--live-d1", action="store_true",
+                        help="run the @d1 legs on a real, empty D1 database (VERIFY_D1_* variables)")
     args = parser.parse_args()
     sys.stdout.reconfigure(line_buffering=True)  # keep order with the voice legs' output
-    actions = {"run": everything, "launch": launch, "doctor": doctor, "restore": restore,
+    web = not args.no_web
+    actions = {"run": lambda: everything(web, args.live_d1),
+               "launch": lambda: launch(web, args.live_d1), "doctor": doctor, "restore": restore,
                "cleanup": cleanup, "report": report, "drive": lambda: drive(args.names)}
     sys.exit(0 if actions[args.command]() else 1)
 

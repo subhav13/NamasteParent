@@ -1,25 +1,49 @@
 #!/usr/bin/env python3
 """The real backend with stand-ins at its outside edges, for verification only.
 
-Real: routes, auth dependency, scheduler tick and timers, webhook check, call rules.
-Stand-ins: database (in memory), Supabase sign-in, Piopiy dialler, voice agent connection.
+Real: routes, sign-in, the database layer and its schema, scheduler tick and timers, webhook
+check, call rules. Stand-ins: Piopiy dialler, voice agent connection, and with `--db d1` a local
+server in place of Cloudflare D1.
 """
 
 import argparse
 import asyncio
-import base64
-import json
+import os
 import sys
-import time
 import types
+from pathlib import Path
 from types import SimpleNamespace
 
-from isolation import isolate
+from isolation import EMAIL, PASSWORD, USER_ID, WEBHOOK_SECRET, isolate
+from scratch_database import refusal
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--port", type=int, required=True)
 parser.add_argument("--web-port", type=int, required=True)
+parser.add_argument("--data", type=Path, required=True, help="a throwaway folder for the database")
+parser.add_argument("--db", choices=["sqlite", "d1"], default="sqlite")
+parser.add_argument("--live-d1", action="store_true", help="use a real, empty, scratch D1 database")
 args = parser.parse_args()
+
+LIVE_D1 = args.db == "d1" and args.live_d1
+DATABASE_FILE = args.data / ("d1.db" if args.db == "d1" else "app.db")
+settings_for_database = {"DB_BACKEND": args.db, "SQLITE_PATH": str(DATABASE_FILE)}
+if LIVE_D1:
+    names = ("ACCOUNT_ID", "DATABASE_ID", "API_TOKEN")
+    missing = [f"VERIFY_D1_{n}" for n in names if not os.environ.get(f"VERIFY_D1_{n}")]
+    if missing:
+        sys.exit(f"--live-d1 needs {', '.join(missing)}.")
+    settings_for_database |= {
+        "CLOUDFLARE_ACCOUNT_ID": os.environ["VERIFY_D1_ACCOUNT_ID"],
+        "CLOUDFLARE_D1_DATABASE_ID": os.environ["VERIFY_D1_DATABASE_ID"],
+        "CLOUDFLARE_API_TOKEN": os.environ["VERIFY_D1_API_TOKEN"],
+    }
+elif args.db == "d1":
+    settings_for_database |= {
+        "CLOUDFLARE_ACCOUNT_ID": "standin-account",
+        "CLOUDFLARE_D1_DATABASE_ID": "standin-database",
+        "CLOUDFLARE_API_TOKEN": "standin-token",
+    }
 
 isolate(
     {
@@ -33,8 +57,10 @@ isolate(
         "AGENT_ID": "verify-agent",
         "AGENT_TOKEN": "verify-agent-token",
         "PIOPIY_CALLER_ID": "910000000000",
-        "PIOPIY_WEBHOOK_SECRET": "verify-webhook-secret",
-    }
+        "PIOPIY_WEBHOOK_SECRET": WEBHOOK_SECRET,
+        **settings_for_database,
+    },
+    allow_hosts=("api.cloudflare.com",) if LIVE_D1 else (),
 )
 
 agent = types.ModuleType("app.voice.agent")
@@ -44,26 +70,44 @@ sys.modules["app.voice.agent"] = agent
 
 import piopiy.voice.client  # noqa: E402
 import uvicorn  # noqa: E402
-from fake_supabase import FakeSupabase  # noqa: E402
-from fastapi import Body, HTTPException, Request  # noqa: E402
+from d1_server import D1StandIn  # noqa: E402
+from fastapi import Body, HTTPException  # noqa: E402
 
-from app import database, dependencies  # noqa: E402
-from app.services import call_manager, communications_guard, local_scheduler  # noqa: E402
+from app import database  # noqa: E402
+from app.db import backends  # noqa: E402
+from app.db.query import COLUMNS, DatabaseError, Query, Statement, decode  # noqa: E402
+from app.security import passwords  # noqa: E402
+from app.services import auth_service, call_manager, local_scheduler  # noqa: E402
+from config import settings  # noqa: E402
 from main import app  # noqa: E402
 
-USER = {"id": "00000000-0000-4000-8000-000000000001", "email": "verify@example.com"}
 DIALS: list[dict] = []
-TOKENS: set[str] = set()
-db = FakeSupabase()
+KEYS = {"user_credentials": "user_id", "parent_dynamic_memory": "parent_id"}
+TOGGLES = ("APP_ENV", "ALLOW_REGISTRATION")
+DEFAULTS = {name: getattr(settings, name) for name in TOGGLES}
+RETRY_SECONDS = 1  # really 12 minutes
 
 
-def reset() -> None:
-    db.tables.clear()
-    db.failures.clear()
-    db.lost.clear()
-    DIALS.clear()
-    db.add("system_controls", {"id": "communications", "communications_stopped": False})
-    db.add("users", {**USER, "name": "Verify"})
+class Switchable:
+    """Passes statements to the real backend, except to tables a leg has taken down."""
+
+    def __init__(self, real):
+        self.real, self.down = real, set()
+
+    def _check(self, *statements):
+        if any(s.table in self.down for s in statements):
+            raise DatabaseError("Taken down by the verification harness.")
+
+    def run(self, statement):
+        self._check(statement)
+        return self.real.run(statement)
+
+    def batch(self, statements):
+        self._check(*statements)
+        return self.real.batch(statements)
+
+    def apply_schema(self):
+        self.real.apply_schema()
 
 
 class Dialler:
@@ -76,54 +120,70 @@ class Dialler:
         return {"status": "queued"}
 
 
-class Rejected(Exception):
-    status = 401
+def select(backend, table: str) -> list[dict]:
+    statement = Statement(f"SELECT * FROM {table} ORDER BY rowid", (), table, "select")
+    return [decode(row) for row in backend.run(statement)]
 
 
-def fetch_auth_user(token):
-    if token not in TOKENS:
-        raise Rejected()
-    return SimpleNamespace(user=SimpleNamespace(id=USER["id"]))
+def refuse_a_database_in_use(real) -> None:
+    """Before anything is written to a real D1 database."""
+    answer = real._client.get(real._url).json()
+    name = (answer.get("result") or {}).get("name", "")
+    listed = Statement("SELECT name FROM sqlite_master WHERE type = 'table'", (), "", "select")
+    existing = {row["name"] for row in real.run(listed)}
+    counts = {table: len(select(real, table)) for table in COLUMNS if table in existing}
+    if reason := refusal(name, counts):
+        sys.exit(f"--live-d1 refused: {reason}. Nothing was written.")
 
 
-reset()
-database._supabase = db
-communications_guard._fresh_service_client = lambda: db
-dependencies._fetch_auth_user = fetch_auth_user
+if args.db == "d1" and not LIVE_D1:
+    backends.D1_API = D1StandIn(DATABASE_FILE).start().url
+real = database.backend()
+RESTARTED = os.environ.get("VERIFY_RESTARTED") == "1"
+if LIVE_D1 and not RESTARTED:
+    refuse_a_database_in_use(real)
+real.apply_schema()
+db = Switchable(real)
+database._backend = db
+D1_URL = getattr(real, "_url", None)
+HASH = passwords.hash_password_sync(PASSWORD)
+
 piopiy.voice.client.RestClient = Dialler
-call_manager.RETRY_DELAY_SECONDS = 1  # really 12 minutes
+call_manager.RETRY_DELAY_SECONDS = RETRY_SECONDS
 
 
-# --- the parts of Supabase Auth the dashboard uses ---------------------------
+def set_availability(up: bool) -> None:
+    """Make the whole database unreachable, or bring it back, the way an outage would."""
+    if args.db == "sqlite":
+        DATABASE_FILE.chmod(0o600 if up else 0)
+    else:
+        real._url = D1_URL if up else "http://127.0.0.1:9/unreachable"
 
 
-def session() -> dict:
-    expires = int(time.time()) + 3600
-    claims = {"sub": USER["id"], "exp": expires, "role": "authenticated", "n": len(TOKENS)}
-    part = lambda data: base64.urlsafe_b64encode(json.dumps(data).encode()).decode().rstrip("=")
-    token = f"{part({'alg': 'HS256', 'typ': 'JWT'})}.{part(claims)}.verify"
-    TOKENS.add(token)
-    user = {**USER, "aud": "authenticated", "role": "authenticated", "app_metadata": {},
-            "user_metadata": {}, "created_at": "2030-01-01T00:00:00Z"}
-    return {"access_token": token, "token_type": "bearer", "expires_in": 3600,
-            "expires_at": expires, "refresh_token": "verify-refresh", "user": user}
+def reset() -> None:
+    set_availability(True)
+    db.down.clear()
+    real.run(Statement("DELETE FROM users", (), "users", "delete"))  # takes everything with it
+    Query(real, "system_controls").update({"communications_stopped": False}).eq(
+        "id", "communications"
+    ).execute()
+    Query(real, "users").insert({"id": USER_ID, "email": EMAIL, "name": "Verify"}).execute()
+    Query(real, "user_credentials").insert({"user_id": USER_ID, "password_hash": HASH}).execute()
+    settings.__dict__.update(DEFAULTS)
+    call_manager.RETRY_DELAY_SECONDS = RETRY_SECONDS
+    auth_service.limiter.reset()
+    DIALS.clear()
 
 
-@app.post("/auth/v1/token")
-async def token() -> dict:
-    return session()
+def tables() -> dict[str, list[dict]]:
+    found = {table: select(real, table) for table in COLUMNS}
+    for row in found["user_credentials"]:
+        row["password_hash"] = row["password_hash"][:18] + "…"  # the settings, not the hash
+    return found
 
 
-@app.get("/auth/v1/user")
-async def auth_user(request: Request) -> dict:
-    if request.headers.get("authorization", "").removeprefix("Bearer ") not in TOKENS:
-        raise HTTPException(401)
-    return session()["user"]
-
-
-@app.post("/auth/v1/logout", status_code=204)
-async def logout() -> None:
-    return None
+def counts() -> dict:
+    return {name: len(rows) for name, rows in sorted(tables().items()) if rows}
 
 
 # --- harness controls: set up preconditions and read state. Never in the product. ---
@@ -132,8 +192,11 @@ async def logout() -> None:
 @app.get("/__verify__/state")
 async def state() -> dict:
     return {
-        "isolated": database._supabase is db,
-        "tables": db.tables,
+        "isolated": database._backend is db,
+        "database": "d1 (live scratch)" if LIVE_D1 else "d1 (stand-in)" if args.db == "d1" else "sqlite",
+        # The files a leg may search for things that must not be stored.
+        "files": [] if LIVE_D1 else [str(p) for p in args.data.glob(f"{DATABASE_FILE.name}*")],
+        "tables": tables(),
         "dials": DIALS,
         "timers": sorted(local_scheduler._timers),
     }
@@ -141,14 +204,15 @@ async def state() -> dict:
 
 @app.post("/__verify__/seed/{table}")
 async def seed(table: str, row: dict = Body(...)) -> dict:
-    return db.add(table, row)
+    return Query(real, table).insert(row).execute().data[0]
 
 
 @app.patch("/__verify__/row/{table}/{row_id}")
 async def patch(table: str, row_id: str, changes: dict = Body(...)) -> dict:
-    row = db.row(table, row_id)
-    row.update(changes)
-    return row
+    found = Query(real, table).update(changes).eq(KEYS.get(table, "id"), row_id).execute().data
+    if not found:
+        raise HTTPException(404)
+    return found[0]
 
 
 @app.post("/__verify__/tick")
@@ -158,12 +222,42 @@ async def tick(times: int = Body(1, embed=True)) -> dict:
     return {"dials": len(DIALS)}
 
 
-def counts() -> dict:
-    return {name: len(rows) for name, rows in sorted(db.tables.items())}
+@app.post("/__verify__/settings")
+async def set_settings(changes: dict = Body(...)) -> dict:
+    for name in changes:
+        if name not in TOGGLES:
+            raise HTTPException(400, f"Only {', '.join(TOGGLES)} can be changed.")
+    settings.__dict__.update(changes)
+    return {"registration_open": settings.registration_open}
+
+
+@app.post("/__verify__/retry-delay")
+async def retry_delay(seconds: int = Body(..., embed=True)) -> dict:
+    call_manager.RETRY_DELAY_SECONDS = seconds
+    return {"seconds": seconds}
+
+
+@app.post("/__verify__/outage")
+async def outage(everything: bool = Body(False), only: list[str] = Body([])) -> dict:
+    """No body ends the outage."""
+    set_availability(not everything)
+    db.down = set(only)
+    return {"everything": everything, "only": only}
+
+
+@app.post("/__verify__/restart")
+async def restart() -> dict:
+    """Replace this process with a fresh one: everything in memory is lost, the database stays."""
+    os.environ["VERIFY_RESTARTED"] = "1"
+    command = [sys.executable, *sys.argv]
+    asyncio.get_running_loop().call_later(0.3, os.execv, sys.executable, command)
+    return {"restarting": True}
 
 
 @app.post("/__verify__/restore")
 async def restore() -> dict:
+    set_availability(True)
+    db.down.clear()
     before = {"tables": counts(), "dials": len(DIALS), "timers": len(local_scheduler._timers)}
     await local_scheduler.shutdown()
     reset()
@@ -172,4 +266,6 @@ async def restore() -> dict:
 
 
 if __name__ == "__main__":
+    if not RESTARTED:
+        reset()
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")

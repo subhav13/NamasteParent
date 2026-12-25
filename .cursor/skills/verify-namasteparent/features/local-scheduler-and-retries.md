@@ -40,6 +40,6 @@ Proof: request status and latency, plus rows before and after, in `results.json`
   the 12 minute spacing is not proved here (backend tests cover it).
 - The webhook check is a shared secret in a header, not a signature over the body. With
   `PIOPIY_WEBHOOK_SECRET` blank in development, webhooks are accepted without it.
-- The database is the test suite's in-memory stand-in. Real Postgres constraints, row level
-  security and two backend instances racing are not exercised.
+- The database is real SQLite, and again the D1 client over a local stand-in. Two backend
+  processes sharing one database are not exercised.
 - Waiting for "no more calls" needs a pause longer than the shortened retry delay.
