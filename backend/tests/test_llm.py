@@ -95,7 +95,8 @@ async def test_sarvam_request_shape(sarvam):
 async def test_the_report_may_not_leave_anything_out(sarvam):
     """Left optional, live replies skipped the parent's pain or the whole summary."""
     requests, replies = sarvam
-    empty, full = {"summary": "", "medicines": []}, {"summary": NOTE, "medicines": []}
+    empty = {"summary": "", "medicines": []}
+    full = {**empty, "summary": NOTE, "concerns": ["knee pain"]}
     replies.extend([(200, json.dumps(empty)), (200, json.dumps(full))])
     report = await summarize_transcript(
         "User: knee pain",
@@ -109,6 +110,112 @@ async def test_the_report_may_not_leave_anything_out(sarvam):
     assert schema["required"] == list(ExtractedReport.model_fields)
     assert "concerns" in schema["required"] and schema["properties"]["summary"]["minLength"] == 20
     assert '"default"' not in json.dumps(schema)
+    assert {"mood_grade", "sleep_grade"} <= set(schema["required"])
+
+
+GRADES = {"mood_grade": "good", "sleep_grade": "not mentioned"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "foreign",
+    [
+        "Sunita जी ठीक आहेत आणि रात्री चांगली झोप घेतली.",
+        "Sunita ji aaj bahut khush hain aur subah apni poti se phone par baat ki.",
+    ],
+)
+async def test_a_note_in_the_call_language_is_tried_again(sarvam, foreign):
+    """Seen in live calls: the family may not read it, and it is then translated as if it were
+    English."""
+    requests, replies = sarvam
+    english = "Sunita जी slept well. She is fine."
+    replies += [
+        (200, json.dumps({"summary": s, "medicines": [], **GRADES})) for s in (foreign, english)
+    ]
+    report = await summarize_transcript(
+        "User: ठीक आहे",
+        parent_name="Sunita",
+        child_name="",
+        medical_context="",
+        accepted_metrics={},
+        language="mr-IN",
+    )
+    assert report.summary == english and len(requests) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "summary,second,calls,concerns",
+    [
+        ("Sunita says her knee hurts.", ["knee pain"], 2, ["knee pain"]),
+        ("Sunita says she has no pain.", [], 2, []),
+        ("Sunita says her knee hurts.", None, 2, []),
+        ("Sunita slept well and ate poha.", ["unused"], 1, []),
+    ],
+)
+async def test_pain_left_out_of_the_worries_is_asked_for_again(sarvam, summary, second, calls, concerns):
+    """Seen in live calls: the summary named the pain and the list the family is warned from was
+    empty. A failed second try must not lose the note."""
+    requests, replies = sarvam
+    first = {"summary": summary, "medicines": [], "concerns": [], **GRADES}
+    replies.append((200, json.dumps(first)))
+    if second is None:
+        replies.append((402, ""))  # out of credit: not tried a second time
+    else:
+        replies.append((200, json.dumps(first | {"concerns": second})))
+    report = await summarize_transcript(
+        "User: my knee",
+        parent_name="Sunita",
+        child_name="",
+        medical_context="",
+        accepted_metrics={},
+    )
+    assert (report.summary, report.concerns, len(requests)) == (summary, concerns, calls)
+
+
+def test_scores_come_from_words():
+    """Asked for numbers, live replies left both at 0 in 6 calls of 7, and once said 7 of 5."""
+    assert not {"mood_score", "sleep_score"} & set(ExtractedReport.model_fields)
+    found = ExtractedReport(
+        summary=NOTE, medicines=[], mood_grade="very good", sleep_grade="very poor"
+    )
+    report = to_report(found)
+    assert (report.mood_score, report.sleep_score) == (5, 1)
+    report = to_report(ExtractedReport(summary=NOTE, medicines=[], **GRADES))
+    assert (report.mood_score, report.sleep_score) == (4, 0)
+
+
+def test_a_medicine_mentioned_twice_is_counted_once():
+    medicines = [
+        {"name": "BP tablet", "answer": "will take it later"},
+        {"name": "BP tablet", "answer": "took it"},
+    ]
+    report = to_report(ExtractedReport(summary=NOTE, medicines=medicines, **GRADES))
+    assert (report.medicines_taken, report.medicines_pending) == (["BP tablet"], [])
+    assert report.medicine_status == "taken"
+
+
+@pytest.mark.parametrize("order", [1, -1])
+def test_a_forgotten_dose_is_not_hidden_by_a_taken_one(order):
+    medicines = [
+        {"name": "Metformin", "dose": "dinner", "answer": "forgot it"},
+        {"name": "Metformin", "dose": "breakfast", "answer": "took it"},
+    ][::order]
+    report = to_report(ExtractedReport(summary=NOTE, medicines=medicines, **GRADES))
+    assert (report.medicines_taken, report.medicines_pending) == ([], ["Metformin"])
+    assert report.medicine_status == "partial"
+    # On its own day it stays that way, and a later call that hears "took it" clears it.
+    assert merge_reports({"mood": "fine"}, report).medicine_status == "partial"
+    later = merge_reports(report.model_dump(), HealthReport(medicines_taken=["Metformin"]))
+    assert (later.medicine_status, later.medicines_pending) == ("taken", [])
+
+
+def test_the_newer_call_wins_about_a_medicine():
+    morning = {"medicine_status": "taken", "medicines_taken": ["Metformin"]}
+    evening = HealthReport(medicine_status="pending", medicines_pending=["metformin"])
+    merged = merge_reports(morning, evening)
+    assert (merged.medicine_status, merged.medicines_taken) == ("pending", [])
+    assert merged.medicines_pending == ["metformin"]
 
 
 @pytest.mark.parametrize(

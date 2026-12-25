@@ -193,14 +193,15 @@ async def test_a_missing_column_is_reported_at_startup(db, capsys):
     assert any("app.migrate" in line for line in seen)
 
 
-SCHEMA_M2_3 = Path(__file__).parent / "fixtures" / "schema_m2_3.sql"
+FIXTURES = Path(__file__).parent / "fixtures"
+OLDER_SCHEMAS = ("schema_m2_3.sql", "schema_m2_4.sql")
 
 
-def make_older_database(path):
-    """The database as the release before languages left it, holding one family and one call."""
+def make_older_database(path, schema=OLDER_SCHEMAS[0]):
+    """The database as an earlier release left it, holding one family and one call."""
     path.unlink()
     with closing(sqlite3.connect(path)) as connection:
-        connection.executescript(SCHEMA_M2_3.read_text(encoding="utf-8"))
+        connection.executescript((FIXTURES / schema).read_text(encoding="utf-8"))
         connection.execute("INSERT INTO users (id, email) VALUES ('old-user', 'old@example.com')")
         connection.execute(
             "INSERT INTO parents (id, user_id, name, phone_number, daily_call_time) "
@@ -218,11 +219,12 @@ def table_shapes(path):
         return {name: connection.execute(f"PRAGMA table_info({name})").fetchall() for name in COLUMNS}
 
 
-def test_an_older_database_gains_the_new_columns_and_keeps_its_rows(
-    db_backend, tmp_path, empty_database
+@pytest.mark.parametrize("schema", OLDER_SCHEMAS)
+def test_an_older_database_gains_what_is_new_and_keeps_its_rows(
+    db_backend, tmp_path, empty_database, schema
 ):
     path = tmp_path / "test.db"
-    make_older_database(path)
+    make_older_database(path, schema)
     db_backend.apply_schema()
     db_backend.apply_schema()  # a second start changes nothing
 
@@ -234,8 +236,9 @@ def test_an_older_database_gains_the_new_columns_and_keeps_its_rows(
 
 
 @pytest.mark.asyncio
-async def test_an_older_database_is_reported_at_startup(db_backend, tmp_path, monkeypatch):
-    make_older_database(tmp_path / "test.db")
+@pytest.mark.parametrize("schema", OLDER_SCHEMAS)
+async def test_an_older_database_is_reported_at_startup(db_backend, tmp_path, monkeypatch, schema):
+    make_older_database(tmp_path / "test.db", schema)
     monkeypatch.setattr(database, "_backend", db_backend)
     seen = []
     sink = database.logger.add(seen.append)

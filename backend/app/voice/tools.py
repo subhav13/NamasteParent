@@ -41,8 +41,9 @@ TOOLS = ToolsSchema(
         FunctionSchema(
             name="schedule_busy_callback",
             description=(
-                "Schedule a call back when the parent is busy or asks to talk later. "
-                "If they gave no time, ask when to call first."
+                "Schedule a call back, only when the parent asks to be called later or cannot "
+                "talk now. If they gave no time, ask when to call first. "
+                "Not for a parent who has talked and is saying goodbye."
             ),
             properties={
                 "delay_minutes": {"type": "integer", "description": "Minutes from now, 5 to 120."},
@@ -137,6 +138,10 @@ def register_tools(llm, session: CallSession) -> None:
             # An answer recorded in the same turn asks for the reply itself.
             alone = session.open_tools <= 0 and not session.reply_due
             session.reply_due = session.reply_due or not spoke(params)
+            if not spoke(params):
+                # It was an earlier turn's question. Refused twice, the model would only try again,
+                # and the parent who answered it with a goodbye would hear nothing.
+                session.last_assistant_text = ""
             await reply(
                 params,
                 {"ended": False, "error": "You just asked a question. Wait, or say goodbye first."},

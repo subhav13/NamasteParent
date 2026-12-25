@@ -418,6 +418,10 @@ class BulbulTTSService(TTSService):
         await self._close()
 
 
+class EmptyReply(Exception):
+    """The model sent back neither words nor a tool call."""
+
+
 class SarvamLLMService(SpokenTextTracker, OpenAILLMService):
     """Sarvam 105B on the OpenAI compatible v2 chat endpoint."""
 
@@ -427,6 +431,7 @@ class SarvamLLMService(SpokenTextTracker, OpenAILLMService):
         self.session = session
         self._failures = 0
         self._given_up = False
+        self._used_tools = False  # in the current turn
         # sarvam-105b thinks before speaking unless told not to; the conversations model never does.
         # Sarvam authenticates with its own header, so the bearer header is left out.
         extra: dict = {"extra_headers": {"Authorization": Omit()}}
@@ -451,6 +456,7 @@ class SarvamLLMService(SpokenTextTracker, OpenAILLMService):
         )
 
     async def run_function_calls(self, function_calls):
+        self._used_tools = True
         # end_call is left out: it waits for speech, so nothing may wait for it.
         self.session.open_tools = sum(
             c.function_name != "end_call" and self.has_function(c.function_name)
@@ -463,13 +469,23 @@ class SarvamLLMService(SpokenTextTracker, OpenAILLMService):
         if self._given_up:
             return
         try:
-            await super()._process_context(context)
+            await self._answer(context)
         except (AuthenticationError, PermissionDeniedError, NotFoundError) as e:
             await self.push_error(f"Language model unavailable ({type(e).__name__}).", fatal=True)
         except Exception as e:  # anything else would leave the parent listening to silence
             await self._cover_for_failure(e)
         else:
             self._failures = 0
+
+    async def _answer(self, context) -> None:
+        """Now and then a goodbye gets an empty reply. Asked once more, the model nearly always
+        answers, and an empty one takes it only a third of a second."""
+        for _ in range(2):
+            self._used_tools = False
+            await super()._process_context(context)
+            if self._used_tools or self.turn_text.strip():
+                return
+        raise EmptyReply
 
     async def _cover_for_failure(self, error: Exception) -> None:
         self._failures += 1

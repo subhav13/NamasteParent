@@ -128,6 +128,42 @@ CREATE TABLE IF NOT EXISTS translation_usage (
     PRIMARY KEY (user_id, day)
 ) STRICT;
 
+-- A document a family sent to be read. The document itself is never stored.
+CREATE TABLE IF NOT EXISTS prescriptions (
+    id         TEXT PRIMARY KEY NOT NULL,
+    parent_id  TEXT NOT NULL REFERENCES parents (id) ON DELETE CASCADE,
+    kind       TEXT NOT NULL CHECK (kind IN ('prescription', 'lab_report')),
+    status     TEXT NOT NULL CHECK (status IN ('reading', 'review', 'confirmed', 'failed')),
+    job_id     TEXT,                            -- Sarvam's, to ask how it is going
+    draft      TEXT CHECK (json_valid(draft)),  -- what was read; never used in a call
+    created_at TEXT NOT NULL CHECK (created_at GLOB '????-??-??T??:??:??.??????+00:00')
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_prescriptions_parent ON prescriptions (parent_id, created_at DESC);
+
+-- Written only when a family member confirms: the only medicines a call can ask about by name.
+CREATE TABLE IF NOT EXISTS care_reminders (
+    id              TEXT PRIMARY KEY NOT NULL,
+    parent_id       TEXT NOT NULL REFERENCES parents (id) ON DELETE CASCADE,
+    prescription_id TEXT NOT NULL REFERENCES prescriptions (id) ON DELETE CASCADE,
+    kind            TEXT NOT NULL CHECK (kind IN ('medicine', 'follow_up')),
+    title           TEXT NOT NULL,             -- the medicine, or what to follow up
+    strength        TEXT NOT NULL DEFAULT '',  -- shown to the family, never said in a call
+    slots           TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(slots)),  -- ["after_dinner"]
+    starts_on       TEXT NOT NULL CHECK (starts_on GLOB '????-??-??'),
+    ends_on         TEXT CHECK (ends_on GLOB '????-??-??')  -- NULL: no end. A follow-up's date.
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_care_reminders_parent ON care_reminders (parent_id);
+
+-- Pages each account has had read, by UTC day: the daily limit.
+CREATE TABLE IF NOT EXISTS document_usage (
+    user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    day     TEXT NOT NULL CHECK (day GLOB '????-??-??'),
+    pages   INTEGER NOT NULL,
+    PRIMARY KEY (user_id, day)
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS system_controls (
     id                     TEXT PRIMARY KEY NOT NULL CHECK (id = 'communications'),
     communications_stopped INTEGER NOT NULL DEFAULT 0 CHECK (communications_stopped IN (0, 1)),

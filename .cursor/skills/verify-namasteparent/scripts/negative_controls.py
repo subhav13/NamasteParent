@@ -65,6 +65,17 @@ CONTROLS = [
      "not found through one's own parent"),
     ("no daily translation limit", "api-translate", f"{BACKEND}/services/translation.py",
      "if not allowed:", "if False:", "over the daily allowance is refused"),
+    ("a medicine nobody confirmed reaches a call", "voice-medicine-reminders", f"{BACKEND}/database.py",
+     " AND p.status = 'confirmed' ORDER", " ORDER", "never of one nobody confirmed"),
+    ("no daily limit on pages", "api-prescriptions", f"{BACKEND}/services/prescriptions.py",
+     "if not allowed:", "if False:", "over the daily pages is refused"),
+    ("a prescription of another family can be opened", "api-prescriptions",
+     f"{BACKEND}/services/prescriptions.py",
+     '        .eq("id", prescription_id)\n        .eq("parent_id", parent_id)\n',
+     '        .eq("id", prescription_id)\n', "not found through one's own parent"),
+    ("the demo asks the API", "ui-judge-demo", "frontend/src/lib/api.ts",
+     'demo.isOn() ? (await import("./demo/server")).demoFetch(String(input), init) : fetch(input, init)',
+     "fetch(input, init)", "nothing was asked of the API"),
 ]
 
 

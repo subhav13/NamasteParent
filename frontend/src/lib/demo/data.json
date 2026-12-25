@@ -1,0 +1,938 @@
+{
+ "people": [
+  {
+   "id": "sunita",
+   "name": "Sunita",
+   "child_name": "Ravi",
+   "phone_number": "+919999900001",
+   "language": "hi-IN",
+   "age": 68,
+   "gender": "female",
+   "medical_context": "Takes a blood pressure tablet after dinner. Had knee pain last winter.",
+   "daily_call_time": "10:30",
+   "calls": [
+    {
+     "key": "sunita-1",
+     "days_ago": 0,
+     "at": "10:30",
+     "transcript": "Assistant: नमस्ते Sunita जी! मैं Asha हूँ, एक AI assistant, और Ravi की तरफ़ से आपका हाल-चाल पूछने के लिए call कर रही हूँ। आप कैसे हैं?\nUser: मैं ठीक हूँ, पर कल से मेरे दाहिने घुटने में दर्द है, सीढ़ियाँ चढ़ना मुश्किल हो रहा है।\nAssistant: सुनकर अफ़सोस हुआ Sunita जी, घुटने में दर्द होना सच में परेशान करने वाला है। सीढ़ियाँ चढ़ने में भी तकलीफ हो रही है, यह सुनकर चिंता हुई। आराम कर रही हैं या कुछ दर्द की दवा ली है?\nUser: कल रात दर्द की वजह से मैं बहुत कम सो पाई। आज सुबह मैंने पोहा और चाय पी।\nAssistant: कल रात दर्द की वजह से नींद पूरी न होना सच में थका देने वाला होता है। आज सुबह पोहा और चाय ली, यह जानकर अच्छा लगा।\nUser: कल रात खाने के बाद मैंने अपनी BP की गोली लेना भूल गई। आज रात मैं सावधान रहूँगी।\nAssistant: BP की गोली भूल जाना कभी-कभी हो जाता है, पर कल रात के लिए अब उसे मत लीजिएगा। डॉक्टर से पूछकर ही आगे की गोली लें। आज रात का खाना लिया या अभी खाना बाकी है?\nUser: हाँ, मैं रवि को इसके बारे में बता दूँगी। अब मुझे जाना है, कमला दरवाज़े पर है। अलविदा।\nAssistant: ठीक है Sunita जी, कमला जी आ गई हैं तो आप जाइए। अपना ख्याल रखिएगा, और Ravi को मेरी तरफ़ से नमस्ते कहिएगा। अलविदा!",
+     "log": {
+      "status": "completed",
+      "attempt_count": 1,
+      "is_ad_hoc": false,
+      "summary": "Sunita mentions right knee pain since yesterday and difficulty climbing stairs. She forgot her blood pressure tablet last night after dinner but plans to be careful tonight.",
+      "failure_reason": null,
+      "mood": "She is doing okay overall but is bothered by knee pain.",
+      "medicine_status": "pending",
+      "medicines_taken": [],
+      "medicines_pending": [
+       "BP tablet"
+      ],
+      "breakfast_items": [
+       "Poha"
+      ],
+      "lunch_items": [],
+      "dinner_items": [],
+      "snacks_items": [],
+      "skipped_meals": [],
+      "sleep": "She got very little sleep last night due to knee pain.",
+      "hydration_activity": "Sunita reports right knee pain since yesterday, difficulty climbing stairs.",
+      "concerns": [
+       "right knee pain since yesterday",
+       "difficulty climbing stairs"
+      ],
+      "vitality_score": 60,
+      "mobility_issues": [
+       "difficulty climbing stairs"
+      ],
+      "fluid_intake_mentioned": null,
+      "social_isolation_check": null,
+      "dynamic_reschedule": null,
+      "invalid_conversation_retry_scheduled": null
+     },
+     "trend": {
+      "mood_score": 3,
+      "nutrition_score": 1,
+      "medication_score": null,
+      "sleep_score": 2,
+      "concerns_count": 2
+     },
+     "translations": {
+      "hi-IN": {
+       "summary": "Sunita ने कल से right knee pain और stairs climb करने में difficulty होने की बात mention की है। वह dinner के बाद अपनी blood pressure tablet भूल गई, लेकिन आज रात careful रहने का plan है।",
+       "concerns": [
+        "कल से right knee में pain है",
+        "सीढ़ियों पर चढ़ने में difficulty"
+       ]
+      },
+      "bn-IN": {
+       "summary": "Sunita, yesterday থেকেই right knee pain আর stairs climb করতে difficulty হচ্ছে, এই কথাটা mention করেছেন। Dinner-এর পর, তিনি blood pressure tablet-টা ভুলে গেছেন, but আজ রাতে careful থাকার plan করেছেন।",
+       "concerns": [
+        "Yesterday থেকে right knee-তে pain হচ্ছে",
+        "সিঁড়ি चढতে problem হচ্ছে"
+       ]
+      },
+      "ta-IN": {
+       "summary": "Sunita-க்கு yesterday-ல இருந்து right knee pain-ம், stairs ஏறும்போது difficulty-ம் இருக்குன்னு சொல்லிருக்காங்க. அவங்க dinner-க்கு அப்பறம் blood pressure tablet-அ மறந்துட்டாங்க, ஆனா இன்னைக்கு night careful-ஆ இருக்க plan பண்ணிருக்காங்க.",
+       "concerns": [
+        "நேத்து నుంచి right knee pain இருக்கு",
+        "படிக்கட்ட ஏறறதுக்கு difficulty"
+       ]
+      },
+      "te-IN": {
+       "summary": "Sunita-గారు నిన్న నుంచి right knee pain, మెట్లు ఎక్కడంలో difficulty ఉందని చెప్పారు. ఆవిడ dinner తర్వాత blood pressure tablet మర్చిపోయారు, కానీ ఈ రాత్రి careful-గా ఉండాలనుకుంటున్నారట.",
+       "concerns": [
+        "నిన్న నుంచి right knee pain ఉంది",
+        "మెట్లు ఎక్కడంలో difficulty"
+       ]
+      },
+      "mr-IN": {
+       "summary": "Sunita-ने कालपासून right knee pain आणि stairs चढण्यात difficulty असल्याचे mention केले आहे. ती रात्री dinner नंतर blood pressure tablet विसरली पण आज रात्री careful राहण्याचा plan आहे.",
+       "concerns": [
+        "कालपासून right knee pain आहे",
+        "पायऱ्या चढण्यात difficulty"
+       ]
+      },
+      "gu-IN": {
+       "summary": "Sunita-એ right knee pain અને ગઈ કાલેથી stairs climb કરવામાં difficulty હોવાનું mention કર્યું. એ ગઈ કાલે રાત્રે dinner પછી પોતાની blood pressure tablet ભૂલી ગઈ પણ આજે રાત્રે careful રહેવાનું plan કર્યું છે.",
+       "concerns": [
+        "ગઈ કાલથી right knee-માં pain છે",
+        "સીડી ચડવામાં તકલીફ"
+       ]
+      },
+      "kn-IN": {
+       "summary": "Sunita ಅವರು ನಿನ್ನೆ-ನಿಂದ right knee pain ಮತ್ತು ಮೆಟ್ಟಿಲುಗಳ ಮೇಲೆ ಹತ್ತೋದಕ್ಕೆ difficulty ಇದೆ ಅಂತ mention ಮಾಡಿದ್ದಾರೆ. ಅವರು dinner ಆದ್ಮೇಲೆ last night blood pressure tablet ಮರೆತು ಹೋದ್ರು, but ಇವತ್ತು night careful ಇರೋ plan ಇದೆ.",
+       "concerns": [
+        "ನಿನ್ನೆ-ನಿಂದ right knee pain ಇದೆ",
+        "ಮೆಟ್ಟಿಲುಗಳ ಮೇಲೆ ಹತ್ತೋದಕ್ಕೆ ಕಷ್ಟ"
+       ]
+      },
+      "ml-IN": {
+       "summary": "Sunita ഇന്നലെ മുതലേ right knee pain-ഉം, stairs climb ചെയ്യാൻ difficulty-ഉം ആണെന്ന് mention ചെയ്തിരുന്നു. Dinner കഴിഞ്ഞപ്പോൾ blood pressure tablet മറന്നു പോയി, പക്ഷേ ഇന്ന് രാത്രി careful ആയിരിക്കാൻ plan ചെയ്തിട്ടുണ്ട്.",
+       "concerns": [
+        "ഇന്നലെ മുതൽ right knee pain ഉണ്ട്",
+        "Stairs climb ചെയ്യാൻ difficulty"
+       ]
+      },
+      "pa-IN": {
+       "summary": "Sunita ਨੇ ਕੱਲ੍ਹ ਤੋਂ right knee pain ਅਤੇ stairs ਚੜ੍ਹਨ ਵਿੱਚ difficulty ਹੋਣ ਦਾ ਜ਼ਿਕਰ ਕੀਤਾ ਹੈ। ਉਹ ਰਾਤ ਨੂੰ dinner ਤੋਂ ਬਾਅਦ ਆਪਣੀ blood pressure tablet ਭੁੱਲ ਗਈ, ਪਰ ਅੱਜ ਰਾਤ careful ਰਹਿਣ ਦਾ plan ਹੈ।",
+       "concerns": [
+        "ਕੱਲ੍ਹ ਤੋਂ right knee pain ਹੋ ਰਿਹਾ ਹੈ",
+        "ਪੌੜੀਆਂ ਚੜ੍ਹਨ ਵਿੱਚ difficulty"
+       ]
+      },
+      "od-IN": {
+       "summary": "Sunita କହିଛନ୍ତି ଯେ ତାଙ୍କର right knee pain କାଲିଠାରୁ ଅଛି ଏବଂ ସିଡ଼ି ଚଢିବାରେ difficulty ହେଉଛି। ସେ ରାତିରେ dinner ପରେ ତାଙ୍କର blood pressure tablet ଭୁଲି ଯାଇଥିଲେ, କିନ୍ତୁ ଆଜି ରାତିରେ careful ରହିବାର plan କରିଛନ୍ତି।",
+       "concerns": [
+        "ଗତକାଲି ଠାରୁ right knee pain କରୁଛି",
+        "ସିଡ଼ି ଚଢିବାରେ ଅସୁବିଧା"
+       ]
+      },
+      "en-IN": {
+       "summary": "Sunita mentions right knee pain since yesterday and difficulty climbing stairs. She forgot her blood pressure tablet last night after dinner but plans to be careful tonight.",
+       "concerns": [
+        "right knee pain since yesterday",
+        "difficulty climbing stairs"
+       ]
+      }
+     }
+    },
+    {
+     "key": "sunita-2",
+     "days_ago": 1,
+     "at": "10:30",
+     "transcript": "Assistant: नमस्ते Sunita जी! मैं Asha हूँ, एक AI assistant, और Ravi की तरफ़ से आपका हाल-चाल पूछने के लिए call कर रही हूँ। आप कैसे हैं?\nUser: मैं ठीक हूँ, सुबह कमला के साथ park में टहलने गई थी और अब मेरे घुटने में थोड़ी दर्द है।\nAssistant: सुनकर अच्छा लगा कि आप park में टहलने गईं। घुटने का दर्द अभी manageable है या थोड़ा ज़्यादा लग रहा है?\nUser: मैं अच्छी तरह सोई। नाश्ते में मैंने 2 पराठे दही के साथ खाए। कल रात मैंने अपनी blood pressure की गोली ली थी।\nAssistant: अच्छा जी, ये सुनकर राहत मिली। कल रात की BP की गोली भी ले ली, ये सही है। आज lunch या dinner में कुछ खाया है, या कुछ plan है?\nUser: आज का दिन बहुत अच्छा बीता। अब मैं आराम करूँगी। आज के लिए बस इतना ही। अलविदा।\nAssistant: ठीक है Sunita जी, आज का दिन अच्छा बीता, ये जानकर बहुत अच्छा लगा। आराम कीजिए, अपना ख्याल रखिएगा। अलविदा!",
+     "log": {
+      "status": "completed",
+      "attempt_count": 1,
+      "is_ad_hoc": false,
+      "summary": "Sunita ji mentioned that her knee hurts a little after walking in the park with Kamala this morning. She also said she slept well and ate two parathas with curd for breakfast.",
+      "failure_reason": null,
+      "mood": "good",
+      "medicine_status": "taken",
+      "medicines_taken": [
+       "blood pressure"
+      ],
+      "medicines_pending": [],
+      "breakfast_items": [
+       "2 parathas",
+       "curd"
+      ],
+      "lunch_items": [],
+      "dinner_items": [],
+      "snacks_items": [],
+      "skipped_meals": [
+       "lunch"
+      ],
+      "sleep": "slept well",
+      "hydration_activity": "Went for a walk in the park with Kamala in the morning. Now has some knee pain.",
+      "concerns": [
+       "knee pain"
+      ],
+      "vitality_score": 65,
+      "mobility_issues": [
+       "knee pain"
+      ],
+      "fluid_intake_mentioned": null,
+      "social_isolation_check": null,
+      "dynamic_reschedule": null,
+      "invalid_conversation_retry_scheduled": null
+     },
+     "trend": {
+      "mood_score": 4,
+      "nutrition_score": 1,
+      "medication_score": 1.0,
+      "sleep_score": 4,
+      "concerns_count": 1
+     },
+     "translations": {
+      "hi-IN": {
+       "summary": "Sunita जी ने mention किया कि आज सुबह Kamala के साथ park में walk करने के बाद उनका knee थोड़ा hurt कर रहा है। उन्होंने यह भी कहा कि उन्होंने अच्छी नींद ली और breakfast में curd के साथ दो parathas खाए।",
+       "concerns": [
+        "घुटने में दर्द"
+       ]
+      },
+      "bn-IN": {
+       "summary": "Sunita ji বলেছিলেন যে, আজ সকালে Kamala-র সাথে park-এ হাঁটার পর, তার knee-তে একটু ব্যথা করছে। তিনি আরও বলেছেন যে, তিনি ভালো ঘুমিয়েছেন আর breakfast-এ দুটো paratha curd-এর সাথে খেয়েছেন।",
+       "concerns": [
+        "হাঁটু ব্যথা"
+       ]
+      },
+      "ta-IN": {
+       "summary": "Sunita ji, Kamala-கூட இன்னைக்கு காலைல park-ல நடந்து போனதுக்கு அப்பறம் கொஞ்சம் knee pain-ஆ இருக்குன்னு சொன்னாங்க. அவங்க நல்லாத் தூங்கிட்டேன்னு சொல்லி, breakfast-ல ரெண்டு paratha curd-ஓட சாப்பிட்டேன்னும் சொன்னாங்க.",
+       "concerns": [
+        "முழங்கால் வலி"
+       ]
+      },
+      "te-IN": {
+       "summary": "ఈ ఉదయం Kamala-తో కలిసి park-లో నడిచిన తర్వాత Sunita గారికి కాళ్ళు కొంచెం నొప్పుతున్నాయని చెప్పారు. ఆవిడ బాగా నిద్రపోయానని, breakfast-లో curd-తో two parathas తిన్నానని కూడా చెప్పారు.",
+       "concerns": [
+        "మోకాళ్ళ నొప్పులు"
+       ]
+      },
+      "mr-IN": {
+       "summary": "Sunita जी म्हणाल्या की आज सकाळी Kamala-सोबत park-मध्ये फिरल्यानंतर त्यांचे knee थोडेसे दुखते आहे. तिने हे पण सांगितले की ती नीट झोपली आणि breakfast-मध्ये curd-चे two parathas खाल्ले.",
+       "concerns": [
+        "गुडघ्यांचा त्रास"
+       ]
+      },
+      "gu-IN": {
+       "summary": "Sunita ji-એ mention કર્યું કે આજે સવારે Kamala સાથે park-માં walk કર્યા પછી એમનો knee થોડો hurts કરે છે. એણે એમ પણ કીધું કે એણે સારી sleep લીધી અને breakfast-માં curd વાળા two parathas ખાધા.",
+       "concerns": [
+        "ઘૂંટણનો દુખાવો"
+       ]
+      },
+      "kn-IN": {
+       "summary": "Sunita ji ಹೇಳಿದ್ರು, Kamala ಜೊತೆ ಈ morning park-ನಲ್ಲಿ walk ಮಾಡಿದ ಮೇಲೆ ಅವರ knee ಸ್ವಲ್ಪ hurt ಆಗ್ತಿದೆ ಅಂತ. ಅವರು ಚೆನ್ನಾಗಿ sleep ಮಾಡಿದ್ದೀನಿ, breakfast-ಗೆ curd ಇರೋ two paratha-ಗಳನ್ನ ತಿಂದಿದ್ದೀನಿ ಅಂತ ಕೂಡ ಹೇಳಿದ್ರು.",
+       "concerns": [
+        "ಮೊಣಕಾಲಿನ ನೋವು"
+       ]
+      },
+      "ml-IN": {
+       "summary": "Sunita ji, Kamala-യോടൊപ്പം ഇന്ന് രാവിലെ park-ൽ walk ചെയ്തപ്പോൾ knee-ക്ക് കുറച്ച് pain ഉണ്ടായിരുന്നു എന്ന് mention ചെയ്തിരുന്നു. അവർ പറഞ്ഞത്, അവർ നന്നായി sleep ചെയ്തു എന്നും breakfast-ന് curd-ഉള്ള രണ്ട് paratha കഴിച്ചു എന്നുമാണ്.",
+       "concerns": [
+        "knee pain"
+       ]
+      },
+      "pa-IN": {
+       "summary": "Sunita ਜੀ ਨੇ ਦੱਸਿਆ ਕਿ ਅੱਜ ਸਵੇਰੇ Kamala ਨਾਲ park ਵਿੱਚ walk ਕਰਨ ਤੋਂ ਬਾਅਦ ਉਨ੍ਹਾਂ ਦਾ knee ਥੋੜਾ ਜਿਹਾ hurts ਕਰ ਰਿਹਾ ਹੈ। ਉਹਨਾਂ ਨੇ ਇਹ ਵੀ ਕਿਹਾ ਕਿ ਉਹਨਾਂ ਨੇ ਚੰਗੀ sleep ਲਈ ਹੈ ਅਤੇ breakfast ਵਿੱਚ ਦੋ parathas curd ਦੇ ਨਾਲ ਖਾਧੇ।",
+       "concerns": [
+        "ਗੋਡੇ ਦਾ ਦਰਦ"
+       ]
+      },
+      "od-IN": {
+       "summary": "Sunita ji କହିଲେ ଯେ ଆଜି ସକାଳେ Kamala ସହିତ park-ରେ ଚାଲିବା ପରେ ତାଙ୍କର knee ଟିକେ କଷ୍ଟ କରୁଛି। ସେ ଏହା ବି କହିଲେ ଯେ ସେ ଭଲ ଭାବରେ ଶୋଇଥିଲେ ଏବଂ breakfast-ରେ ଦୁଇଟି paratha curd ସହିତ ଖାଇଥିଲେ।",
+       "concerns": [
+        "ଆଣ୍ଠୁ ପାଇଁ"
+       ]
+      },
+      "en-IN": {
+       "summary": "Sunita ji mentioned that her knee hurts a little after walking in the park with Kamala this morning. She also said she slept well and ate two parathas with curd for breakfast.",
+       "concerns": [
+        "knee pain"
+       ]
+      }
+     }
+    },
+    {
+     "key": "sunita-3",
+     "days_ago": 2,
+     "at": "10:30",
+     "transcript": "Assistant: नमस्ते Sunita जी! मैं Asha हूँ, एक AI assistant, और Ravi की तरफ़ से आपका हाल-चाल पूछने के लिए call कर रही हूँ। आप कैसे हैं?\nUser: आज मैं बहुत खुश हूँ। सुबह मेरी पोती का phone आया था।\nAssistant: यह जानकर बहुत अच्छा लगा। अब बताइए, आज रात की नींद कैसी रही? आराम मिला या कोई परेशानी हुई?\nUser: मैं आज रात बहुत अच्छी नींद सोई। सुबह मैंने उपमा खाया और हाँ, मैंने रात के खाने के बाद अपनी गोली ली।\nAssistant: सुनकर अच्छा लगा। आज दिन में कोई activity या टहलना-चलना हुआ?\nUser: अब मैं पौधों को पानी देने जा रही हूँ। अलविदा।\nAssistant: जी, पौधों का ध्यान रखिएगा। अच्छा, मैं अब call रखती हूँ। अपना ख्याल रखिएगा!",
+     "log": {
+      "status": "completed",
+      "attempt_count": 1,
+      "is_ad_hoc": false,
+      "summary": "Sunita ji is feeling very happy today after receiving a call from her granddaughter. She slept well last night and had upma for breakfast.",
+      "failure_reason": null,
+      "mood": "very happy",
+      "medicine_status": "taken",
+      "medicines_taken": [
+       "blood pressure tablet"
+      ],
+      "medicines_pending": [],
+      "breakfast_items": [
+       "upma"
+      ],
+      "lunch_items": [],
+      "dinner_items": [
+       "Parent took her blood pressure tablet after dinner."
+      ],
+      "snacks_items": [],
+      "skipped_meals": [],
+      "sleep": "slept well",
+      "hydration_activity": "Parent is going to water plants now.",
+      "concerns": [],
+      "vitality_score": 100,
+      "mobility_issues": [],
+      "fluid_intake_mentioned": null,
+      "social_isolation_check": null,
+      "dynamic_reschedule": null,
+      "invalid_conversation_retry_scheduled": null
+     },
+     "trend": {
+      "mood_score": 4,
+      "nutrition_score": 2,
+      "medication_score": 1.0,
+      "sleep_score": 4,
+      "concerns_count": 0
+     },
+     "translations": {
+      "hi-IN": {
+       "summary": "Sunita जी आज अपनी granddaughter का call आने के बाद बहुत happy feel कर रही हैं। वह कल रात अच्छी तरह सोई और breakfast में upma खाई।",
+       "concerns": []
+      },
+      "bn-IN": {
+       "summary": "Sunita ji আজকে granddaughter-এর থেকে call পেয়ে খুব happy feel করছেন। গতকাল রাতে ভালো ঘুম হয়েছিল, আর breakfast-এ upma খেয়েছেন।",
+       "concerns": []
+      },
+      "ta-IN": {
+       "summary": "Sunita ji-க்கு அவங்க granddaughter-ல இருந்து call வந்ததுக்கு அப்பறம் இன்னைக்கு ரொம்ப happy-ஆ இருக்காங்க. அவங்க நேத்து night நல்லாத் தூங்கிட்டு breakfast-ல upma சாப்பிட்டாங்க.",
+       "concerns": []
+      },
+      "te-IN": {
+       "summary": "Sunita గారు, granddaughter నుండి call వచ్చిన తర్వాత చాలా happy-గా feel అవుతున్నారు. ఆవిడ నిన్న రాత్రి బాగా నిద్రపోయారు, breakfast-లో upma తీసుకున్నారు.",
+       "concerns": []
+      },
+      "mr-IN": {
+       "summary": "Sunita जी आज त्यांच्या granddaughter-चा call मिळाल्यामुळे खूप happy आहेत. ती काल रात्री नीट झोपली होती आणि breakfast-मध्ये upma खाल्ली होती.",
+       "concerns": []
+      },
+      "gu-IN": {
+       "summary": "Sunita ji-ને આજે granddaughter-નો call આવ્યો એટલે એ બહુ happy feel કરી રહી છે. એણે ગઈ કાલે રાત્રે સારી sleep લીધી હતી અને breakfast-માં upma ખાધી હતી.",
+       "concerns": []
+      },
+      "kn-IN": {
+       "summary": "Sunita ji-ಗೆ ಇವತ್ತು ಅವರ granddaughter-ನಿಂದ call ಬಂದಿದ್ದರಿಂದ ತುಂಬಾ happy ಆಗಿದ್ದಾರೆ. ಅವರು last night ಚೆನ್ನಾಗಿ sleep ಮಾಡಿದ್ರು, breakfast-ನಲ್ಲಿ upma ತಿಂದ್ರು.",
+       "concerns": []
+      },
+      "ml-IN": {
+       "summary": "Sunita ji-ക്ക് granddaughter-ൽ നിന്ന് call കിട്ടിയതിനു ശേഷം ഇന്ന് വളരെ happy ആയിട്ടുണ്ട്. അവർ last night നന്നായി sleep ചെയ്തു, breakfast-ൽ upma കഴിച്ചു.",
+       "concerns": []
+      },
+      "pa-IN": {
+       "summary": "Sunita ਜੀ ਅੱਜ ਆਪਣੀ granddaughter ਦੀ call ਮਿਲਣ ਤੋਂ ਬਾਅਦ ਬਹੁਤ happy feel ਕਰ ਰਹੀ ਹੈ। ਉਹ ਕੱਲ੍ਹ ਰਾਤ ਨੂੰ ਚੰਗੀ ਤਰ੍ਹਾਂ ਸੌਂਈ ਸੀ ਅਤੇ breakfast ਵਿੱਚ upma ਖਾਧੀ ਸੀ।",
+       "concerns": []
+      },
+      "od-IN": {
+       "summary": "Sunita ji ଆଜି ତାଙ୍କ granddaughter-ଙ୍କଠାରୁ call ପାଇବା ପରେ ବହୁତ happy ଅଛନ୍ତି। ସେ ଗତକାଲି ରାତିରେ ଭଲ ଭାବରେ ଶୋଇଥିଲେ ଏବଂ breakfast-ରେ upma ଖାଇଥିଲେ।",
+       "concerns": []
+      },
+      "en-IN": {
+       "summary": "Sunita ji is feeling very happy today after receiving a call from her granddaughter. She slept well last night and had upma for breakfast.",
+       "concerns": []
+      }
+     }
+    },
+    {
+     "key": "sunita-4",
+     "days_ago": 4,
+     "at": "10:30",
+     "transcript": "Assistant: नमस्ते Sunita जी! मैं Asha हूँ, एक AI assistant, और Ravi की तरफ़ से आपका हाल-चाल पूछने के लिए call कर रही हूँ। आप कैसे हैं?\nUser: मैं ठीक हूँ, बस थोड़ी थकान है। कल घर पर मेहमान आए थे।\nAssistant: मेहमानों की वजह से थकान होना समझ में आता है। कल रात की नींद कैसी रही, आराम मिला?\nUser: मैं देर से सोई, इसलिए नींद ठीक से नहीं आई। मैंने toast और चाय ली। कल रात मैंने अपनी tablet भी ली।\nAssistant: जी, यह अच्छी बात है। आज सुबह का नाश्ता भी कर लिया, या अभी बाकी है?\nUser: अब मैं आराम करूँगी, कल फिर बात करेंगे। नमस्ते।\nAssistant: ठीक है Sunita जी, आप आराम कीजिए। कल फिर बात करते हैं। नमस्ते!",
+     "log": {
+      "status": "completed",
+      "attempt_count": 1,
+      "is_ad_hoc": false,
+      "summary": "Sunita ji mentioned feeling a little tired because guests came to their home yesterday. She also noted that she slept late, so her sleep was not good, and she took her blood pressure tablet last night.",
+      "failure_reason": null,
+      "mood": "She is doing well overall.",
+      "medicine_status": "taken",
+      "medicines_taken": [
+       "blood pressure tablet"
+      ],
+      "medicines_pending": [],
+      "breakfast_items": [],
+      "lunch_items": [],
+      "dinner_items": [],
+      "snacks_items": [
+       "toast",
+       "chai"
+      ],
+      "skipped_meals": [
+       "breakfast"
+      ],
+      "sleep": "She slept late, so her sleep was not good.",
+      "hydration_activity": "Unknown",
+      "concerns": [
+       "fatigue"
+      ],
+      "vitality_score": 75,
+      "mobility_issues": [],
+      "fluid_intake_mentioned": null,
+      "social_isolation_check": null,
+      "dynamic_reschedule": null,
+      "invalid_conversation_retry_scheduled": null
+     },
+     "trend": {
+      "mood_score": 4,
+      "nutrition_score": 0,
+      "medication_score": 1.0,
+      "sleep_score": 2,
+      "concerns_count": 1
+     },
+     "translations": {
+      "hi-IN": {
+       "summary": "Sunita जी ने mention किया कि कल guests के आने की वजह से उन्हें थोड़ी tired feel हो रही थी। उन्होंने यह भी बताया कि वे late सोती थीं, इसलिए उनकी sleep अच्छी नहीं थी, और उन्होंने last night अपनी blood pressure tablet ले ली थी।",
+       "concerns": [
+        "Fatigue"
+       ]
+      },
+      "bn-IN": {
+       "summary": "Sunita ji mention করেছিলেন, কাল guests-রা তাদের বাড়িতে এসেছিল বলে একটু tired feel করছেন। তিনি আরও বলেছিলেন যে, তিনি late sleep করেছিলেন, তাই sleep ভালো ছিল না। আর last night blood pressure tablet-ও নিয়েছিলেন।",
+       "concerns": [
+        "Fatigue"
+       ]
+      },
+      "ta-IN": {
+       "summary": "Sunita ji, நேத்து guests வந்ததால கொஞ்சம் tired-ஆ feel பண்றேன்னு சொன்னாங்க. அவங்க காலையில late-ஆ தான் எழுந்திருக்காங்கன்னும், அதனால அவங்க sleep நல்லா இல்லன்னும் சொன்னாங்க. அப்புறம் last night blood pressure tablet-ம் எடுத்தாங்கன்னும் சொன்னாங்க.",
+       "concerns": [
+        "Fatigue-ஆ இருக்கு"
+       ]
+      },
+      "te-IN": {
+       "summary": "Sunita గారు, నిన్న guests వచ్చినందువల్ల కొంచెం tired feel అవుతున్నానని చెప్పారు. ఆవిడ late-గా నిద్రలేచారని, అందుకని sleep అంత బాగాలేదని, నిన్న రాత్రి blood pressure tablet తీసుకున్నారని కూడా చెప్పారు.",
+       "concerns": [
+        "FATIGUE"
+       ]
+      },
+      "mr-IN": {
+       "summary": "Sunita जींनी mention केले की काल guests त्यांच्या घरी आले म्हणून त्यांना थोडे tired वाटले. तिने हे पण सांगितले की ती उशीरा उठली होती, त्यामुळे तिचा sleep चांगला नव्हता आणि तिने काल रात्री blood pressure tablet घेतली होती.",
+       "concerns": [
+        "थकवा"
+       ]
+      },
+      "gu-IN": {
+       "summary": "Sunita ji-એ mention કર્યું કે ગઈ કાલે guests આવવાના કારણે એ થોડી tired feel કરી રહી હતી. એણે એમ પણ note કર્યું કે એ late sleep કરતી હતી, એટલે એની sleep સારી નહોતી, અને એણે last night blood pressure tablet લીધી હતી.",
+       "concerns": [
+        "થાક"
+       ]
+      },
+      "kn-IN": {
+       "summary": "Sunita ji, guests ನಿನ್ನೆ ಅವರ ಮನೆಗೆ ಬಂದಿದ್ದರಿಂದ ಸ್ವಲ್ಪ tired feel ಮಾಡ್ತಿದ್ದೀನಿ ಅಂತ ಹೇಳಿದ್ರು. ಅವರು late sleep ಮಾಡಿದ್ರು ಅಂತ ಹೇಳಿದ್ರು, so sleep ಸರಿಯಾಗಿ ಆಗಿರ್ಲಿಲ್ಲ, and last night blood pressure tablet ತಗೊಂಡ್ರು ಅಂತ ಹೇಳಿದ್ರು.",
+       "concerns": [
+        "FATIGUE"
+       ]
+      },
+      "ml-IN": {
+       "summary": "Sunita ji, guests ഇന്നലെ വന്നത് കൊണ്ട് കുറച്ച് tired ആയി feel ചെയ്തെന്ന് പറഞ്ഞു. അവർ പറഞ്ഞത്, അവർ late ആയിട്ടാണ് ഉറങ്ങിയതെന്നാണ്, അതുകൊണ്ട് sleep നല്ലതായിരുന്നില്ല എന്നും, blood pressure tablet ഇന്നലെ രാത്രി എടുത്തതാ എന്നുമാണ്.",
+       "concerns": [
+        "FATIGUE"
+       ]
+      },
+      "pa-IN": {
+       "summary": "Sunita ਜੀ ਨੇ ਕਿਹਾ ਕਿ ਕੱਲ੍ਹ guests ਦੇ ਆਉਣ ਕਰਕੇ ਥੋੜਾ tired feel ਕਰ ਰਹੀ ਸੀ। ਉਹਨਾਂ ਨੇ ਇਹ ਵੀ ਦੱਸਿਆ ਕਿ ਉਹ late sleep ਕਰਦੀ ਸੀ, ਇਸ ਲਈ ਉਸਦੀ sleep ਵਧੀਆ ਨਹੀਂ ਸੀ, ਅਤੇ ਉਹਨਾਂ ਨੇ last night ਆਪਣੀ blood pressure tablet ਲਈ ਸੀ।",
+       "concerns": [
+        "FATIGUE"
+       ]
+      },
+      "od-IN": {
+       "summary": "Sunita ji କହିଲେ ଯେ ଗତକାଲି guests ଘରକୁ ଆସିବା ଯୋଗୁଁ ସେ ଟିକେ tired feel କରୁଥିଲେ। ସେ ଏହା ବି କହିଲେ ଯେ ସେ late sleep କରିଥିଲେ, ତେଣୁ ତାଙ୍କର sleep ଭଲ ନଥିଲା, ଏବଂ ସେ ଗତକାଲି ରାତିରେ blood pressure tablet ନେଇଥିଲେ।",
+       "concerns": [
+        "କ୍ଲାନ୍ତି"
+       ]
+      },
+      "en-IN": {
+       "summary": "Sunita ji mentioned feeling a little tired because guests came to their home yesterday. She also noted that she slept late, so her sleep was not good, and she took her blood pressure tablet last night.",
+       "concerns": [
+        "fatigue"
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "meenakshi",
+   "name": "Meenakshi",
+   "child_name": "Karthik",
+   "phone_number": "+919999900002",
+   "language": "ta-IN",
+   "age": 72,
+   "gender": "female",
+   "medical_context": "Loves Carnatic music and her terrace garden.",
+   "daily_call_time": "17:00",
+   "takes_medications": false,
+   "calls": [
+    {
+     "key": "meenakshi-1",
+     "days_ago": 0,
+     "at": "17:00",
+     "transcript": "Assistant: வணக்கம் Meenakshi! நான் Asha, ஒரு AI assistant. Karthik சார்பாக உங்கள் நலம் விசாரிக்க call செய்கிறேன். நீங்கள் எப்படி இருக்கிறீர்கள்?\nUser: இன்று நான் மிகவும் சந்தோஷமாய் இருக்கிறேன். என் மாடியில் மல்லிகை பூத்திருக்கிறது.\nAssistant: மல்லிகை பூத்ததில் ரொம்ப சந்தோஷம் Meenakshi! இன்று காலை உணவுக்கு என்ன சாப்பிட்டீர்கள்?\nUser: காலையில நான் இட்லி சாப்பிட்டேன். மதியம் சாம்பார் சாதமும் beans கூட்டுமா சாப்பிட்டேன்.\nAssistant: சாப்பாடு நல்லா இருந்திருக்கு. இன்று ஏதாவது activity அல்லது நடமாட்டம் இருந்ததா?\nUser: நான் நன்றாகத் தூங்கினேன். சாயங்காலம் என் தங்கச்சியுடன் ஒரு இசை நிகழ்ச்சிக்குப் போகிறேன்.\nAssistant: Carnatic music நிகழ்ச்சிக்கு போவது ரொம்ப சந்தோஷம் Meenakshi! இன்று வேறு ஏதாவது activity இருந்ததா?\nUser: சரி, நான் தயாராக வேண்டும். போய்க்கொண்டே இருக்கிறேன். வணக்கம்.\nAssistant: சரி Meenakshi, நிகழ்ச்சி சிறப்பாக நடக்கட்டும். வணக்கம்!",
+     "log": {
+      "status": "completed",
+      "attempt_count": 1,
+      "is_ad_hoc": false,
+      "summary": "Meenakshi is feeling very happy today because her jasmine has bloomed on the terrace. She is looking forward to attending a Carnatic music event with her sister this evening.",
+      "failure_reason": null,
+      "mood": "very happy",
+      "medicine_status": "unknown",
+      "medicines_taken": [],
+      "medicines_pending": [],
+      "breakfast_items": [
+       "idli"
+      ],
+      "lunch_items": [
+       "sambar rice",
+       "beans kootu"
+      ],
+      "dinner_items": [],
+      "snacks_items": [],
+      "skipped_meals": [],
+      "sleep": "slept well",
+      "hydration_activity": "Meenakshi is going to a music concert with her sister this evening.",
+      "concerns": [],
+      "vitality_score": 100,
+      "mobility_issues": [],
+      "fluid_intake_mentioned": null,
+      "social_isolation_check": "attending a Carnatic music event with her sister this evening",
+      "dynamic_reschedule": null,
+      "invalid_conversation_retry_scheduled": null
+     },
+     "trend": {
+      "mood_score": 4,
+      "nutrition_score": 2,
+      "medication_score": null,
+      "sleep_score": 4,
+      "concerns_count": 0
+     },
+     "translations": {
+      "hi-IN": {
+       "summary": "Meenakshi आज बहुत happy feel कर रही है क्योंकि उसकी terrace पर jasmine bloom हो गई है। वह आज शाम अपनी sister के साथ एक Carnatic music event attend करने के लिए excited है।",
+       "concerns": []
+      },
+      "bn-IN": {
+       "summary": "Meenakshi আজকে খুব happy feel করছে, কারণ terrace-এ তার jasmine-এর ফুল ফুটে গেছে। আজ evening-এ, উনি sister-এর সাথে একটা Carnatic music event-এ attend করার জন্য excited.",
+       "concerns": []
+      },
+      "ta-IN": {
+       "summary": "Meenakshi-க்கு இன்னைக்கு ரொம்ப சந்தோஷமா இருக்கு. ஏன்னா, terrace-ல அவங்க jasmine bloom ஆகிடுச்சு. அவங்க இன்னைக்கு evening அவங்க sister-கூட ஒரு Carnatic music event-க்கு attend பண்ணப் பாக்குறாங்க.",
+       "concerns": []
+      },
+      "te-IN": {
+       "summary": "Meenakshi-కి ఈ రోజు చాలా happy-గా ఉంది, ఎందుకంటే terrace మీద jasmine మొలిగింది. ఈ evening ఆవిడ sister-తో కలిసి ఒక Carnatic music event-కి attend అవ్వడానికి ఎదురు చూస్తోంది.",
+       "concerns": []
+      },
+      "mr-IN": {
+       "summary": "आज Meenakshi खूप happy feel करतेय कारण terrace-वर तिचे jasmine bloom झाले आहे. ती आज संध्याकाळी तिच्या sister-सोबत Carnatic music event-ला attend करण्यासाठी excited आहे.",
+       "concerns": []
+      },
+      "gu-IN": {
+       "summary": "Meenakshi આજે બહુ happy feel કરી રહી છે કારણ કે એના terrace પર jasmine bloom થઈ ગઈ છે. એ આજે evening-માં એની sister સાથે Carnatic music event attend કરવા માટે excited છે.",
+       "concerns": []
+      },
+      "kn-IN": {
+       "summary": "Meenakshi ಇವತ್ತು ತುಂಬಾ happy feel ಮಾಡ್ತಿದ್ದಾರೆ, ಯಾಕಂದ್ರೆ ಅವರ terrace-ನಲ್ಲಿ jasmine bloom ಆಗಿದೆ. ಅವರು ಈ evening ತಮ್ಮ sister ಜೊತೆ Carnatic music event-ಗೆ attend ಮಾಡೋದಕ್ಕೆ ತುಂಬಾ excited ಆಗಿ ಇದ್ದಾರೆ.",
+       "concerns": []
+      },
+      "ml-IN": {
+       "summary": "Meenakshi ഇന്ന് terrace-ൽ jasmine bloom ആയതുകൊണ്ട് വളരെ happy ആണ്. ഈ evening, അവരുടെ sister-നൊപ്പം ഒരു Carnatic music event-ൽ attend ചെയ്യാൻ അവർ ആഗ്രഹിക്കുന്നു.",
+       "concerns": []
+      },
+      "pa-IN": {
+       "summary": "Meenakshi ਅੱਜ ਬਹੁਤ happy feel ਕਰ ਰਹੀ ਹੈ ਕਿਉਂਕਿ ਉਸਦੀ jasmine terrace 'ਤੇ bloom ਹੋ ਗਈ ਹੈ। ਉਹ ਅੱਜ ਸ਼ਾਮ ਨੂੰ ਆਪਣੀ sister ਨਾਲ Carnatic music event attend ਕਰਨ ਲਈ excited ਹੈ।",
+       "concerns": []
+      },
+      "od-IN": {
+       "summary": "Meenakshi ଆଜି ବହୁତ happy feel କରୁଛି କାରଣ ତା'ର terrace-ରେ jasmine ଫୁଟିଛି। ସେ ଆଜି ସନ୍ଧ୍ୟାରେ ତାଙ୍କ sister ସହିତ Carnatic music event attend କରିବାକୁ ଅପେକ୍ଷା କରିଛନ୍ତି।",
+       "concerns": []
+      },
+      "en-IN": {
+       "summary": "Meenakshi is feeling very happy today because her jasmine has bloomed on the terrace. She is looking forward to attending a Carnatic music event with her sister this evening.",
+       "concerns": []
+      }
+     }
+    },
+    {
+     "key": "meenakshi-2",
+     "days_ago": 1,
+     "at": "17:00",
+     "transcript": "Assistant: வணக்கம் Meenakshi! நான் Asha, ஒரு AI assistant. Karthik சார்பாக உங்கள் நலம் விசாரிக்க call செய்கிறேன். நீங்கள் எப்படி இருக்கிறீர்கள்?\nUser: நான் நன்றாக இருக்கிறேன். காலையில் முழுவதும் தோட்டத்தில் வேலை செய்தேன்.\nAssistant: தோட்டத்தில் வேலை செய்தது நல்ல விஷயம். இன்று காலை உணவாக என்ன சாப்பிட்டீர்கள்?\nUser: காலையில தோசை சாப்பிட்டேன். மதியம் சோறு சாப்பிட்டேன். ராத்திரி நல்லா தூங்கினேன்.\nAssistant: நல்லா தூங்கினது மகிழ்ச்சி. இன்று வேறு ஏதாவது activity செய்தீர்களா?\nUser: அதுவே போதும். விடைபெறுகிறேன். வணக்கம்.\nAssistant: சரி, கவனமாக இருங்கள். வணக்கம்!",
+     "log": {
+      "status": "completed",
+      "attempt_count": 1,
+      "is_ad_hoc": false,
+      "summary": "Meenakshi is doing well today and spent the morning working in her terrace garden. She ate dosa for breakfast and rice for lunch, and she slept well last night.",
+      "failure_reason": null,
+      "mood": "doing well",
+      "medicine_status": "unknown",
+      "medicines_taken": [],
+      "medicines_pending": [],
+      "breakfast_items": [
+       "dosa"
+      ],
+      "lunch_items": [
+       "rice"
+      ],
+      "dinner_items": [],
+      "snacks_items": [],
+      "skipped_meals": [],
+      "sleep": "slept well",
+      "hydration_activity": "Parent said she was fine and worked in the garden all morning.",
+      "concerns": [],
+      "vitality_score": 100,
+      "mobility_issues": [],
+      "fluid_intake_mentioned": null,
+      "social_isolation_check": null,
+      "dynamic_reschedule": null,
+      "invalid_conversation_retry_scheduled": null
+     },
+     "trend": {
+      "mood_score": 4,
+      "nutrition_score": 2,
+      "medication_score": null,
+      "sleep_score": 4,
+      "concerns_count": 0
+     },
+     "translations": {
+      "hi-IN": {
+       "summary": "Meenakshi आज बिल्कुल ठीक हैं और सुबह अपनी terrace garden में काम कर रही थीं। उसने breakfast में dosa खाया और lunch में rice, और last night अच्छी नींद आई।",
+       "concerns": []
+      },
+      "bn-IN": {
+       "summary": "Meenakshi আজকে ভালো আছেন, আর morning-টা terrace garden-এ কাজ করে কাটিয়েছেন। তিনি breakfast-এ dosa আর lunch-এ rice খেয়েছেন, আর last night ভালো ঘুমিয়েছেন।",
+       "concerns": []
+      },
+      "ta-IN": {
+       "summary": "Meenakshi இன்னைக்கு நல்லா இருக்காங்க. Morning-ல அவங்க terrace garden-ல work பண்ணிட்டு இருந்தாங்க. அவங்க breakfast-க்கு dosa-வும், lunch-க்கு rice-ம் சாப்பிட்டாங்க, நேத்து night நல்லா sleep பண்ணாங்க.",
+       "concerns": []
+      },
+      "te-IN": {
+       "summary": "Meenakshi ఈ రోజు బాగానే ఉన్నారు, morning అంతా terrace garden-లో పనిచేసి, ఆడుకున్నారు. ఆవిడ breakfast-లో dosa, lunch-లో rice తిన్నారు, నిన్న రాత్రి బాగా నిద్రపోయారు.",
+       "concerns": []
+      },
+      "mr-IN": {
+       "summary": "मीनाक्षी आज ठीक आहे आणि सकाळी तिच्या terrace garden-मध्ये काम करत होती. तीने breakfast-मध्ये dosa आणि lunch-मध्ये rice खाल्ले आणि काल रात्री नीट झोपली.",
+       "concerns": []
+      },
+      "gu-IN": {
+       "summary": "Meenakshi આજે બહુ જ સારું કરી રહી છે અને morning-માં એના terrace garden-માં કામ કરતી હતી. એણે breakfast-માં dosa ખાધી અને lunch-માં rice ખાધી, અને ગઈ કાલે રાત્રે એણે સારી sleep લીધી.",
+       "concerns": []
+      },
+      "kn-IN": {
+       "summary": "Meenakshi ಇವತ್ತು ಚೆನ್ನಾಗಿದ್ದಾರೆ, morning-ನ ತಮ್ಮ terrace garden-ನಲ್ಲಿ work ಮಾಡ್ತಾ ಕಳೆದ್ರು. ಅವರು breakfast-ಗೆ dosa ತಿಂದ್ರು, lunch-ಗೆ rice ತಿಂದ್ರು, and last night ಚೆನ್ನಾಗಿ sleep ಮಾಡಿದ್ರು.",
+       "concerns": []
+      },
+      "ml-IN": {
+       "summary": "Meenakshi ഇന്ന് നന്നായിട്ട് ഉണ്ട്, morning മുഴുവൻ terrace garden-ൽ work ചെയ്തു. അവർ breakfast-ന് dosa-യും, lunch-ന് rice-ഉം കഴിച്ചു, last night നന്നായി sleep ചെയ്തിട്ടുമുണ്ട്.",
+       "concerns": []
+      },
+      "pa-IN": {
+       "summary": "Meenakshi ਅੱਜ ਠੀਕ ਹੈ ਤੇ morning ਆਪਣੀ terrace garden ਵਿੱਚ ਕੰਮ ਕਰਦੀ ਰਹੀ। ਉਹਨੇ breakfast ਵਿੱਚ dosa ਖਾਧਾ ਤੇ lunch ਵਿੱਚ rice ਖਾਧਾ, ਤੇ last night ਉਹਨੇ ਚੰਗੀ sleep ਲਈ।",
+       "concerns": []
+      },
+      "od-IN": {
+       "summary": "Meenakshi ଆଜି ଭଲ ଅଛନ୍ତି ଏବଂ ସକାଳ ସମୟଟା ତାଙ୍କ terrace garden-ରେ କାମ କରି ବିତାଇଲେ। ସେ breakfast-ରେ dosa ଖାଇଲେ, lunch-ରେ rice ଖାଇଲେ, ଆଉ ଗତକାଲି ରାତିରେ ଭଲରେ ଶୋଇଥିଲେ।",
+       "concerns": []
+      },
+      "en-IN": {
+       "summary": "Meenakshi is doing well today and spent the morning working in her terrace garden. She ate dosa for breakfast and rice for lunch, and she slept well last night.",
+       "concerns": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "basanti",
+   "name": "Basanti",
+   "child_name": "Ananya",
+   "phone_number": "+919999900003",
+   "language": "od-IN",
+   "age": 70,
+   "gender": "female",
+   "medical_context": "Diabetes. Saw the doctor this week.",
+   "daily_call_time": "09:45",
+   "calls": [
+    {
+     "key": "basanti-1",
+     "days_ago": 0,
+     "at": "09:45",
+     "transcript": "Assistant: ନମସ୍କାର Basanti! ମୁଁ Asha, ଜଣେ AI assistant। Ananya-ଙ୍କ ତରଫରୁ ଆପଣଙ୍କ ଭଲମନ୍ଦ ବୁଝିବା ପାଇଁ call କରୁଛି। ଆପଣ କେମିତି ଅଛନ୍ତି?\nUser: ମୁଁ ଭଲ ଅଛି। ରାତିରେ ଭଲରେ ଶୋଇଲି ଆଉ ସକାଳେ କ୍ଷୀର ସହିତ ଚୁଡ଼ା ଖାଇଲି।\nAssistant: ଭଲ କଥା। ଏବେ କୁହନ୍ତୁ, ରାତିରେ dinner ପରେ Metformin ନେଇଥିଲେ ତ?\nUser: ହଁ, ଗତକାଲି ରାତିରେ dinner ପରେ ମୁଁ Metformin ନେଇଥିଲି।\nAssistant: ଠିକ୍ ଅଛି। ଆଉ ଆଜି ସକାଳେ breakfast ପରେ Amlodipine ନେଇଥିଲେ କି?\nUser: ନା, ଏପର୍ଯ୍ୟନ୍ତ ସେଇଟା ନେଇନି। ଭୁଲି ଯାଇଥିଲି, ଏବେ ନେଉଛି।\nAssistant: ବ୍ୟସ୍ତ ହୁଅନ୍ତୁ ନାହିଁ, କିନ୍ତୁ ଏବେ ନେବା ପୂର୍ବରୁ ନିଜ doctor-ଙ୍କ ସହ ଥରେ ପଚାରି ନିଅନ୍ତୁ। ଆଜି ସକାଳେ breakfast ପରେ ଏଇଟା ନେବାର ଥିଲା, ମନେ ଅଛି ତ?\nUser: ଠିକ୍ ଅଛି, ଆଜି ପାଇଁ ଏତିକି, ନମସ୍କାର।\nAssistant: ଠିକ୍ ଅଛି Basanti, ନିଜର ଧ୍ୟାନ ରଖିବେ। ପରେ କଥା ହେବା। ନମସ୍କାର!",
+     "log": {
+      "status": "completed",
+      "attempt_count": 1,
+      "is_ad_hoc": false,
+      "summary": "Basanti is doing well and slept soundly last night. She had chuda with milk for breakfast today and took her Metformin after dinner last night, though she forgot to take her Amlodipine this morning.",
+      "failure_reason": null,
+      "mood": "doing well",
+      "medicine_status": "partial",
+      "medicines_taken": [
+       "Metformin"
+      ],
+      "medicines_pending": [
+       "Amlodipine"
+      ],
+      "breakfast_items": [
+       "chuda with milk"
+      ],
+      "lunch_items": [],
+      "dinner_items": [],
+      "snacks_items": [],
+      "skipped_meals": [],
+      "sleep": "slept well",
+      "hydration_activity": "Unknown",
+      "concerns": [],
+      "vitality_score": 85,
+      "mobility_issues": [],
+      "fluid_intake_mentioned": null,
+      "social_isolation_check": null,
+      "dynamic_reschedule": null,
+      "invalid_conversation_retry_scheduled": null
+     },
+     "trend": {
+      "mood_score": 4,
+      "nutrition_score": 1,
+      "medication_score": 0.5,
+      "sleep_score": 4,
+      "concerns_count": 0
+     },
+     "translations": {
+      "hi-IN": {
+       "summary": "Basanti बिल्कुल ठीक हैं और last night अच्छी नींद सोईं। आज breakfast में उन्होंने milk के साथ chuda लिया और last night dinner के बाद Metformin लिया, though आज सुबह उन्होंने Amlodipine लेना भूल गई।",
+       "concerns": []
+      },
+      "bn-IN": {
+       "summary": "Basanti ভালো আছেন, আর last night ভালো ঘুমিয়েছেন। আজ breakfast-এ উনি milk-এর সাথে chuda খেয়েছেন, আর last night dinner-এর পর Metformin নিয়েছেন। তবে আজ সকালে উনি Amlodipine-টা নিতে ভুলে গেছেন।",
+       "concerns": []
+      },
+      "ta-IN": {
+       "summary": "Basanti நல்லா இருக்காங்க, நேத்து night நல்லாத் தூக்கம். இன்னைக்கு breakfast-க்கு அவங்க milk-ஓட chuda சாப்பிட்டாங்க. நேத்து night dinner-க்கு அப்புறம் Metformin எடுத்தாங்க. ஆனா, இந்த morning Amlodipine எடுத்துக்க மறந்துட்டாங்க.",
+       "concerns": []
+      },
+      "te-IN": {
+       "summary": "Basanti బాగున్నారట, నిన్న రాత్రి బాగా నిద్రపోయారట. ఈరోజు breakfast-లో ఆవిడ milk-తో chuda తీసుకున్నారు. నిన్న రాత్రి dinner తర్వాత Metformin తీసుకున్నారు. కానీ ఈ ఉదయం Amlodipine తీసుకోవడం మర్చిపోయారు.",
+       "concerns": []
+      },
+      "mr-IN": {
+       "summary": "Basanti बरी आहे आणि काल रात्री नीट झोपली होती. आज तिने breakfast-मध्ये दूध-सोबत chuda घेतला आणि काल रात्री dinner-नंतर Metformin घेतली, पण आज सकाळी ती तिचा Amlodipine घ्यायला विसरली.",
+       "concerns": []
+      },
+      "gu-IN": {
+       "summary": "Basanti મજામાં છે અને ગઈ કાલે રાત્રે સારી રીતે sleep કરી. આજે એણે breakfast-માં દૂધ સાથે chuda લીધો અને ગઈ કાલે રાત્રે dinner પછી એણે Metformin લીધી, પણ એણે આજે સવારે Amlodipine લેવાનું ભૂલી ગઈ.",
+       "concerns": []
+      },
+      "kn-IN": {
+       "summary": "ಬಸಂತ್ರಿ ಚೆನ್ನಾಗಿದ್ದಾರೆ, last night ಚೆನ್ನಾಗಿ ನಿದ್ದೆ ಮಾಡಿದ್ರು. ಅವರು ಇವತ್ತು breakfast-ಗೆ milk ಜೊತೆ chuda ತಗೊಂಡ್ರು, last night dinner ಆದ್ಮೇಲೆ Metformin ತಗೊಂಡ್ರು, though ಈ morning Amlodipine ತಗೊಳ್ಳೋದನ್ನ ಮರೆತುಬಿಟ್ಟಿದ್ರು.",
+       "concerns": []
+      },
+      "ml-IN": {
+       "summary": "Basanti നന്നായിട്ട് ഉണ്ട്, last night soundly sleep ചെയ്തു. ഇന്ന് breakfast-ന് milk-ഉള്ള chuda ആയിരുന്നു, last night dinner കഴിഞ്ഞപ്പോൾ Metformin എടുത്തു, പക്ഷേ ഇന്ന് രാവിലെ Amlodipine എടുക്കാൻ മറന്നു പോയി.",
+       "concerns": []
+      },
+      "pa-IN": {
+       "summary": "Basanti ਠੀਕ ਹੈ ਤੇ last night ਚੰਗੀ ਤਰ੍ਹਾਂ ਸੌਂ ਗਈ। ਅੱਜ breakfast ਵਿੱਚ ਉਹਨਾਂ ਨੇ milk ਦੇ ਨਾਲ chuda ਲਿਆ ਤੇ last night dinner ਤੋਂ ਬਾਅਦ Metformin ਲਈ ਸੀ, though ਉਹਨਾਂ ਨੇ ਅੱਜ ਸਵੇਰੇ Amlodipine ਲੈਣਾ ਭੁੱਲ ਗਈ।",
+       "concerns": []
+      },
+      "od-IN": {
+       "summary": "ବସନ୍ତୀ ଭଲ ଅଛନ୍ତି ଏବଂ ଗତକାଲି ରାତିରେ ଭଲ ଭାବରେ ଶୋଇଥିଲେ। ସେ ଆଜି breakfast-ରେ milk ସହିତ chuda ଖାଇଥିଲେ ଏବଂ ଗତକାଲି ରାତିରେ dinner ପରେ Metformin ନେଇଥିଲେ, ଯଦିଓ ସେ ଆଜି ସକାଳେ Amlodipine ନେବା ଭୁଲି ଯାଇଥିଲେ।",
+       "concerns": []
+      },
+      "en-IN": {
+       "summary": "Basanti is doing well and slept soundly last night. She had chuda with milk for breakfast today and took her Metformin after dinner last night, though she forgot to take her Amlodipine this morning.",
+       "concerns": []
+      }
+     }
+    },
+    {
+     "key": "basanti-2",
+     "days_ago": 1,
+     "at": "09:45",
+     "transcript": "Assistant: ନମସ୍କାର Basanti! ମୁଁ Asha, ଜଣେ AI assistant। Ananya-ଙ୍କ ତରଫରୁ ଆପଣଙ୍କ ଭଲମନ୍ଦ ବୁଝିବା ପାଇଁ call କରୁଛି। ଆପଣ କେମିତି ଅଛନ୍ତି?\nUser: ମୁଁ ଭଲ ଅଛି। Doctor କାଲି ମୋତେ ନୂଆ ଔଷଧ ଦେଲେ।\nAssistant: ଶୁଣି ଖୁସି ଲାଗିଲା ଯେ ଆପଣ ଭଲ ଅଛନ୍ତି। Doctor ଦେଇଥିବା ନୂଆ ଔଷଧ ବିଷୟରେ ପରେ ପଚାରିବି। ଏବେ ଆପଣଙ୍କର sleep କେମିତି ଥିଲା? ରାତିରେ ଭଲରେ ଶୋଇପାରିଥିଲେ ତ?\nUser: ମୁଁ ଭଲରେ ଶୋଇଲି। ଆଜି ସକାଳେ ମୁଁ କ୍ଷୀର ଓ କଦଳୀ ସହିତ ଚୁଡ଼ା ଖାଇଲି।\nAssistant: ବଢିଆ। କ୍ଷୀର ଓ କଦଳୀ ସହିତ ଚୁଡ଼ା ଖାଇବା ବହୁତ ଭଲ। ଏବେ lunch ବିଷୟରେ କହନ୍ତୁ, ଆଜି କ'ଣ ଖାଇଛନ୍ତି?\nUser: ମୁଁ ଏବେ ମନ୍ଦିରକୁ ଯାଉଛି, ବିଦାୟ।\nAssistant: ଠିକ୍ ଅଛି, ଆପଣ ମନ୍ଦିର ଯାଉଛନ୍ତି। ପୁଣି କଥା ହେବା। ଭଲରେ ଯାଆନ୍ତୁ!",
+     "log": {
+      "status": "completed",
+      "attempt_count": 1,
+      "is_ad_hoc": false,
+      "summary": "Basanti is doing well and reported good sleep last night. She mentioned that the doctor gave her a new medicine yesterday.",
+      "failure_reason": null,
+      "mood": "good",
+      "medicine_status": "unknown",
+      "medicines_taken": [],
+      "medicines_pending": [],
+      "breakfast_items": [
+       "milk",
+       "banana",
+       "poha"
+      ],
+      "lunch_items": [],
+      "dinner_items": [],
+      "snacks_items": [],
+      "skipped_meals": [],
+      "sleep": "good",
+      "hydration_activity": "Unknown",
+      "concerns": [],
+      "vitality_score": 100,
+      "mobility_issues": [],
+      "fluid_intake_mentioned": null,
+      "social_isolation_check": null,
+      "dynamic_reschedule": null,
+      "invalid_conversation_retry_scheduled": null
+     },
+     "trend": {
+      "mood_score": 4,
+      "nutrition_score": 1,
+      "medication_score": null,
+      "sleep_score": 4,
+      "concerns_count": 0
+     },
+     "translations": {
+      "hi-IN": {
+       "summary": "Basanti ठीक हैं और कल रात अच्छी sleep ली। उन्होंने बताया कि doctor ने उन्हें कल एक नई medicine दी थी।",
+       "concerns": []
+      },
+      "bn-IN": {
+       "summary": "Basanti ভালো আছেন, আর last night ভালো ঘুমের কথা জানিয়েছেন। তিনি বলেছিলেন যে, doctor তাঁকে কাল একটা new medicine দিয়েছেন।",
+       "concerns": []
+      },
+      "ta-IN": {
+       "summary": "Basanti நல்லா இருக்காங்க, நேத்து night நல்லாத் தூக்கம்னு சொல்லிருக்காங்க. Doctor நேத்து அவங்களுக்கு ஒரு new medicine கொடுத்தாருன்னு அவங்க சொன்னாங்க.",
+       "concerns": []
+      },
+      "te-IN": {
+       "summary": "Basanti బాగున్నారట. నిన్న రాత్రి బాగా నిద్రపోయారట. Doctor నిన్న ఆవిడకి కొత్త medicine ఇచ్చారని చెప్పారు.",
+       "concerns": []
+      },
+      "mr-IN": {
+       "summary": "Basanti ठीक आहे आणि काल रात्री चांगली झोप झाली असे सांगितले. तिने mention केले की doctor-नी तिला काल एक new medicine दिली.",
+       "concerns": []
+      },
+      "gu-IN": {
+       "summary": "Basanti મજામાં છે અને ગઈ કાલે રાત્રે સારી sleep લીધી હતી. એણે કીધું કે doctor-એ એને ગઈ કાલે એક new medicine આપી.",
+       "concerns": []
+      },
+      "kn-IN": {
+       "summary": "ಬಸಂತ್ರಿ ಚೆನ್ನಾಗಿದ್ದಾರೆ, last night ಚೆನ್ನಾಗಿ sleep ಮಾಡಿದ್ರು ಅಂತ report ಮಾಡಿದ್ದಾರೆ. Doctor ನಿನ್ನೆ ಅವರಿಗೆ ಹೊಸ medicine ಕೊಟ್ಟಿದ್ರು ಅಂತ ಅವರು ಹೇಳಿದ್ರು.",
+       "concerns": []
+      },
+      "ml-IN": {
+       "summary": "Basanti നന്നായിട്ട് ഉണ്ട്, last night നല്ല sleep ആയിരുന്നു എന്നാണ് report. Doctor ഇന്നലെ ഒരു new medicine തന്നു എന്നാണ് അവർ പറഞ്ഞത്.",
+       "concerns": []
+      },
+      "pa-IN": {
+       "summary": "Basanti ਠੀਕ ਹੈ ਤੇ last night ਚੰਗੀ sleep ਲਈ report ਕੀਤੀ। ਉਹਨੇ ਦੱਸਿਆ ਕਿ doctor ਨੇ ਕੱਲ੍ਹ ਉਹਨਾਂ ਨੂੰ ਇੱਕ ਨਵੀਂ medicine ਦਿੱਤੀ ਸੀ।",
+       "concerns": []
+      },
+      "od-IN": {
+       "summary": "ବସନ୍ତୀ ଭଲ ଅଛନ୍ତି ଏବଂ ଗତକାଲି ରାତିରେ ଭଲ ନିଦ ହୋଇଥିଲା ବୋଲି କହିଛନ୍ତି। ସେ କହିଲେ ଯେ doctor ତାଙ୍କୁ କାଲି ନୂଆ medicine ଦେଇଥିଲେ।",
+       "concerns": []
+      },
+      "en-IN": {
+       "summary": "Basanti is doing well and reported good sleep last night. She mentioned that the doctor gave her a new medicine yesterday.",
+       "concerns": []
+      }
+     }
+    }
+   ],
+   "document": {
+    "picture": "/demo/prescription.png",
+    "draft": {
+     "medicines": [
+      {
+       "name": "Metformin",
+       "strength": "500 mg",
+       "frequency": "0-0-1",
+       "food": "After food",
+       "duration": "30 days",
+       "unsure": [
+        "frequency"
+       ],
+       "slots": [
+        "after_dinner"
+       ],
+       "timing_note": "",
+       "days": 30
+      },
+      {
+       "name": "Amlodipine",
+       "strength": "5 mg",
+       "frequency": "OD (morning)",
+       "food": "After food",
+       "duration": "30 days",
+       "unsure": [],
+       "slots": [
+        "after_breakfast"
+       ],
+       "timing_note": "",
+       "days": 30
+      },
+      {
+       "name": "Paracetamol",
+       "strength": "650 mg",
+       "frequency": "SOS",
+       "food": "After food",
+       "duration": "5 days",
+       "unsure": [],
+       "slots": [],
+       "timing_note": "as_needed",
+       "days": 5
+      }
+     ],
+     "follow_up": {
+      "printed": "after one month",
+      "date": null,
+      "note": "Come again after one month with a fasting sugar report.",
+      "unsure": false
+     },
+     "partial": false
+    }
+   }
+  }
+ ],
+ "phrases": {
+  "Did you take your evening medicine after dinner?": {
+   "hi-IN": "क्या आपने dinner के बाद अपनी evening medicine ली?",
+   "bn-IN": "আপনি কি dinner-এর পর evening medicine-টা নিয়েছেন?",
+   "ta-IN": "Dinner-க்கு அப்புறம் evening medicine-அ நீங்க எடுத்தீங்களா?",
+   "te-IN": "Dinner తర్వాత మీరు evening medicine తీసుకున్నారా?",
+   "mr-IN": "तुम्ही dinner नंतर evening medicine घेतली का?",
+   "gu-IN": "શું તમે dinner પછી evening medicine લીધી હતી?",
+   "kn-IN": "Dinner ಆದ್ಮೇಲೆ ನೀವು evening medicine ತಗೊಂಡ್ರಾ?",
+   "ml-IN": "Dinner കഴിഞ്ഞിട്ട് evening medicine എടുത്തോ?",
+   "pa-IN": "ਕੀ ਤੁਸੀਂ dinner ਤੋਂ ਬਾਅਦ ਆਪਣੀ evening medicine ਲਈ ਸੀ?",
+   "od-IN": "ଆପଣ dinner ପରେ ଆପଣଙ୍କର evening medicine-ଟା ନେଇଥିଲେ କି?"
+  },
+  "How is your knee today? Does it still hurt when you climb stairs?": {
+   "hi-IN": "आज आपकी knee कैसी है? क्या अभी भी stairs climb करते time आपको pain होता है?",
+   "bn-IN": "আজকে আপনার knee কেমন? আপনি কি এখনও সিঁড়ি चढার সময় ব্যথা পান?",
+   "ta-IN": "உங்க knee இன்னைக்கு எப்படி இருக்கு? இன்னும் stairs ஏறும்போது வலிக்குதா?",
+   "te-IN": "ఈ రోజు మీ knee ఎలా ఉంది? మీరు మెట్లు ఎక్కుతున్నప్పుడు ఇంకా pain ఉందా?",
+   "mr-IN": "आज तुमचा knee कसा आहे? तुम्हाला अजूनही stairs चढताना pain होतो का?",
+   "gu-IN": "આજે તમારું knee કેવું છે? શું હજુ પણ stairs climb કરવાથી pain થાય છે?",
+   "kn-IN": "ನಿಮ್ಮ knee ಇವತ್ತು ಹೇಗಿದೆ? ನೀವು ಮೆಟ್ಟಿಲು ಹತ್ತೋವಾಗ ಇನ್ನೂ ನೋಡ್ತೀರಾ?",
+   "ml-IN": "ഇന്ന് നിങ്ങളുടെ knee എങ്ങനെയുണ്ട്? താങ്കൾക്ക് ഇപ്പോഴും stairs climb ചെയ്യാൻ pain ഉണ്ടോ?",
+   "pa-IN": "ਅੱਜ ਤੁਹਾਡਾ knee ਕਿੱਦਾਂ ਹੈ? ਕੀ ਤੁਹਾਨੂੰ ਅਜੇ ਵੀ stairs ਚੜ੍ਹਨ ਵਿੱਚ ਦਰਦ ਹੁੰਦਾ ਹੈ?",
+   "od-IN": "ଆଜି ଆପଣଙ୍କର knee କେମିତି ଅଛି? ଆପଣ ସିଡ଼ି ଚଢ଼ିଲା ବେଳେ ଏବେ ବି କଷ୍ଟ ହେଉଛି କି?"
+  },
+  "I will call you after work. What did you cook today?": {
+   "hi-IN": "मैं आपको work के बाद call करूँगी। आज आपने क्या बनाया?",
+   "bn-IN": "আমি আপনাকে work-এর পরে call করবো। আজকে আপনি কী রান্না করেছেন?",
+   "ta-IN": "நான் work முடிச்சிட்டு உங்களுக்கு call பண்றேன். இன்னைக்கு நீங்க என்ன cook பண்ணீங்க?",
+   "te-IN": "Work తర్వాత మీకు call చేస్తాను. ఈ రోజు ఏం తిన్నారు?",
+   "mr-IN": "मी तुम्हाला work नंतर call करेन. आज तुम्ही काय बनवले?",
+   "gu-IN": "હું તમને work પછી call કરીશ. આજે તમે શું બનાવ્યું?",
+   "kn-IN": "Work ಆದ್ಮೇಲೆ ನಾನು ನಿಮಗೆ call ಮಾಡ್ತೀನಿ. ನೀವು ಇವತ್ತು ಏನು cook ಮಾಡಿದ್ರಿ?",
+   "ml-IN": "Work കഴിഞ്ഞിട്ട് ഞാൻ താങ്കളെ call ചെയ്യാം. ഇന്ന് എന്താ നിങ്ങൾ cook ചെയ്തത്?",
+   "pa-IN": "ਮੈਂ ਤੁਹਾਨੂੰ work ਤੋਂ ਬਾਅਦ call ਕਰ ਲਵਾਂਗੀ। ਕੀ ਤੁਸੀਂ ਅੱਜ ਕੀ cook ਕੀਤਾ?",
+   "od-IN": "ମୁଁ ଆପଣଙ୍କୁ work ପରେ call କରିବି। ଆଜି ଆପଣ କଣ ରାନ୍ଧିଲେ?"
+  }
+ }
+}

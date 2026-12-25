@@ -3,6 +3,8 @@
 import { Languages } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { api } from "@/lib/api";
+import { DEMO_PHRASES } from "@/lib/demo/phrases";
+import { useDemo } from "@/lib/demo/useDemo";
 import { READING_LANGUAGES, languageLabel } from "@/lib/languages";
 import { canTranslate, htmlLang } from "@/lib/translation";
 import { useAttempt } from "@/lib/useAttempt";
@@ -18,6 +20,7 @@ interface Props {
 
 /** What you want to ask, in their language, for your own call. */
 export function TranslateCard({ readingLanguage, theirLanguage }: Props) {
+  const inDemo = useDemo();
   const [text, setText] = useState("");
   // Until a choice is made, both follow your reading language and the person on screen.
   const [chosenFrom, setFrom] = useState<string | null>(null);
@@ -85,6 +88,25 @@ export function TranslateCard({ readingLanguage, theirLanguage }: Props) {
           />
         )}
       </Field>
+      {inDemo && (
+        <div role="group" aria-label="Ready sentences" className="flex flex-col items-start gap-2">
+          <p className="text-sm font-semibold text-slate-700">In the demo, pick one of these:</p>
+          {DEMO_PHRASES.map((phrase) => (
+            <button
+              key={phrase}
+              type="button"
+              className={`${styles.secondary} py-2 text-left`}
+              onClick={() => {
+                setText(phrase);
+                setFrom("en-IN");
+                reset();
+              }}
+            >
+              {phrase}
+            </button>
+          ))}
+        </div>
+      )}
       <button type="submit" className={styles.primary} disabled={state.status === "loading" || !canTranslate(text, from, to)}>
         {state.status === "loading" ? "Translating…" : "Translate"}
       </button>

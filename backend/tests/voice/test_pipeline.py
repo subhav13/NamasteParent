@@ -288,6 +288,27 @@ async def test_the_parent_hears_a_goodbye_when_the_model_hangs_up_silently(sarva
     assert len(sarvam.llm_requests) == 1
 
 
+@pytest.mark.parametrize("empty,said", [(1, "ठीक है जी।"), (2, HINDI.retry)])
+async def test_an_empty_reply_is_asked_for_again_and_never_met_with_silence(sarvam, empty, said):
+    sarvam.llm_replies = [[] for _ in range(empty)] + [text_reply("ठीक है जी।")]
+    async with Harness() as harness:
+        await harness.say()
+        await until(lambda: harness.session.transcript[-1] == f"Assistant: {said}")
+        assert harness.hung_up == 0
+    assert len(sarvam.llm_requests) == 2
+
+
+async def test_a_goodbye_that_answers_a_question_is_not_met_with_silence(sarvam):
+    """Refused once because of its own question, the model tries to hang up again, and again."""
+    sarvam.llm_replies = [tool_reply("end_call", {"reason": "done"}) for _ in range(6)]
+    async with Harness() as harness:
+        harness.session.last_assistant_text = "नाश्ता किया?"
+        await harness.say()
+        await until(lambda: harness.hung_up == 1)
+        assert harness.session.transcript[-1] == f"Assistant: {HINDI.goodbye}"
+    assert len(sarvam.llm_requests) == 2
+
+
 @pytest.mark.parametrize("answer_first", [True, False])
 async def test_an_answer_recorded_while_hanging_up_is_replied_to_once(sarvam, answer_first):
     calls = [metric("sleep"), ("end_call", {"reason": "done"})]

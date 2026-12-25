@@ -14,6 +14,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { ErrorNote, Loading, StatusNote } from "@/components/ui/Feedback";
 import { styles } from "@/components/ui/styles";
 import { api, signOut } from "@/lib/api";
+import { useDemo } from "@/lib/demo/useDemo";
 import { DEFAULT_CALL_LANGUAGE, DEFAULT_READING_LANGUAGE } from "@/lib/languages";
 import type { Parent } from "@/lib/types";
 import { useRequireSession } from "@/lib/useRequireSession";
@@ -22,6 +23,7 @@ type Overlay = { kind: "add" } | { kind: "edit" | "schedule" | "delete"; parent:
 
 export default function DashboardPage() {
   const ready = useRequireSession();
+  const inDemo = useDemo();
   const [parents, setParents] = useState<Parent[] | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -77,9 +79,11 @@ export default function DashboardPage() {
           <Link href="/dashboard/settings" className={styles.quiet}>
             <Settings size={18} aria-hidden="true" /> Settings
           </Link>
-          <button type="button" className={styles.quiet} onClick={signOut}>
-            <LogOut size={18} aria-hidden="true" /> Sign out
-          </button>
+          {!inDemo && (
+            <button type="button" className={styles.quiet} onClick={signOut}>
+              <LogOut size={18} aria-hidden="true" /> Sign out
+            </button>
+          )}
         </nav>
       </header>
 

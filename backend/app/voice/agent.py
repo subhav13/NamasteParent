@@ -180,6 +180,10 @@ async def _load_parent_context(parent_id: str) -> dict:
         context["memory"] = memory.get("rolling_short_term_context") or ""
     except Exception as e:
         logger.warning(f"[Voice] No memory for this call ({type(e).__name__}).")
+    try:
+        context["reminders"] = await database.get_confirmed_reminders(parent_id)
+    except Exception as e:
+        logger.warning(f"[Voice] No medicine reminders for this call ({type(e).__name__}).")
     context["today_metrics"] = await database.get_today_metrics(
         parent_id, context.get("timezone") or "Asia/Kolkata"
     )

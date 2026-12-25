@@ -139,14 +139,17 @@ def merge_reports(old: dict, new: HealthReport) -> HealthReport:
         earlier = old.get(key) or []
         merged[key] = earlier + [x for x in merged[key] if x not in earlier]
 
-    taken = {m.lower().strip() for m in merged["medicines_taken"]}
-    merged["medicines_pending"] = [
-        m for m in merged["medicines_pending"] if m.lower().strip() not in taken
-    ]
+    # The newer call wins: taken clears an earlier pending, and forgotten an earlier taken.
+    for key, other in (("medicines_pending", "medicines_taken"), ("medicines_taken", "medicines_pending")):
+        newer = {m.lower().strip() for m in getattr(new, other)}
+        merged[key] = [
+            m for m in merged[key] if m in getattr(new, key) or m.lower().strip() not in newer
+        ]
     if merged["medicines_taken"]:
         merged["medicine_status"] = "partial" if merged["medicines_pending"] else "taken"
     elif merged["medicines_pending"]:
-        merged["medicine_status"] = "pending"
+        # A call where one dose was taken and another forgotten stays "partial".
+        merged["medicine_status"] = "partial" if new.medicine_status == "partial" else "pending"
     elif merged["medicine_status"] == "unknown":
         merged["medicine_status"] = old.get("medicine_status") or "unknown"
 

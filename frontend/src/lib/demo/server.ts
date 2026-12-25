@@ -1,0 +1,235 @@
+/**
+ * Answers the dashboard's requests in the demo, from recorded data and without a server.
+ *
+ * The people are invented. Everything they and the companion say, and every note and translation,
+ * was recorded from real calls with Sarvam by scripts/check_calls_live.py. The prescription was
+ * drawn and read by scripts/check_documents_live.py.
+ */
+
+import { DEFAULT_TIME_ZONE, zonedDay, zonedParts, zonedTimeToUtc } from "../schedule";
+import type {
+  CallLog,
+  CareDocument,
+  DocumentConfirmation,
+  DocumentDraft,
+  NoteTranslation,
+  Parent,
+  Profile,
+  Reminder,
+  TrendPoint,
+} from "../types";
+import recorded from "./data.json";
+
+interface RecordedCall {
+  key: string;
+  days_ago: number;
+  at: string;
+  transcript: string;
+  log: Omit<CallLog, "id" | "created_at">;
+  trend: Omit<TrendPoint, "date"> | null;
+  translations: Record<string, Omit<NoteTranslation, "language">>;
+}
+
+interface RecordedPerson extends Partial<Parent> {
+  id: string;
+  name: string;
+  phone_number: string;
+  language: string;
+  daily_call_time: string;
+  calls: RecordedCall[];
+  document?: { draft: DocumentDraft; picture: string };
+}
+
+export const PEOPLE = recorded.people as unknown as RecordedPerson[];
+const PHRASES = recorded.phrases as Record<string, Record<string, string>>;
+
+export const NOT_IN_DEMO = "This is a demo, so nobody is called and nothing is changed. Run your own copy to do this.";
+export const ONLY_READY_SENTENCES = "The demo can only say the three ready sentences. Pick one of them, written in English.";
+
+const profile: Profile = {
+  id: "demo",
+  name: "Demo visitor",
+  email: "demo@example.com",
+  phone_number: null,
+  age: null,
+  gender: null,
+  reading_language: "en-IN",
+};
+
+/** Calls are always recent. Before today's call time, the latest one was yesterday. */
+export function callTime(person: RecordedPerson, call: RecordedCall, now: Date): Date {
+  const today = zonedParts(now, DEFAULT_TIME_ZONE);
+  const at = (value: string, daysAgo: number) => {
+    const [hour, minute] = value.split(":").map(Number);
+    return zonedTimeToUtc({ ...today, day: today.day - daysAgo, hour, minute }, DEFAULT_TIME_ZONE);
+  };
+  const early = at(person.calls[0].at, 0) > now ? 1 : 0;
+  return at(call.at, call.days_ago + early);
+}
+
+function translated(call: RecordedCall, language: string): NoteTranslation | null {
+  return language === "en-IN" ? null : { language, ...call.translations[language] };
+}
+
+function toLog(person: RecordedPerson, call: RecordedCall, now: Date): CallLog {
+  return {
+    ...call.log,
+    id: call.key,
+    created_at: callTime(person, call, now).toISOString(),
+    transcript: call.transcript,
+    recording_url: call.days_ago === 0 ? `/demo/${call.key}.m4a` : null,
+    translation: translated(call, profile.reading_language),
+  };
+}
+
+function toParent({ calls, ...person }: RecordedPerson, now: Date): Parent {
+  const latest = toLog({ ...person, calls }, calls[0], now);
+  return {
+    takes_medications: true,
+    timezone: DEFAULT_TIME_ZONE,
+    ...person,
+    call_logs: [{ ...latest, extracted_data: { mood: latest.mood } }],
+  };
+}
+
+function toTrends(person: RecordedPerson, now: Date): TrendPoint[] {
+  return person.calls
+    .flatMap((call) => {
+      if (!call.trend) return [];
+      const { year, month, day } = zonedParts(callTime(person, call, now), DEFAULT_TIME_ZONE);
+      return [{ date: new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10), ...call.trend }];
+    })
+    .reverse();
+}
+
+/** What the visitor has confirmed or removed, until the page reloads. */
+const documents = new Map<string, CareDocument[]>(
+  PEOPLE.map((person) => [
+    person.id,
+    person.document
+      ? [
+          {
+            id: `${person.id}-prescription`,
+            kind: "prescription",
+            status: "review",
+            created_at: callTime(person, person.calls[1], new Date()).toISOString(), // the day before
+            reminders: [],
+            ...person.document,
+          },
+        ]
+      : [],
+  ]),
+);
+
+function addDays(day: string, days: number): string {
+  return new Date(Date.parse(day) + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+function toReminders({ medicines, follow_up }: DocumentConfirmation): Reminder[] {
+  const starts_on = zonedDay(new Date(), DEFAULT_TIME_ZONE);
+  const rows: Reminder[] = medicines.map(({ name, strength, slots, days }) => ({
+    kind: "medicine",
+    title: name,
+    strength,
+    slots,
+    starts_on,
+    ends_on: days ? addDays(starts_on, days - 1) : null,
+  }));
+  if (follow_up)
+    rows.push({ kind: "follow_up", title: follow_up.note, strength: "", slots: [], starts_on, ends_on: follow_up.date });
+  return rows;
+}
+
+const json = (body: unknown, status = 200) => Response.json(body, { status });
+const refuse = (detail: string, status = 400) => json({ detail }, status);
+
+type Handler = (parts: string[], body: Record<string, string>) => Response | Promise<Response>;
+
+function withDocument(answer: (document: CareDocument, body: unknown, parentId: string) => Response): Handler {
+  return ([parentId, id], body) => {
+    const document = documents.get(parentId)?.find((candidate) => candidate.id === id);
+    return document ? answer(document, body, parentId) : refuse("Prescription not found.", 404);
+  };
+}
+
+function withPerson(answer: (person: RecordedPerson) => unknown): Handler {
+  return ([id]) => {
+    const person = PEOPLE.find((candidate) => candidate.id === id);
+    return person ? json(answer(person)) : refuse("Parent not found.", 404);
+  };
+}
+
+const notInDemo: Handler = () => refuse(NOT_IN_DEMO);
+
+const ROUTES: [method: string, path: RegExp, handler: Handler][] = [
+  ["GET", /^\/user\/profile$/, () => json(profile)],
+  [
+    "PATCH",
+    /^\/user\/profile$/,
+    (_, changes) => json(Object.assign(profile, changes)),
+  ],
+  ["DELETE", /^\/user\/account$/, notInDemo],
+  ["GET", /^\/parents$/, () => json(PEOPLE.map((person) => toParent(person, new Date())))],
+  ["POST", /^\/parents$/, notInDemo],
+  ["PUT", /^\/parents\/([^/]+)$/, notInDemo],
+  ["DELETE", /^\/parents\/([^/]+)$/, notInDemo],
+  ["POST", /^\/parents\/([^/]+)\/(?:un)?pause$/, notInDemo],
+  [
+    "GET",
+    /^\/parents\/([^/]+)\/logs$/,
+    withPerson((person) => person.calls.map((call) => toLog(person, call, new Date()))),
+  ],
+  ["GET", /^\/parents\/([^/]+)\/trends$/, withPerson((person) => toTrends(person, new Date()))],
+  [
+    "POST",
+    /^\/parents\/([^/]+)\/logs\/([^/]+)\/translation$/,
+    ([, key], { language }) => {
+      const call = PEOPLE.flatMap((person) => person.calls).find((candidate) => candidate.key === key);
+      return call ? json({ language, ...call.translations[language] }) : refuse("Call log not found.", 404);
+    },
+  ],
+  // The one real request: a sound file that is served with the dashboard itself.
+  ["GET", /^\/parents\/([^/]+)\/recordings\/([^/]+)$/, ([, key]) => fetch(`/demo/${key}.m4a`)],
+  ["DELETE", /^\/parents\/([^/]+)\/recordings\/([^/]+)$/, notInDemo],
+  [
+    "POST",
+    /^\/translate$/,
+    (_, { text, source_language, target_language }) => {
+      const ready = source_language === "en-IN" ? PHRASES[text]?.[target_language] : undefined;
+      return ready ? json({ translated_text: ready }) : refuse(ONLY_READY_SENTENCES);
+    },
+  ],
+  ["GET", /^\/parents\/([^/]+)\/prescriptions$/, ([id]) => json(documents.get(id) ?? [])],
+  ["POST", /^\/parents\/([^/]+)\/prescriptions$/, notInDemo],
+  ["GET", /^\/parents\/([^/]+)\/prescriptions\/([^/]+)$/, withDocument((document) => json(document))],
+  [
+    "PUT",
+    /^\/parents\/([^/]+)\/prescriptions\/([^/]+)\/confirm$/,
+    withDocument((document, body) =>
+      json(Object.assign(document, { status: "confirmed", reminders: toReminders(body as DocumentConfirmation) })),
+    ),
+  ],
+  [
+    "DELETE",
+    /^\/parents\/([^/]+)\/prescriptions\/([^/]+)$/,
+    withDocument((removed, _, parentId) => {
+      documents.set(parentId, documents.get(parentId)!.filter((document) => document !== removed));
+      return new Response(null, { status: 204 });
+    }),
+  ],
+  ["POST", /^\/calls\/trigger\/([^/]+)$/, notInDemo],
+];
+
+/** Stands in for `fetch`. A path nobody thought of fails, rather than reaching a server. */
+export async function demoFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  const method = init.method ?? "GET";
+  const path = input.slice(input.indexOf("/api/") + 4).split("?")[0];
+  for (const [wanted, pattern, handler] of ROUTES) {
+    const match = wanted === method ? pattern.exec(path) : null;
+    if (match) {
+      const body = typeof init.body === "string" ? JSON.parse(init.body) : {};
+      return handler(match.slice(1).map(decodeURIComponent), body);
+    }
+  }
+  return refuse(`The demo has no answer for ${method} ${path}.`, 501);
+}

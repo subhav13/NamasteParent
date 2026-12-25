@@ -1,0 +1,87 @@
+{
+ "result": {
+  "medicines": [
+   {
+    "name": "Metformin",
+    "strength": "500 mg",
+    "frequency": "1-0-1",
+    "food": "After food",
+    "duration": "30 days"
+   },
+   {
+    "name": "Amlodipin",
+    "strength": "5 mg",
+    "frequency": "OD",
+    "food": "After food",
+    "duration": "30 days"
+   },
+   {
+    "name": "Paracetamol",
+    "strength": "650 mg",
+    "frequency": "SOS",
+    "food": "After food",
+    "duration": "5 days"
+   }
+  ],
+  "follow_up_date": "04/01/2099",
+  "follow_up_note": "Fasting sugar report"
+ },
+ "annotations": {
+  "medicines": [
+   {
+    "name": {
+     "confidence": 0.97
+    },
+    "strength": {
+     "confidence": 0.97
+    },
+    "frequency": {
+     "confidence": 0.97
+    },
+    "food": {
+     "confidence": 0.97
+    },
+    "duration": {
+     "confidence": 0.97
+    }
+   },
+   {
+    "name": {
+     "confidence": 0.29
+    },
+    "strength": {
+     "confidence": 0.97
+    },
+    "frequency": {
+     "confidence": 0.97
+    },
+    "food": {
+     "confidence": 0.97
+    },
+    "duration": {
+     "confidence": 0.97
+    }
+   },
+   {
+    "name": {
+     "confidence": 0.97
+    },
+    "strength": {
+     "confidence": 0.97
+    },
+    "frequency": {
+     "confidence": 0.97
+    },
+    "food": {
+     "confidence": 0.97
+    },
+    "duration": {
+     "confidence": 0.97
+    }
+   }
+  ],
+  "follow_up_date": {
+   "confidence": 0.97
+  }
+ }
+}

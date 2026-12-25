@@ -1,12 +1,13 @@
 """Turn a call transcript into the family's check-in report."""
 
-from typing import Literal
+import re
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, create_model
+from pydantic import AfterValidator, BaseModel, Field, create_model
 
 from app import languages
 from app.schemas import HealthReport
-from app.services.llm_json import generate_json
+from app.services.llm_json import LLMUnavailable, generate_json
 
 _MEALS = ("breakfast", "lunch", "dinner", "snacks")
 _BLANK = ("", "none", "null", "n/a", "unknown", "not mentioned")
@@ -27,9 +28,30 @@ _ALIASES = {
 }
 
 
+# At least one is in any two English sentences about a person, and none is a word of Hindi or
+# another Indian language written in Latin letters ("the", "is" and "to" all are).
+_ENGLISH_WORDS = frozenset(
+    "and she he's they has had her his was were with for from of not did does feels feeling "
+    "felt said says mentioned reported took slept ate well".split()
+)
+
+
+def _check_english(text: str) -> str:
+    """Now and then the model answers in the call's language, which the family may not read."""
+    letters = [c for c in text if c.isalpha()]
+    foreign = sum(c.isascii() for c in letters) < len(letters) / 2
+    if foreign or _ENGLISH_WORDS.isdisjoint(re.findall(r"[a-z']+", text.lower())):
+        raise ValueError("The summary must be in English.")
+    return text
+
+
+# A summary with one of these has something for the worry list, or says there is none of it.
+_PAIN_WORDS = re.compile(r"\b(pain|pains|painful|hurts?|hurting|ache[sd]?|aching|dizzy|dizziness|fell)\b")
+
+
 class HealthSummarySchema(HealthReport):
-    # An empty summary is a failed attempt, so it is tried again.
-    summary: str = Field(
+    # An empty summary, or one in another script, is a failed attempt, so it is tried again.
+    summary: Annotated[str, AfterValidator(_check_english)] = Field(
         min_length=20, description="Two factual sentences about the parent, for the family"
     )
     explicit_recording_refusal: bool = Field(
@@ -39,16 +61,27 @@ class HealthSummarySchema(HealthReport):
 
 class MedicineAnswer(BaseModel):
     name: str = Field(description="The medicine, in Latin letters")
+    dose: Literal["breakfast", "lunch", "dinner", "bedtime", "not said"] = Field(
+        "not said", description="The meal or bedtime this answer is about"
+    )
     answer: Literal["took it", "forgot it", "will take it later", "refused it"] = Field(
         description="What the parent said about it"
     )
 
 
+# Asked for a number, the model nearly always left it at 0, and once gave 7 out of 5.
+_GRADES = {"very poor": 1, "poor": 2, "okay": 3, "good": 4, "very good": 5, "not mentioned": 0}
+Grade = Literal["very poor", "poor", "okay", "good", "very good", "not mentioned"]
+_GRADED = {
+    "mood_score": ("mood_grade", "How the parent's mood was, from what they said"),
+    "sleep_score": ("sleep_grade", "How well the parent slept, from what they said"),
+}
 _MEDICINE_FIELDS = ("medicine_status", "medicines_taken", "medicines_pending")
 
 
 def _extraction_fields() -> dict:
-    """The report's fields, with one answer per medicine in place of the three medicine fields.
+    """The report's fields, with words for the two scores, and one answer per medicine in place
+    of the three medicine fields.
 
     Asked for those three directly, the model often called a medicine that was taken pending.
     The order matters: with `medicines` first or last, live replies lost the medicines, and
@@ -59,6 +92,9 @@ def _extraction_fields() -> dict:
         if name == _MEDICINE_FIELDS[0]:
             description = "Every medicine or supplement the parent was asked about and answered"
             fields["medicines"] = (list[MedicineAnswer], Field(description=description))
+        elif name in _GRADED:
+            grade, description = _GRADED[name]
+            fields[grade] = (Grade, Field("not mentioned", description=description))
         elif name not in _MEDICINE_FIELDS:
             fields[name] = (field.annotation, field)
     return fields
@@ -70,15 +106,26 @@ ExtractedReport = create_model("HealthSummarySchema", **_extraction_fields())
 
 def to_report(extracted: BaseModel) -> HealthSummarySchema:
     found = extracted.model_dump()
-    medicines = found.pop("medicines")
-    taken = [m["name"] for m in medicines if m["answer"] == "took it"]
-    pending = [m["name"] for m in medicines if m["answer"] in ("forgot it", "will take it later")]
-    if taken:
-        status = "taken" if len(taken) == len(medicines) else "partial"
+    for score, (grade, _) in _GRADED.items():
+        found[score] = _GRADES[found.pop(grade)]
+    # The last answer about a dose is the one that counts. A medicine with two doses is taken
+    # only if both were: a forgotten one must not be hidden by the other.
+    doses: dict[str, dict[str, str]] = {}
+    for m in found.pop("medicines"):
+        doses.setdefault(m["name"], {})[m["dose"]] = m["answer"]
+    taken = [n for n, answers in doses.items() if set(answers.values()) == {"took it"}]
+    pending = [
+        n for n, answers in doses.items()
+        if {"forgot it", "will take it later"} & set(answers.values())
+    ]
+    if doses and len(taken) == len(doses):
+        status = "taken"
+    elif any("took it" in answers.values() for answers in doses.values()):
+        status = "partial"
     elif pending:
         status = "pending"
     else:
-        status = "missed" if medicines else "unknown"
+        status = "missed" if doses else "unknown"
     # Made to write every field, the model leaves some blank: those keep their defaults.
     found = {k: v for k, v in found.items() if str(v).strip().lower() not in _BLANK}
     return HealthSummarySchema(
@@ -101,7 +148,8 @@ Rules:
   "le li" or "done" mean "took it"; "bhool gaya" means "forgot it"; "baad mein lunga" or
   "raat ko lunga" mean "will take it later". Read the same meanings in whichever language the
   parent speaks. If the assistant names a medicine and the parent agrees, record that name.
-- medicines: one entry for each medicine the parent was asked about and answered.
+- medicines: one entry for each dose the parent was asked about and answered. A medicine
+  asked about for two times of day, such as last night and this morning, has two entries.
 - Meal item lists hold food eaten TODAY only. Put evening tea and snacks in snacks_items. Put
   a meal the parent says they did not eat in skipped_meals. A meal they were asked about but
   did not answer is not skipped.
@@ -162,5 +210,14 @@ async def summarize_transcript(
         f"Transcript:\n{transcript}"
     )
     report = to_report(await generate_json(SYSTEM_PROMPT, prompt, ExtractedReport))
+    if not report.concerns and _PAIN_WORDS.search(report.summary.lower()):
+        # Now and then the model writes the pain in the summary and leaves empty the list the
+        # family is warned from. Ask once more, and keep the first answer if that finds nothing.
+        try:
+            again = to_report(await generate_json(SYSTEM_PROMPT, prompt, ExtractedReport))
+        except LLMUnavailable:
+            pass
+        else:
+            report = again if again.concerns else report
     apply_accepted_metrics(report, accepted_metrics)
     return report

@@ -268,7 +268,7 @@ def drive(names: list[str]) -> bool:
     scheduler, family, status = ("local-scheduler-and-retries", "add-family-and-schedule",
                                  "dashboard-family-status")
     accounts, databases = "accounts-and-sign-in", "database-backends"
-    translation = "languages-and-translation"
+    translation, documents = "languages-and-translation", "prescriptions-and-reminders"
     api_names = dict(zip(legs_web.API_LEGS, [
         ("api-no-duplicate-scheduled-calls", scheduler), ("api-webhook-signature", scheduler),
         ("api-no-answer-retry-cap", scheduler), ("api-dropped-call-rung-once-more", scheduler),
@@ -277,16 +277,18 @@ def drive(names: list[str]) -> bool:
         ("api-sign-in", accounts), ("api-user-isolation", accounts),
         ("api-database-rules", databases), ("api-outage-at-call-end", databases),
         ("api-lost-answer", databases), ("api-older-database-upgrade", translation),
-        ("api-languages", translation), ("api-translate", translation)], strict=True))
+        ("api-languages", translation), ("api-translate", translation),
+        ("api-prescriptions", documents)], strict=True))
     ui_names = dict(zip(legs_web.UI_LEGS, [
         ("ui-dashboard-status", status), ("ui-dashboard-stale-status", status),
         ("ui-add-parent", family), ("ui-change-schedule", family), ("ui-check-in-now", family),
-        ("ui-register-and-sign-in", accounts), ("ui-languages-and-translate", translation)],
+        ("ui-register-and-sign-in", accounts), ("ui-languages-and-translate", translation),
+        ("ui-prescription", documents), ("ui-judge-demo", "judge-demo")],
         strict=True))
 
     known = {n for pair in (*api_names.values(), *ui_names.values()) for n in pair}
     known |= {"sarvam-voice-pipeline", "voice-round-trip", "voice-model-timeout-fallback",
-              "voice-provider-fallback", "voice-ten-languages"}
+              "voice-provider-fallback", "voice-ten-languages", "voice-medicine-reminders"}
     if unknown := sorted(set(names) - known):
         sys.exit(f"Unknown: {', '.join(unknown)}. Choose from: {', '.join(sorted(known))}")
 
@@ -307,7 +309,7 @@ def drive(names: list[str]) -> bool:
             for function in chosen:
                 function(run, api, ui)
             ui.browser.close()
-    voice_features = ("sarvam-voice-pipeline", translation)
+    voice_features = ("sarvam-voice-pipeline", translation, documents)
     if not names or any(n in voice_features or n.startswith("voice-") for n in names):
         # The voice legs run together: they share one fake server setup.
         command = [sys.executable, str(SCRIPTS / "legs_voice.py"), "--run", str(run)]

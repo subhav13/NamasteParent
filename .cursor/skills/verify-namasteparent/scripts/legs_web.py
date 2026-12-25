@@ -1,5 +1,6 @@
 """Drive legs against a launched instance: the dashboard in a browser, the rest over HTTP."""
 
+import io
 import json
 import re
 import time
@@ -11,6 +12,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 import jwt
+from pypdf import PdfWriter
 
 from isolation import EMAIL, JWT_SECRET, PASSWORD, USER_ID, WEBHOOK_SECRET
 from proof import leg, now
@@ -738,7 +740,7 @@ def outcome(response: httpx.Response) -> tuple[int, str | None]:
 def older_database_upgrade(run, api):
     with api.leg(run, "api-older-database-upgrade", LANGUAGES,
                  ["schema upgrade", *BACKEND_LIVE],
-                 [*TRANSLATE_MOCKED, "the older database is made by removing what M2.4 added"]
+                 [*TRANSLATE_MOCKED, "the older database is made by removing what M2.4 and M2.5 added"]
                  ) as record:
         _start(api, record)
         parent = api.parent()
@@ -767,6 +769,9 @@ def older_database_upgrade(run, api):
         note = api.call("POST", f"/api/parents/{parent['id']}/logs/{call['id']}/translation",
                         json={"language": "bn-IN"}, headers=auth)
         record.equal("an old call can be translated", note.status_code, 200)
+        sent = send_document(api, auth, parent)
+        record.equal("a prescription can be added", (sent.status_code, len(api.rows("prescriptions"))),
+                     (202, 1))
         record.data["db_after"] = api.snapshot()
 
 
@@ -963,6 +968,248 @@ def languages_in_the_browser(run, api, ui):
         record.data["db_after"] = api.snapshot()
 
 
-API_LEGS += [older_database_upgrade, choose_languages, translate]
+PRESCRIPTIONS, DEMO = "prescriptions-and-reminders", "judge-demo"
+DOCUMENTS_MOCKED = ["Sarvam Document AI (a stand-in that always reads the same page)", *BACKEND_MOCKED]
+PAGE_MARK = b"the-page-itself"
+PNG = b"\x89PNG\r\n\x1a\n" + PAGE_MARK
+METFORMIN = {"name": "Metformin", "strength": "500 mg", "slots": ["after_dinner"], "days": 30}
+
+
+def pdf(pages: int) -> bytes:
+    writer = PdfWriter()
+    for _ in range(pages):
+        writer.add_blank_page(width=100, height=100)
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def documents_url(parent: dict, rest: str = "") -> str:
+    return f"/api/parents/{parent['id']}/prescriptions{rest}"
+
+
+def send_document(api: Api, headers: dict, parent: dict, page: bytes = PNG) -> httpx.Response:
+    return api.call("POST", documents_url(parent, "?kind=prescription"), content=page, headers=headers)
+
+
+def prescriptions(run, api):
+    with api.leg(run, "api-prescriptions", PRESCRIPTIONS, ["prescriptions", *BACKEND_LIVE],
+                 DOCUMENTS_MOCKED) as record:
+        _start(api, record)
+        parent, auth = api.parent(), api.signed_in()
+        sent = lambda: len(api.state()["documents"])
+        record.equal("a sign-in is needed", send_document(api, {}, parent).status_code, 401)
+        for what, page, status in (("a text file", b"hello", 415), ("a locked or damaged PDF", b"%PDF-1", 422),
+                                   ("six pages", pdf(6), 422), ("over 10 MB", PNG + bytes(10 * 2**20), 413)):
+            record.equal(f"{what} is refused", send_document(api, auth, parent, page).status_code, status)
+        record.equal("and none of them was sent", sent(), 0)
+
+        api.control("lose", {"table": "prescriptions", "op": "upsert"})
+        made = send_document(api, auth, parent)
+        record.equal("a page is sent, though the database's answer was lost",
+                     (made.status_code, made.json().get("status"), len(api.rows("prescriptions"))),
+                     (202, "reading", 1))
+        path = documents_url(parent, f"/{made.json()['id']}")
+        record.equal("still being read", api.call("GET", path, headers=auth).json()["status"], "reading")
+        draft = api.call("GET", path, headers=auth).json()
+        record.equal("then ready to check", draft["status"], "review")
+        first, second, third = draft["draft"]["medicines"]
+        record.equal("1-0-1 after food is worked out", first["slots"], ["after_breakfast", "after_dinner"])
+        record.equal("an unsure name is marked", (first["unsure"], second["unsure"]), ([], ["name"]))
+        record.equal("a medicine for when it is needed has no time", (third["slots"], third["timing_note"]),
+                     ([], "as_needed"))
+        record.equal("nothing is a reminder yet", api.rows("care_reminders"), [])
+        record.equal("our own name for the file went to Sarvam",
+                     [d["file_name"] for d in api.state()["documents"]], ["document.png"])
+
+        body = {"medicines": [METFORMIN], "follow_up": {"date": "2099-01-04", "note": "Sugar report"}}
+        wrong = {"medicines": [METFORMIN | {"slots": ["at_noon"]}]}
+        record.equal("a time that does not exist is refused",
+                     api.call("PUT", f"{path}/confirm", json=wrong, headers=auth).status_code, 422)
+        done = api.call("PUT", f"{path}/confirm", json=body, headers=auth)
+        record.equal("what the family confirmed is saved, and only that",
+                     (done.json().get("status"), sorted(r["title"] for r in api.rows("care_reminders"))),
+                     ("confirmed", ["Metformin", "Sugar report"]))
+        files = api.state()["files"]
+        if files:
+            record.check("the page itself is not stored",
+                         not any(PAGE_MARK in Path(file).read_bytes() for file in files))
+
+        api.register("other@example.com")
+        other = api.signed_in("other@example.com")
+        theirs = api.call("POST", "/api/parents", json=new_parent("Devi", "+919999900004"), headers=other).json()
+        record.equal("another account cannot add to this parent",
+                     send_document(api, other, parent).status_code, 403)
+        sneaky = documents_url(theirs, f"/{made.json()['id']}")
+        record.equal("another family's prescription is not found through one's own parent",
+                     [api.call("GET", sneaky, headers=other).status_code,
+                      api.call("PUT", f"{sneaky}/confirm", json=body, headers=other).status_code,
+                      api.call("DELETE", sneaky, headers=other).status_code], [404] * 3)
+
+        used = lambda: sum(r["pages"] for r in api.rows("document_usage") if r["user_id"] == USER_ID)
+        before = (used(), sent())
+        api.control("document-answer", {"status": 500})
+        record.equal("Sarvam failing is explained", outcome(send_document(api, auth, parent)),
+                     (503, "Reading documents is busy. Please try again in a minute."))
+        record.equal("and costs nothing of the day's allowance", (used(), sent()), before)
+        api.control("document-answer", {"status": 200, "job": "failed"})
+        bad = documents_url(parent, f"/{send_document(api, auth, parent).json()['id']}")
+        api.call("GET", bad, headers=auth)
+        record.equal("a page that cannot be read ends as failed",
+                     api.call("GET", bad, headers=auth).json()["status"], "failed")
+        before = sent()
+        api.control("settings", {"MAX_DAILY_DOCUMENT_PAGES_PER_USER": used() + 1})
+        record.equal("over the daily pages is refused",
+                     send_document(api, auth, parent, pdf(2)).status_code, 429)
+        record.equal("and not sent", sent(), before)
+
+        gone = api.call("DELETE", path, headers=auth).status_code
+        record.equal("removing it takes its reminders along", (gone, api.rows("care_reminders")), (204, []))
+        record.data["db_after"] = api.snapshot()
+
+
+def prescription_in_the_browser(run, api, ui):
+    with leg(run, "ui-prescription", PRESCRIPTIONS, UI_LIVE,
+             ["Cloudflare Pages routing (a local static server)", *DOCUMENTS_MOCKED]) as record:
+        _start(api, record)
+        ui.fresh()
+        api.parent()
+        ui.dashboard()
+        page, region = ui.page, ui.open_parent("Asha")
+        region.get_by_role("button", name="Medicines", exact=True).click()
+        form = region.get_by_role("form", name="Read a document")
+        ui.sees(record, "says where the page goes, and for how long", form.get_by_text("up to 45 days"))
+        record.check("before the file is chosen", page.evaluate("""() => {
+            const form = document.querySelector('form[aria-label="Read a document"]');
+            const notice = [...form.querySelectorAll('p')].find((p) => p.textContent.includes('45 days'));
+            return !!(notice.compareDocumentPosition(form.querySelector('input[type=file]')) & 4);
+        }"""))
+        photo = form.get_by_label("Photo or PDF")
+        photo.set_input_files({"name": "holiday.txt", "mimeType": "text/plain", "buffer": b"hello"})
+        ui.sees(record, "the wrong kind of file is refused at once", form.get_by_text("Please choose a PDF"))
+        read = form.get_by_role("button", name="Read it")
+        record.check("and cannot be sent", read.is_disabled())
+        photo.set_input_files({"name": "asha-prescription.png", "mimeType": "image/png", "buffer": PNG})
+        read.focus()
+        page.keyboard.press("Enter")
+        ui.sees(record, "says that it is reading", region.get_by_text("Reading the page."))
+        ui.shot(record, "prescription-reading")
+        check = region.get_by_role("form", name="Check what was read")
+        ui.sees(record, "then shows what was read", check)
+        record.equal("the file's own name stayed in the browser",
+                     [d["file_name"] for d in api.state()["documents"]], ["document.png"])
+        second = check.get_by_role("group", name="Medicine 2", exact=True)
+        ui.sees(record, "an unsure name asks for a second look", second.get_by_text("Look at the paper again"))
+        ui.shot(record, "prescription-review")
+        record.equal("nothing is saved before it is confirmed", api.rows("care_reminders"), [])
+
+        second.get_by_label("Name").fill("Amlodipine")
+        first = check.get_by_role("group", name="Medicine 1", exact=True)
+        morning = first.get_by_role("checkbox", name="After breakfast")
+        morning.focus()
+        page.keyboard.press("Space")  # taken off, by keyboard
+        check.get_by_role("button", name="Remove Paracetamol").click()
+        confirm = check.get_by_role("button", name="This is right, confirm")
+        confirm.focus()
+        page.keyboard.press("Enter")
+        ui.sees(record, "says what happens next", region.get_by_text("The next calls will ask Asha about this."))
+        ui.sees(record, "dates are written out", region.get_by_text("On 4 January 2099"))
+        record.equal("the corrected list is what was saved",
+                     [(r["title"], r["slots"]) for r in api.rows("care_reminders") if r["kind"] == "medicine"],
+                     [("Metformin", ["after_dinner"]), ("Amlodipine", ["after_breakfast"])])
+        ui.shot(record, "prescription-confirmed")
+
+        region.get_by_role("button", name="Change").click()
+        check.get_by_role("button", name="Remove Metformin").click()
+        confirm.click()
+        region.get_by_role("button", name="Change").wait_for()  # the list is back
+        record.equal("it can be changed later", [r["title"] for r in api.rows("care_reminders")
+                                                 if r["kind"] == "medicine"], ["Amlodipine"])
+
+        api.control("document-answer", {"status": 500})
+        photo.set_input_files({"name": "x.png", "mimeType": "image/png", "buffer": PNG})
+        read.click()
+        ui.sees(record, "a failure is explained", form.get_by_role("alert").get_by_text("busy"))
+        record.check("with another try offered", form.get_by_role("button", name="Try again").is_visible())
+        api.control("document-answer", {"status": 200, "job": "failed"})
+        form.get_by_role("button", name="Try again").click()
+        ui.sees(record, "a page nobody can read says what to try", region.get_by_text("Try a sharper, straight photo"))
+        page.set_viewport_size({"width": 360, "height": 780})
+        record.check("fits a phone without sideways scrolling",
+                     page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),
+                     page.evaluate("document.documentElement.scrollWidth"))
+        ui.shot(record, "prescription-phone")
+
+        region.get_by_role("article", name="Prescription").last.get_by_role("button", name="Remove").click()
+        page.get_by_role("dialog").get_by_role("button", name="Remove").click()
+        page.get_by_role("dialog").wait_for(state="detached")
+        record.equal("removing it takes its reminders along", api.rows("care_reminders"), [])
+        record.check("no request left this machine", not ui.blocked, sorted(set(ui.blocked)))
+        record.data["db_after"] = api.snapshot()
+
+
+def judge_demo(run, api, ui):
+    with leg(run, "ui-judge-demo", DEMO, ["exported dashboard in Chrome"],
+             ["Cloudflare Pages routing (a local static server)",
+              "the API is unreachable: the browser refuses every request to it"]) as record:
+        ui.fresh()
+        page, asked, own = ui.page, [], urlparse(ui.web).netloc
+        page.on("request", lambda r: asked.append(f"{r.method} {r.url}")
+                if r.url.startswith("http") and urlparse(r.url).netloc != own else None)
+        ui.context.route(re.compile(re.escape(str(api.client.base_url).rstrip("/"))), lambda route: route.abort())
+        reachable = page.goto(f"{ui.web}/").ok
+        started = time.monotonic()
+        page.get_by_role("link", name="Try the live demo").first.click()
+        opened = True
+        try:
+            page.get_by_role("button", name=re.compile("^Sunita")).first.wait_for(timeout=10_000)
+        except Exception:
+            opened = False
+        record.equal("nothing was asked of the API or anyone else", asked, [])
+        record.check("one click from the landing page to the family", reachable and opened,
+                     f"{time.monotonic() - started:.1f} s")
+        if not opened:
+            return
+        ui.sees(record, "says that the people are invented", page.get_by_text("these people are invented"))
+        ui.shot(record, "demo-family")
+
+        region = ui.open_parent("Sunita")
+        record.equal("no link on the page rings anyone", page.locator('a[href^="tel:"]').count(), 0)
+        region.get_by_role("button", name="Play recording").first.click()
+        playing = "() => { const a = document.querySelector('audio'); return a && a.readyState >= 2 && a.duration > 20 }"
+        try:
+            page.wait_for_function(playing, timeout=15_000)
+            record.check("a whole call can be heard", True, page.evaluate("document.querySelector('audio').duration"))
+        except Exception as error:
+            record.check("a whole call can be heard", False, type(error).__name__)
+        region.get_by_text("Read in…").first.click()
+        region.get_by_label("Language", exact=True).first.select_option("bn-IN")
+        region.get_by_role("button", name="Translate", exact=True).first.click()
+        ui.sees(record, "its note can be read in Bengali", region.locator('p[lang="bn-IN"]'))
+        ui.shot(record, "demo-note")
+
+        region = ui.open_parent("Basanti")
+        region.get_by_role("button", name="Medicines", exact=True).click()
+        ui.sees(record, "the sample page is shown", region.get_by_role("img", name=re.compile("sample")))
+        ui.shot(record, "demo-prescription")
+        region.get_by_role("button", name="This is right, confirm").click()
+        ui.sees(record, "its medicines can be confirmed", region.get_by_text("The next calls will ask Basanti"))
+        card = page.get_by_role("form", name="Say it in their language")
+        card.get_by_role("group", name="Ready sentences").get_by_role("button").first.click()
+        card.get_by_role("button", name="Translate").click()
+        ui.sees(record, "a ready sentence is said in Odia", card.locator('p[lang="or-IN"]'))
+        page.set_viewport_size({"width": 360, "height": 780})
+        record.check("fits a phone without sideways scrolling",
+                     page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),
+                     page.evaluate("document.documentElement.scrollWidth"))
+        ui.shot(record, "demo-phone")
+        page.get_by_role("button", name="Exit demo").click()
+        page.wait_for_url(f"{ui.web}/")
+        page.goto(f"{ui.web}/dashboard")
+        ui.sees(record, "leaving it asks for a sign-in again", page.get_by_label("Password"))
+        record.equal("still nothing was asked of the API or anyone else", asked, [])
+
+
+API_LEGS += [older_database_upgrade, choose_languages, translate, prescriptions]
 UI_LEGS = [status_today, status_stale, add_parent, change_schedule, check_in_now,
-           register_and_sign_in, languages_in_the_browser]
+           register_and_sign_in, languages_in_the_browser, prescription_in_the_browser, judge_demo]

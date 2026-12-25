@@ -2,36 +2,56 @@
 
 **A voice companion that phones your parents in their own language, so you know when to call home and what to ask.**
 
-Built for the Sarvam Year-End Hackathon, Resolution 06: *Call Family More*. It works in **10 Indian languages**
-and uses **4 Sarvam AI products** (Saaras, Sarvam 105B, Bulbul and Mayura / Sarvam Translate), with Piopiy for
-the phone line.
-
 Your parent needs no app and no smartphone. They pick up an ordinary phone call and chat for a few minutes in
 their own language, mixed with English as they normally would. You get a short note in the language you read:
-how they sounded, whether they ate and slept, and anything worth asking about. The point is to prompt your own
-call, not to replace it.
+how they sounded, whether they ate, slept and took their medicines, and anything worth asking about. The point
+is to prompt your own call, not to replace it.
 
-## 10 Indian languages
+![The demo's dashboard: Sunita mentioned knee pain this morning, with three things to ask her about](docs/images/dashboard.png)
 
-| Language | Code | Call voice (Bulbul) | Wording checked by a fluent speaker |
-| --- | --- | --- | --- |
-| Hindi · हिन्दी | `hi-IN` | `ishita_enhi_companion` | Not yet |
-| Bengali · বাংলা | `bn-IN` | `roopa_bn_conversational` | Not yet |
-| Tamil · தமிழ் | `ta-IN` | `nila_ta_customer` | Not yet |
-| Telugu · తెలుగు | `te-IN` | `sravani_te_companion` | Not yet |
-| Marathi · मराठी | `mr-IN` | `ishita_mr_conversational` | Not yet |
-| Gujarati · ગુજરાતી | `gu-IN` | `pooja_gu_conversational` | Not yet |
-| Kannada · ಕನ್ನಡ | `kn-IN` | `chaitra_kn_conversation` | Not yet |
-| Malayalam · മലയാളം | `ml-IN` | `anagha_ml_companion` | Not yet |
-| Punjabi · ਪੰਜਾਬੀ | `pa-IN` | `roopa_hi_companion` | Not yet |
-| Odia · ଓଡ଼ିଆ | `od-IN` | `rashmita_or_companion` | Not yet |
+Built for the Sarvam Year-End Hackathon, Resolution 06: *Call Family More*. It works in **10 Indian languages**
+and uses **5 Sarvam AI products**, with Piopiy for the phone line.
 
-Each parent has a language: it sets what the call listens for, what it speaks and in which voice, and the words
-of the greeting. The family reads in any of the ten or in English. The greetings and voices were drafted without
-a fluent speaker; please tell us where they are wrong. The codes and voices are checked against Sarvam's
-published lists.
+## Try the demo
 
-## 4 Sarvam AI products
+Press **Try the live demo** on the landing page. There is no account, key or phone, and nothing to wait for: it
+runs in your browser and asks no server for anything. To open it from a fresh clone:
+
+```bash
+cd frontend && npm ci && npm run dev      # then http://localhost:3000/demo
+```
+
+You can listen to whole calls in Hindi, Tamil and Odia, read each note in another language, and check a
+prescription that Sarvam read. The three people are invented. The calls, notes and translations are unedited
+Sarvam output, mistakes included.
+
+![A prescription as Sarvam read it, waiting for the family to check and confirm it](docs/images/prescription.png)
+
+## How it works
+
+```mermaid
+flowchart LR
+  family([Family]) --> web[Dashboard<br/>Next.js]
+  web <--> api[Backend<br/>FastAPI]
+  api <--> db[(SQLite or<br/>Cloudflare D1)]
+  web -- photo or PDF --> api
+  api --> doc[Document AI<br/>reads the prescription]
+  doc -- family confirms --> db
+  api -- daily, on time --> phone[Piopiy phone call]
+  subgraph talk [During the call]
+    direction LR
+    stt[Saaras<br/>hears] --> llm[Sarvam 105B<br/>understands, replies] --> tts[Bulbul<br/>speaks]
+  end
+  phone <--> parent([Parent])
+  phone --> stt
+  tts --> phone
+  db -- medicines, memory --> llm
+  llm -- transcript --> note[Sarvam 105B<br/>writes the note]
+  note --> tr[Mayura or Sarvam Translate]
+  tr -- in your language --> web
+```
+
+## 5 Sarvam AI products
 
 | Sarvam product | Model | Code | What it does here |
 | --- | --- | --- | --- |
@@ -39,27 +59,50 @@ published lists.
 | **Sarvam 105B**, language model | `sarvam-105b-conversations`, `sarvam-105b` | [`sarvam_services.py`](backend/app/voice/sarvam_services.py), [`llm_json.py`](backend/app/services/llm_json.py) | Holds the conversation and records answers; writes the check-in note and memory |
 | **Bulbul**, text to speech | `bulbul:v4-flash` | [`sarvam_services.py`](backend/app/voice/sarvam_services.py) | Speaks to the parent, with a voice for each language |
 | **Mayura / Sarvam Translate**, translation | `mayura:v1`, or `sarvam-translate:v1` | [`sarvam_translate.py`](backend/app/services/sarvam_translate.py) | Turns check-in notes into your language, and what you want to say into theirs |
-
-## How it works
-
-```
-Next.js dashboard ──> FastAPI ──> SQLite file, or Cloudflare D1
-  (static files)         │
-                         │
-     minute scheduler ───┤  who is due now? retry? call back?
-                         ▼
-                  Piopiy places the phone call
-                         │
- parent's voice ─> Silero VAD ─> Saaras v4 ─> Sarvam 105B ─> Bulbul v4 Flash ─> parent hears a reply
-                         │
-                         ▼
-        transcript ─> Sarvam 105B (JSON) ─> check-in note in English, trends, memory for the next call
-                                                 │
-                                                 └─> Mayura / Sarvam Translate ─> the note in your language
-```
+| **Document AI**, reading documents | Extract, `basic` mode | [`document_ai.py`](backend/app/services/document_ai.py) | Reads a photographed prescription or lab report into fields for the family to check |
 
 [`sarvam_bot.py`](backend/app/voice/sarvam_bot.py) wires Saaras, Sarvam 105B and Bulbul into one phone call. Set
 `VOICE_PROVIDER=gemini_live` to use Gemini Live instead. If only one provider has a key, that one is used.
+
+## 10 Indian languages
+
+| Language | Code | Call voice (Bulbul) | Whole call, live | Wording checked by a fluent speaker |
+| --- | --- | --- | --- | --- |
+| Hindi · हिन्दी | `hi-IN` | `ishita_enhi_companion` | Passed | Not yet |
+| Bengali · বাংলা | `bn-IN` | `roopa_bn_conversational` | Passed | Not yet |
+| Tamil · தமிழ் | `ta-IN` | `nila_ta_customer` | Passed | Not yet |
+| Telugu · తెలుగు | `te-IN` | `sravani_te_companion` | Passed | Not yet |
+| Marathi · मराठी | `mr-IN` | `ishita_mr_conversational` | Passed | Not yet |
+| Gujarati · ગુજરાતી | `gu-IN` | `pooja_gu_conversational` | Passed | Not yet |
+| Kannada · ಕನ್ನಡ | `kn-IN` | `chaitra_kn_conversation` | Passed | Not yet |
+| Malayalam · മലയാളം | `ml-IN` | `anagha_ml_companion` | Passed | Not yet |
+| Punjabi · ਪੰਜਾਬੀ | `pa-IN` | `roopa_hi_companion` | Passed | Not yet |
+| Odia · ଓଡ଼ିଆ | `od-IN` | `rashmita_or_companion` | Passed | Not yet |
+
+Each parent has a language: it sets what the call listens for, what it speaks and in which voice, and the words
+of the greeting. The family reads in any of the ten or in English. The greetings and voices were drafted without
+a fluent speaker; please tell us where they are wrong. The codes and voices are checked against Sarvam's
+published lists.
+
+## Measured
+
+On 25 December 2026, against the real Sarvam services. These are whole calls through the app's own voice
+pipeline, with two stand-ins: the phone line, so no telephone delay is included, and the parent, who was a
+synthetic voice.
+
+| What | Result | How to repeat it |
+| --- | --- | --- |
+| Languages in which a whole call passed every check | 10 of 10 | `scripts/check_calls_live.py` |
+| From the parent falling silent to the reply starting | median 1.7 s, 90% within 1.8 s, slowest 2.0 s (47 replies, 15 calls) | the same, with and without `--people scripts/demo_people.json` |
+| From answering to the greeting, beyond our half-second pause | median 0.2 s; 2 of 15 calls took 1 to 2 s | the same |
+| A confirmed medicine asked about by name | 10 of 10 languages | the same |
+| Medicines read correctly from printed prescriptions | 13 of 13, in English, in a table and in Hindi | `scripts/check_documents_live.py` |
+| The same from a tilted, blurred photo | 5 of 5 | the same |
+
+The prescriptions were drawn by the script. Real handwriting by a doctor has not been tried: a page in a tidy
+handwriting font was read without a mistake, which says little about a real one.
+
+## What it does
 
 **On the dashboard**
 
@@ -68,6 +111,9 @@ Next.js dashboard ──> FastAPI ──> SQLite file, or Cloudflare D1
   key, so you can try it before setting up any phone line.
 - Check-in summaries and worries appear in your reading language (Settings), marked as machine translated, with
   the English one click away. Any call can be read in another language.
+- **Medicines:** photograph a prescription. You check what was read, and the calls ask about those medicines by
+  name, at the times you confirmed. Nothing you have not confirmed can reach a call. The companion is told
+  only to ask, never to say how much or what it is for, and to send anyone who missed one to their doctor.
 - Pick a daily time, pause for a trip, or ask the companion to check in right now.
 
 **What it handles**
@@ -117,6 +163,9 @@ npm run dev                   # http://localhost:3000
 
 Create an account on the sign-in page, add a parent and set a call time. No calls are placed yet.
 
+Reading prescriptions and translating need only `SARVAM_API_KEY` in `.env`, so you can try them before setting up
+any phone line. Each page costs about one rupee.
+
 **4. Phone calls.** In `.env`, set `SARVAM_API_KEY`, `AGENT_ID`, `AGENT_TOKEN`, `PIOPIY_API_TOKEN` and
 `PIOPIY_CALLER_ID`, then `VOICE_AGENT_ENABLED=true`. Restart the backend and check that
 `http://localhost:8001/health` shows `"voice_agent_connected": true`. Press **Check in now**, or wait for the
@@ -142,6 +191,7 @@ fresh clone works at once. Before anyone else can reach your server:
 - Each account is limited to `MAX_DAILY_CALLS_PER_USER` calls (default 30) in any 24 hours.
 - Each account may have `MAX_DAILY_TRANSLATED_CHARS_PER_USER` characters (default 20,000) translated on request
   per day (UTC). Translating each new check-in note for its family is not counted.
+- Each account may have `MAX_DAILY_DOCUMENT_PAGES_PER_USER` pages (default 10) read per day (UTC).
 
 The limits reduce the damage from a misused account. They do not replace controlling who can sign up.
 
@@ -213,6 +263,10 @@ key: it translates a sentence, speaks each greeting to an audio file and sends t
 few rupees and never dials anyone. All ten passed on 25 December 2026. That shows the service accepts the
 languages and voices and understands its own speech, not that a parent would find a voice or a wording natural.
 
+Two more scripts use your key, dial nobody and cost a few rupees. `python scripts/check_calls_live.py` holds a
+whole call in each language and measures it; `python scripts/check_documents_live.py --out DIR` draws sample
+prescriptions and has them read. The figures under "Measured" come from these.
+
 The tests need no keys. They run the real pipeline against local servers that imitate Sarvam's published API.
 CI runs all of this on every pull request.
 
@@ -225,6 +279,13 @@ CI runs all of this on every pull request.
   English into the other languages mostly worked, though short worries were sometimes garbled. Out of an Indian
   language it was uneven, and sometimes came back as Hindi in Latin letters.
 - The dashboard's own labels, suggested questions and status messages are in English.
+- Reading a prescription can be wrong, and sometimes the wrong field is not marked as unsure. Compare every line
+  with the paper. Lab values are shown as printed and never explained.
+- Sarvam may keep a document it has read for up to 45 days. This app does not keep it at all.
+- In about a third of live calls the companion says aloud that it is "noting" an answer, though it is told not to.
+- In 213 live replies about a missed dose, the companion named the doctor in 205. When the parent said they would
+  take it now, it agreed first in 12 of 108 tries. The demo's first call also has it say to ask the doctor before
+  the next dose, which none of 120 later tries did.
 - "Too short to count" goes by the number of words, which some languages need fewer of.
 - With `VOICE_PROVIDER=gemini_live`, Punjabi and Odia calls use Hindi speech settings; the voice SDK lists only
   the other eight.
@@ -245,4 +306,6 @@ More detail is in the [plan and design decisions](docs/PLAN.md).
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE) for the code. The three call recordings in `frontend/public/demo` are synthetic voices made with
+Sarvam, included only for the demo: [Sarvam's terms](https://www.sarvam.ai/terms-of-service) do not allow using
+such audio commercially on its own.

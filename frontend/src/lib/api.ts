@@ -1,7 +1,11 @@
 import { createApiClient } from "./apiClient";
+import { demo, exitDemo } from "./demo/mode";
 import { session } from "./session";
 import type {
   CallLog,
+  CareDocument,
+  DocumentConfirmation,
+  DocumentKind,
   NoteTranslation,
   Parent,
   ParentPayload,
@@ -14,12 +18,16 @@ import type {
 } from "./types";
 
 export function signOut(): void {
-  session.clear();
+  if (demo.isOn()) exitDemo();
+  else session.clear();
 }
 
 const client = createApiClient({
   baseUrl: process.env.NEXT_PUBLIC_API_URL ?? "",
-  getToken: async () => session.get(),
+  getToken: async () => (demo.isOn() ? null : session.get()),
+  // The demo's answers are only downloaded by someone who opens it.
+  fetchImpl: async (input, init) =>
+    demo.isOn() ? (await import("./demo/server")).demoFetch(String(input), init) : fetch(input, init),
   onUnauthorized() {
     signOut();
     window.location.replace("/login");
@@ -27,6 +35,7 @@ const client = createApiClient({
 });
 
 async function startSession(path: string, body: { email: string; password: string }) {
+  demo.stop();
   const started = await client.request<Session>(path, { method: "POST", body, anonymous: true });
   session.set(started.access_token);
 }
@@ -34,6 +43,10 @@ async function startSession(path: string, body: { email: string; password: strin
 const parentPath = (id: string) => `/api/parents/${encodeURIComponent(id)}`;
 const recordingPath = (parentId: string, logId: string) =>
   `${parentPath(parentId)}/recordings/${encodeURIComponent(logId)}`;
+
+const documentsPath = (parentId: string) => `${parentPath(parentId)}/prescriptions`;
+const documentPath = (parentId: string, id: string) =>
+  `${documentsPath(parentId)}/${encodeURIComponent(id)}`;
 
 export const api = {
   register: (email: string, password: string) =>
@@ -76,6 +89,20 @@ export const api = {
       `${parentPath(parentId)}/logs/${encodeURIComponent(logId)}/translation`,
       { method: "POST", body: { language } },
     ),
+
+  listDocuments: (parentId: string) => client.request<CareDocument[]>(documentsPath(parentId)),
+  /** The file's own name never leaves the browser. */
+  readDocument: (parentId: string, kind: DocumentKind, language: string, file: Blob) =>
+    client.request<CareDocument>(
+      `${documentsPath(parentId)}?${new URLSearchParams({ kind, language })}`,
+      { method: "POST", body: file },
+    ),
+  getDocument: (parentId: string, id: string) =>
+    client.request<CareDocument>(documentPath(parentId, id)),
+  confirmDocument: (parentId: string, id: string, body: DocumentConfirmation) =>
+    client.request<CareDocument>(`${documentPath(parentId, id)}/confirm`, { method: "PUT", body }),
+  deleteDocument: (parentId: string, id: string) =>
+    client.request<void>(documentPath(parentId, id), { method: "DELETE" }),
 
   callNow: (id: string) =>
     client.request<TriggerCallResult>(`/api/calls/trigger/${encodeURIComponent(id)}`, {

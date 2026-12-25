@@ -39,6 +39,14 @@ describe("api client", () => {
     assert.equal(calls[0].init.body, JSON.stringify({ name: "Asha" }));
   });
 
+  it("sends a file as it is, with its own type", async () => {
+    const { api, calls } = client(() => json({ ok: true }));
+    const file = new Blob(["page"], { type: "image/png" });
+    await api.request("/x", { method: "POST", body: file });
+    assert.equal(calls[0].init.body, file);
+    assert.equal((calls[0].init.headers as Record<string, string>)["Content-Type"], "image/png");
+  });
+
   it("handles an empty 204 response and binary downloads", async () => {
     const empty = client(() => new Response(null, { status: 204 }));
     assert.equal(await empty.api.request("/x", { method: "DELETE" }), undefined);

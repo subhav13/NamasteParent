@@ -8,6 +8,7 @@ import { ErrorNote } from "@/components/ui/Feedback";
 import { Field } from "@/components/ui/Field";
 import { styles } from "@/components/ui/styles";
 import { api } from "@/lib/api";
+import { demo } from "@/lib/demo/mode";
 import { session } from "@/lib/session";
 
 export default function LoginPage() {
@@ -19,6 +20,7 @@ export default function LoginPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    demo.stop(); // whoever comes here wants their own account
     if (session.get()) router.replace("/dashboard");
   }, [router]);
 
@@ -64,6 +66,9 @@ export default function LoginPage() {
           {creating ? "I already have an account" : "Create a new account"}
         </button>
       </div>
+      <Link href="/demo" className={styles.secondary}>
+        Just looking? Try the live demo
+      </Link>
       <p className="text-center text-sm text-slate-600">
         <Link href="/privacy" className="inline-flex min-h-11 items-center underline">
           What this app stores

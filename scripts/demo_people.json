@@ -1,0 +1,131 @@
+{
+  "about": "Invented people for the dashboard's demo. No real person, number or prescription. check_calls_live.py holds these calls for real.",
+  "phrases": [
+    "Did you take your evening medicine after dinner?",
+    "How is your knee today? Does it still hurt when you climb stairs?",
+    "I will call you after work. What did you cook today?"
+  ],
+  "people": [
+    {
+      "id": "sunita",
+      "name": "Sunita",
+      "child_name": "Ravi",
+      "phone_number": "+919999900001",
+      "language": "hi-IN",
+      "age": 68,
+      "gender": "female",
+      "medical_context": "Takes a blood pressure tablet after dinner. Had knee pain last winter.",
+      "daily_call_time": "10:30",
+      "calls": [
+        {
+          "days_ago": 0,
+          "at": "10:30",
+          "memory": "Sunita has been walking in the park with her neighbour Kamala. Her knee felt better last week.",
+          "lines": [
+            "I am all right, but my right knee has been hurting since yesterday. Climbing the stairs is difficult.",
+            "I slept only a little, because of the pain. This morning I had poha and tea.",
+            "Oh, I forgot my blood pressure tablet last night after dinner. I will be careful tonight.",
+            "Yes, I will tell Ravi about it. I have to go now, Kamala is at the door. Goodbye."
+          ]
+        },
+        {
+          "days_ago": 1,
+          "at": "10:30",
+          "lines": [
+            "I am well. I walked in the park with Kamala in the morning, and my knee aches a little now.",
+            "I slept well. I had two parathas with curd for breakfast, and I took my blood pressure tablet last night.",
+            "That is all for today. Goodbye."
+          ]
+        },
+        {
+          "days_ago": 2,
+          "at": "10:30",
+          "lines": [
+            "I am very happy today. My granddaughter called me in the morning.",
+            "I slept very well. I had upma for breakfast. And yes, I took my tablet after dinner.",
+            "I am going to water the plants now. Goodbye."
+          ]
+        },
+        {
+          "days_ago": 4,
+          "at": "10:30",
+          "lines": [
+            "I am fine, only a little tired. There were guests at home yesterday.",
+            "I slept late, so not very well. I had toast and tea. I took my tablet last night.",
+            "I will rest now. Goodbye."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "meenakshi",
+      "name": "Meenakshi",
+      "child_name": "Karthik",
+      "phone_number": "+919999900002",
+      "language": "ta-IN",
+      "age": 72,
+      "gender": "female",
+      "medical_context": "Loves Carnatic music and her terrace garden.",
+      "daily_call_time": "17:00",
+      "takes_medications": false,
+      "calls": [
+        {
+          "days_ago": 0,
+          "at": "17:00",
+          "memory": "Meenakshi was waiting for the jasmine plant on her terrace to flower.",
+          "lines": [
+            "I am very happy today. The jasmine on my terrace has flowered.",
+            "I had idli in the morning, and sambar rice with beans poriyal for lunch.",
+            "I slept well. In the evening I am going to a music concert with my sister.",
+            "All right, I have to get ready. Goodbye."
+          ]
+        },
+        {
+          "days_ago": 1,
+          "at": "17:00",
+          "lines": [
+            "I am fine. I worked in the garden the whole morning.",
+            "I had dosa in the morning and curd rice for lunch. I slept well.",
+            "That is all. Goodbye."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "basanti",
+      "name": "Basanti",
+      "child_name": "Ananya",
+      "phone_number": "+919999900003",
+      "language": "od-IN",
+      "age": 70,
+      "gender": "female",
+      "medical_context": "Diabetes. Saw the doctor this week.",
+      "daily_call_time": "09:45",
+      "calls": [
+        {
+          "days_ago": 0,
+          "at": "09:45",
+          "reminders": [
+            {"title": "Metformin", "strength": "500 mg", "slots": ["after_dinner"]},
+            {"title": "Amlodipine", "strength": "5 mg", "slots": ["after_breakfast"]}
+          ],
+          "lines": [
+            "I am well. I slept well at night, and I had chuda with milk this morning.",
+            "Yes, I took it last night after dinner.",
+            "No, not that one yet. I forgot. I will take it now.",
+            "That is all for today. Goodbye."
+          ]
+        },
+        {
+          "days_ago": 1,
+          "at": "09:45",
+          "lines": [
+            "I am fine. The doctor saw me yesterday and gave me new medicines.",
+            "I slept well. I had chuda with milk and banana this morning.",
+            "I am going to the temple now. Goodbye."
+          ]
+        }
+      ]
+    }
+  ]
+}

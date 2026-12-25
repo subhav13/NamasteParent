@@ -17,7 +17,8 @@ export interface ApiClientOptions {
 
 export interface RequestOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-  body?: object;
+  /** An object is sent as JSON, a file as it is. */
+  body?: object | Blob;
   /** Signing in: no token is sent, and a 401 means a wrong password, not an ended session. */
   anonymous?: boolean;
 }
@@ -49,7 +50,8 @@ export function createApiClient(options: ApiClientOptions) {
     const token = anonymous ? null : await options.getToken();
     const headers: Record<string, string> = {};
     if (token) headers.Authorization = `Bearer ${token}`;
-    if (body) headers["Content-Type"] = "application/json";
+    const file = body instanceof Blob ? body : null;
+    if (body) headers["Content-Type"] = file ? file.type : "application/json";
 
     let response: Response;
     try {
@@ -58,7 +60,7 @@ export function createApiClient(options: ApiClientOptions) {
       response = await doFetch(`${baseUrl}${path}`, {
         method,
         headers,
-        body: body ? JSON.stringify(body) : undefined,
+        body: file ?? (body ? JSON.stringify(body) : undefined),
       });
     } catch {
       throw new ApiError("Cannot reach the server. Check your connection and that the API is running.", 0);
