@@ -1,0 +1,10 @@
+fastapi>=0.115,<1
+uvicorn[standard]>=0.30,<1
+pydantic-settings>=2.2.1,<3
+PyJWT>=2.10,<3
+httpx>=0.27,<1
+loguru>=0.7,<1
+pytz>=2024.1
+piopiy-ai[google,sarvam,silero]==0.6.1
+piopiy>=1.2.2,<2
+google-cloud-tasks>=2.15,<3

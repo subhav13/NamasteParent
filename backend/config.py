@@ -1,0 +1,102 @@
+"""Settings, read from the environment or the root .env file."""
+
+from pathlib import Path
+from typing import Literal, Optional
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    # App
+    APP_ENV: Literal["development", "production"] = "development"
+    APP_URL: str = "http://localhost:8001"
+    CORS_ORIGINS: str = "http://localhost:3000"
+    GLOBAL_COMMUNICATIONS_STOP: bool = False
+    MAX_WEEKLY_RESCHEDULES: int = 3
+    # Guards on who can be called and how often: every call is billed to whoever runs this.
+    ALLOWED_PHONE_PREFIXES: str = "+91"  # comma separated; "+" allows every country
+    MAX_DAILY_CALLS_PER_USER: int = 30  # any 24 hours, all family members, retries included
+
+    # Sign-in
+    JWT_SECRET: str = ""  # required to start the server: at least 32 random characters
+    ALLOW_REGISTRATION: Optional[bool] = None  # unset: open in development, closed in production
+
+    # Database: a local SQLite file, or Cloudflare D1
+    DB_BACKEND: Literal["sqlite", "d1"] = "sqlite"
+    SQLITE_PATH: str = "data/namasteparent.db"  # relative to the repository root
+    CLOUDFLARE_ACCOUNT_ID: Optional[str] = None
+    CLOUDFLARE_D1_DATABASE_ID: Optional[str] = None
+    CLOUDFLARE_API_TOKEN: Optional[str] = None
+
+    # Voice
+    VOICE_PROVIDER: Literal["sarvam", "gemini_live"] = "sarvam"
+    VOICE_AGENT_ENABLED: bool = False
+
+    SARVAM_API_KEY: Optional[str] = None
+    SARVAM_STT_MODEL: str = "saaras:v4"
+    SARVAM_STT_MODE: str = "codemix"
+    SARVAM_LANGUAGE: str = "hi-IN"
+    SARVAM_LLM_MODEL: str = "sarvam-105b-conversations"
+    SARVAM_LLM_BASE_URL: str = "https://api.sarvam.ai/v2"
+    SARVAM_EXTRACTION_MODEL: str = "sarvam-105b"
+    SARVAM_TTS_MODEL: str = "bulbul:v4-flash"
+    SARVAM_TTS_VOICE: str = "ishita_enhi_companion"
+
+    GEMINI_API_KEY: Optional[str] = None
+    GEMINI_VOICE_MODEL: str = "models/gemini-3.1-flash-live-preview"
+    GEMINI_VOICE_ID: str = "Aoede"
+    GEMINI_EXTRACTION_MODEL: str = "gemini-3.1-flash-lite"
+
+    # Piopiy
+    AGENT_ID: Optional[str] = None
+    AGENT_TOKEN: Optional[str] = None
+    EXPECTED_AGENT_ID: Optional[str] = None
+    AGENT_DEBUG: bool = False
+    PIOPIY_API_TOKEN: Optional[str] = None
+    PIOPIY_CALLER_ID: Optional[str] = None
+    PIOPIY_SIGNALING_URL: str = "https://signaling.piopiy.com"
+    PIOPIY_ORG_ID: Optional[str] = None
+    PIOPIY_WEBHOOK_SECRET: Optional[str] = None
+
+    # Scheduling
+    CRON_SECRET: str
+    SCHEDULER_BACKEND: Literal["local", "cloud_tasks"] = "local"
+    GCP_PROJECT_ID: Optional[str] = None
+    GCP_REGION: str = "asia-south1"
+    GCP_QUEUE_NAME: str = "call-retries"
+    GCP_OIDC_AUDIENCE: Optional[str] = None
+    SERVICE_ACCOUNT_EMAIL: Optional[str] = None
+
+    model_config = SettingsConfigDict(
+        env_file=str(Path(__file__).parent.parent / ".env"),
+        env_file_encoding="utf-8",
+        env_ignore_empty=True,
+        extra="ignore",
+        hide_input_in_errors=True,  # a startup error must not print the other settings
+    )
+
+    @property
+    def is_production(self) -> bool:
+        return self.APP_ENV == "production"
+
+    @property
+    def registration_open(self) -> bool:
+        if self.ALLOW_REGISTRATION is None:
+            return not self.is_production
+        return self.ALLOW_REGISTRATION
+
+    @property
+    def cors_origins(self) -> list[str]:
+        return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+
+    @property
+    def allowed_phone_prefixes(self) -> tuple[str, ...]:
+        return tuple(x.strip() for x in self.ALLOWED_PHONE_PREFIXES.split(",") if x.strip())
+
+    @property
+    def agent_uuid(self) -> Optional[str]:
+        """AGENT_ID may be `uuid@workspace`; the REST API wants only the uuid."""
+        return self.AGENT_ID.split("@")[0] if self.AGENT_ID else None
+
+
+settings = Settings()

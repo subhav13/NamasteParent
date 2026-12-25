@@ -1,0 +1,720 @@
+"""Drive legs against a launched instance: the dashboard in a browser, the rest over HTTP."""
+
+import json
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from urllib.parse import urlparse
+from zoneinfo import ZoneInfo
+
+import httpx
+import jwt
+
+from isolation import EMAIL, JWT_SECRET, PASSWORD, USER_ID, WEBHOOK_SECRET
+from proof import leg, now
+
+SECRET = {"x-webhook-secret": WEBHOOK_SECRET}
+ZONES = [
+    "Asia/Kolkata", "Asia/Dubai", "Asia/Tokyo", "Australia/Sydney", "Pacific/Auckland",
+    "Pacific/Honolulu", "America/Los_Angeles", "America/New_York", "America/Sao_Paulo",
+    "Europe/London", "Europe/Berlin",
+]
+BACKEND_LIVE = ["FastAPI routes", "sign-in", "database layer and schema", "call rules",
+                "scheduler tick and timers"]
+BACKEND_MOCKED = ["Piopiy dialler", "voice agent connection"]
+D1_MOCKED = "Cloudflare D1 (a local server that imitates its REST API)"
+UI_LIVE = ["exported dashboard in Chrome", *BACKEND_LIVE]
+UI_MOCKED = ["Cloudflare Pages routing (a local static server)", *BACKEND_MOCKED]
+SHORT_RETRY = "12 minute retry delay shortened to 1 second"
+
+
+def zone_near(hour: int) -> str:
+    """A real time zone where it is about `hour` now, so the calling-hours rule stays on."""
+    def distance(name):
+        local = datetime.now(ZoneInfo(name))
+        gap = abs(local.hour + local.minute / 60 - hour)
+        return min(gap, 24 - gap)
+
+    return min(ZONES, key=distance)
+
+
+def ago(**delta) -> str:
+    return (datetime.now(timezone.utc) - timedelta(**delta)).isoformat()
+
+
+class Api:
+    """HTTP to one launched backend. Every request of a leg is recorded with its latency."""
+
+    def __init__(self, base: str, transcript: Path, db: str = "sqlite"):
+        self.client = httpx.Client(base_url=base, timeout=30)
+        self.transcript = transcript
+        self.db = db
+        self.record = None
+
+    def leg(self, run: Path, name: str, feature: str, live: list[str], mocked: list[str]):
+        """Legs run against D1 are recorded apart, as `<leg>@d1`."""
+        if self.db == "d1":
+            name, mocked = f"{name}@d1", [*mocked, D1_MOCKED]
+        return leg(run, name, feature, live, mocked)
+
+    def call(self, method: str, path: str, **kwargs) -> httpx.Response:
+        start = time.monotonic()
+        response = self.client.request(method, path, **kwargs)
+        entry = {"method": method, "path": path, "status": response.status_code,
+                 "latency_ms": round((time.monotonic() - start) * 1000, 1)}
+        if not path.startswith("/__verify__"):
+            if self.record:
+                self.record.data["http"].append(entry)
+            with self.transcript.open("a") as out:
+                body = "(holds a token)" if "access_token" in response.text else response.text[:600]
+                out.write(json.dumps({"ts": now(), "db": self.db, **entry, "response": body}) + "\n")
+        return response
+
+    def state(self) -> dict:
+        return self.call("GET", "/__verify__/state").json()
+
+    def rows(self, table: str) -> list[dict]:
+        return self.state()["tables"].get(table, [])
+
+    def dials(self) -> int:
+        return len(self.state()["dials"])
+
+    def seed(self, table: str, **row) -> dict:
+        return self.control(f"seed/{table}", row)
+
+    def control(self, name: str, body: dict | None = None) -> dict:
+        response = self.call("POST", f"/__verify__/{name}", json=body or {})
+        response.raise_for_status()
+        return response.json()
+
+    def patch(self, table: str, row_id: str, **changes) -> None:
+        self.call("PATCH", f"/__verify__/row/{table}/{row_id}", json=changes).raise_for_status()
+
+    def tick(self, times: int = 1) -> None:
+        self.control("tick", {"times": times})
+
+    def restore(self) -> dict:
+        return self.control("restore")
+
+    def register(self, email: str, password: str = PASSWORD) -> httpx.Response:
+        return self.call("POST", "/api/auth/register", json={"email": email, "password": password})
+
+    def login(self, email: str = EMAIL, password: str = PASSWORD) -> httpx.Response:
+        return self.call("POST", "/api/auth/login", json={"email": email, "password": password})
+
+    def signed_in(self, email: str = EMAIL) -> dict:
+        return bearer(self.login(email).json()["access_token"])
+
+    def snapshot(self) -> dict:
+        state = self.state()
+        keep = ("id", "name", "status", "attempt_count", "is_ad_hoc", "failure_reason",
+                "daily_call_time", "ad_hoc_calls_remaining", "next_call_at", "next_retry_at")
+        return {
+            "dials": len(state["dials"]),
+            **{table: [{k: row[k] for k in keep if k in row} for row in rows]
+               for table, rows in state["tables"].items() if table in ("parents", "call_logs")},
+        }
+
+    def parent(self, hour: int = 13, **values) -> dict:
+        row = {"user_id": USER_ID, "name": "Asha", "child_name": "Ravi",
+               "phone_number": "+919999900001", "daily_call_time": "09:00",
+               "timezone": zone_near(hour), **values}
+        return self.seed("parents", **row)
+
+    def webhook(self, log: dict, status: str, headers: dict | None = SECRET) -> httpx.Response:
+        body = {"status": status, "log_id": log["id"], "parent_id": log["parent_id"]}
+        return self.call("POST", "/api/calls/status-callback", json=body, headers=headers or {})
+
+    def wait_for_dials(self, count: int, seconds: float = 6) -> bool:
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if self.dials() >= count:
+                return True
+            time.sleep(0.2)
+        return False
+
+    def wait_until_up(self, seconds: float = 30) -> bool:
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            try:
+                return self.client.get("/__verify__/state", timeout=5).status_code == 200
+            except httpx.HTTPError:
+                time.sleep(0.2)
+        return False
+
+
+def bearer(token: str) -> dict:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def new_parent(name: str, phone: str) -> dict:
+    """The body the Add parent form sends."""
+    return {"name": name, "child_name": "Ravi", "phone_number": phone, "daily_call_time": "09:00",
+            "call_frequency": "daily", "timezone": zone_near(13), "consent_confirmed": True}
+
+
+def _start(api: Api, record) -> None:
+    api.record = None
+    api.restore()
+    api.record = record
+
+
+# --- scheduler, retries and guardrails ---------------------------------------
+
+
+def no_duplicate_calls(run, api):
+    with api.leg(run, "api-no-duplicate-scheduled-calls", "local-scheduler-and-retries",
+             BACKEND_LIVE, BACKEND_MOCKED) as record:
+        _start(api, record)
+        api.parent(next_call_at=ago(seconds=5))
+        record.data["db_before"] = api.snapshot()
+        api.tick(times=5)
+        record.equal("five overlapping sweeps dial once", api.dials(), 1)
+        api.tick()
+        record.equal("the next sweep does not dial again", api.dials(), 1)
+        record.equal("one call record", len(api.rows("call_logs")), 1)
+        record.data["db_after"] = api.snapshot()
+
+
+def webhook_signature(run, api):
+    with api.leg(run, "api-webhook-signature", "local-scheduler-and-retries",
+             ["webhook secret check", *BACKEND_LIVE], BACKEND_MOCKED) as record:
+        _start(api, record)
+        parent = api.parent()
+        log = api.seed("call_logs", parent_id=parent["id"])
+        record.data["db_before"] = api.snapshot()
+        for label, headers in (("missing", None), ("wrong", {"x-webhook-secret": "not-the-secret"})):
+            status = api.webhook(log, "no-answer", headers).status_code
+            record.equal(f"{label} secret is refused", status, 403)
+            record.equal(f"{label} secret changes nothing", api.rows("call_logs")[0]["status"], "pending")
+            record.data["webhook"][f"{label}_secret_status"] = status
+        response = api.webhook(log, "no-answer")
+        after = api.rows("call_logs")[0]
+        record.equal("right secret is accepted", response.status_code, 200)
+        record.equal("call marked unanswered", (after["status"], after["failure_reason"]),
+                     ("failed", "not_answered"))
+        record.data["webhook"]["right_secret_status"] = response.status_code
+        record.data["db_after"] = api.snapshot()
+
+
+def no_answer_retry_cap(run, api):
+    with api.leg(run, "api-no-answer-retry-cap", "local-scheduler-and-retries",
+             BACKEND_LIVE, [*BACKEND_MOCKED, SHORT_RETRY]) as record:
+        _start(api, record)
+        parent = api.parent(next_call_at=ago(seconds=5))
+        record.data["db_before"] = api.snapshot()
+        api.tick()
+        statuses = []
+        for attempt in range(1, 8):
+            if not api.wait_for_dials(attempt):
+                break
+            statuses.append(api.webhook(api.rows("call_logs")[-1], "no-answer").status_code)
+        time.sleep(2.5)
+        logs = api.rows("call_logs")
+        record.equal("five attempts and no more", (len(logs), api.dials()), (5, 5))
+        record.equal("attempt numbers", [log["attempt_count"] for log in logs], [1, 2, 3, 4, 5])
+        record.equal("nothing left waiting", logs[-1].get("next_retry_at"), None)
+        next_call = api.rows("parents")[0].get("next_call_at") or ""
+        record.check("schedule moved to a later day", next_call > ago(seconds=-3600), next_call)
+        record.data["webhook"]["no_answer_statuses"] = statuses
+        record.data["db_after"] = api.snapshot()
+        record.data["parent_timezone"] = parent["timezone"]
+
+
+def dropped_call_limit(run, api):
+    with api.leg(run, "api-dropped-call-rung-once-more", "local-scheduler-and-retries",
+             BACKEND_LIVE, [*BACKEND_MOCKED, SHORT_RETRY, "answering is set on the record"]
+             ) as record:
+        _start(api, record)
+        api.parent(next_call_at=ago(seconds=5))
+        record.data["db_before"] = api.snapshot()
+        api.tick()
+        for attempt in (1, 2):
+            if not api.wait_for_dials(attempt):
+                break
+            log = api.rows("call_logs")[-1]
+            api.patch("call_logs", log["id"], status="in-progress")  # the parent answered
+            api.webhook(log, "failed")
+        time.sleep(2.5)
+        logs = api.rows("call_logs")
+        record.equal("answered then broken: one more ring only", (len(logs), api.dials()), (2, 2))
+        record.equal("recorded as dropped", [log["failure_reason"] for log in logs], ["call_dropped"] * 2)
+        record.data["db_after"] = api.snapshot()
+
+
+def manual_call_outside_hours(run, api):
+    with api.leg(run, "api-manual-call-outside-hours", "add-family-and-schedule",
+                 BACKEND_LIVE, BACKEND_MOCKED) as record:
+        _start(api, record)
+        headers = api.signed_in()
+        parent = api.parent(hour=3)
+        record.data["db_before"] = api.snapshot()
+        response = api.call("POST", f"/api/calls/trigger/{parent['id']}",
+                            headers=headers, json={"is_ad_hoc": True})
+        record.equal("refused", response.status_code, 400)
+        record.check("says the parent's local time", "right now" in response.text, response.text[:200])
+        record.equal("nothing dialled", api.dials(), 0)
+        record.equal("allowance untouched", api.rows("parents")[0]["ad_hoc_calls_remaining"], 5)
+        record.data["db_after"] = api.snapshot()
+
+
+def one_winner(run, api):
+    with api.leg(run, "api-one-winner", "database-backends",
+                 BACKEND_LIVE, [*BACKEND_MOCKED, SHORT_RETRY]) as record:
+        _start(api, record)
+        api.parent(next_call_at=ago(seconds=5))
+        api.tick()
+        log = api.rows("call_logs")[0]
+        record.data["db_before"] = api.snapshot()
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            answers = list(pool.map(lambda _: api.webhook(log, "no-answer"), range(8)))
+        statuses = [answer.status_code for answer in answers]
+        outcomes = sorted(answer.json().get("reason", answer.json()["status"]) for answer in answers)
+        api.wait_for_dials(2)
+        time.sleep(2.5)
+        record.equal("every delivery is accepted", statuses, [200] * 8)
+        record.equal("one delivery closes the call, the rest find it closed",
+                     outcomes, ["already_finalized"] * 7 + ["ok"])
+        record.equal("one retry, not eight", (len(api.rows("call_logs")), api.dials()), (2, 2))
+        record.data["webhook"]["concurrent_statuses"] = statuses
+        record.data["db_after"] = api.snapshot()
+
+
+def restart_keeps_retry(run, api):
+    with api.leg(run, "api-restart-keeps-retry", "database-backends", BACKEND_LIVE,
+                 [*BACKEND_MOCKED, "12 minute retry delay shortened to 8 seconds"]) as record:
+        _start(api, record)
+        headers = api.signed_in()
+        api.control("retry-delay", {"seconds": 8})
+        api.parent(next_call_at=ago(seconds=5))
+        api.tick()
+        api.webhook(api.rows("call_logs")[0], "no-answer")
+        before = api.state()
+        record.equal("a retry is waiting in memory",
+                     sum(name.startswith("retry-") for name in before["timers"]), 1)
+        record.check("and stored on its call", bool(before["tables"]["call_logs"][0]["next_retry_at"]))
+        record.data["db_before"] = api.snapshot()
+        api.control("restart")
+        time.sleep(1)
+        record.check("the server comes back", api.wait_until_up())
+        after = api.state()
+        record.equal("memory is empty after the restart", (after["timers"], len(after["dials"])), ([], 0))
+        record.equal("the earlier sign-in still works",
+                     api.call("GET", "/api/auth/me", headers=headers).status_code, 200)
+        api.tick()
+        record.check("the retry is dialled", api.wait_for_dials(1, 15))
+        time.sleep(2)
+        record.equal("once", (len(api.rows("call_logs")), api.dials()), (2, 1))
+        record.data["db_after"] = api.snapshot()
+
+
+def database_outage(run, api):
+    with api.leg(run, "api-database-outage", "database-backends", BACKEND_LIVE,
+                 [*BACKEND_MOCKED, "the outage is made by the harness"]) as record:
+        _start(api, record)
+        headers = api.signed_in()
+        parent = api.parent(next_call_at=ago(seconds=5))
+        record.data["db_before"] = api.snapshot()
+        get = lambda: api.call("GET", "/api/parents", headers=headers).status_code  # noqa: E731
+        api.control("outage", {"everything": True})
+        record.equal("signed in during an outage: 503, never 401", get(), 503)
+        record.equal("signing in during an outage", api.login().status_code, 503)
+        api.control("outage")
+        record.equal("back to normal", get(), 200)
+
+        api.control("outage", {"only": ["system_controls"]})
+        call = api.call("POST", f"/api/calls/trigger/{parent['id']}", headers=headers, json={})
+        record.equal("stop switch unreadable: manual call refused", call.status_code, 503)
+        api.tick()
+        record.equal("and nothing is dialled", api.dials(), 0)
+        api.control("outage")
+        api.tick()
+        record.equal("once readable again, the due call goes out", api.dials(), 1)
+        record.data["db_after"] = api.snapshot()
+
+
+def outage_at_call_end(run, api):
+    with api.leg(run, "api-outage-at-call-end", "database-backends", BACKEND_LIVE,
+                 [*BACKEND_MOCKED, "the outage is made by the harness",
+                  "the end of the voice session is started by the harness",
+                  "the summary model is unreachable"]) as record:
+        _start(api, record)
+        parent = api.parent()
+        log = api.seed("call_logs", parent_id=parent["id"], status="in-progress")
+        said = "Assistant: Namaste\nUser: haan maine nashta kar liya hai"
+        record.data["db_before"] = api.snapshot()
+        api.control("outage", {"everything": True})
+        api.control("finalize", {"call_id": log["id"], "parent": parent, "transcript": said})
+        time.sleep(5)  # longer than the short retries last
+        api.control("outage")
+        deadline = time.time() + 30
+        while (stored := api.rows("call_logs")[0])["status"] != "completed" and time.time() < deadline:
+            time.sleep(1)
+        record.equal("saved once the database is back",
+                     (stored["status"], stored["transcript"]), ("completed", said))
+        record.equal("and the parent is not rung again",
+                     (len(api.rows("call_logs")), api.dials(), api.state()["timers"]), (1, 0, []))
+        record.data["db_after"] = api.snapshot()
+
+
+def lost_answer(run, api):
+    with api.leg(run, "api-lost-answer", "database-backends", BACKEND_LIVE,
+                 [*BACKEND_MOCKED, "the lost answer is made by the harness", SHORT_RETRY]) as record:
+        _start(api, record)
+        headers = api.signed_in()
+        api.parent(next_call_at=ago(seconds=5))
+        api.tick()
+        log = api.rows("call_logs")[0]
+        record.data["db_before"] = api.snapshot()
+        api.control("lose", {"table": "call_logs", "op": "update"})
+        record.equal("the report is accepted", api.webhook(log, "no-answer").status_code, 200)
+        record.equal("an answer was lost", api.state()["lost_answers_waiting"], 0)
+        record.check("the retry still rings", api.wait_for_dials(2))
+
+        other = api.parent(name="Vijay", phone_number="+919999900002")
+        call = api.call("POST", f"/api/calls/trigger/{other['id']}", headers=headers, json={})
+        log = next(row for row in api.rows("call_logs") if row["id"] == call.json()["log_id"])
+        left = lambda: next(  # noqa: E731
+            p["ad_hoc_calls_remaining"] for p in api.rows("parents") if p["id"] == other["id"])
+        record.equal("a manual call takes one from the allowance", left(), 4)
+        api.control("lose", {"table": "call_logs", "op": "update"})
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            answers = list(pool.map(lambda _: api.webhook(log, "no-answer"), range(8)))
+        record.equal("every delivery is accepted", [a.status_code for a in answers], [200] * 8)
+        record.equal("refunded once", left(), 5)
+        record.data["db_after"] = api.snapshot()
+
+
+# --- sign-in and what each account can reach ----------------------------------
+
+
+def forged(secret: str = JWT_SECRET, algorithm: str = "HS256", **changes) -> str:
+    moment = datetime.now(timezone.utc)
+    claims = {"sub": USER_ID, "ver": 0, "iss": "namasteparent", "iat": moment,
+              "exp": moment + timedelta(hours=1)} | changes
+    return jwt.encode(claims, secret if algorithm != "none" else None, algorithm=algorithm)
+
+
+def sign_in(run, api):
+    with api.leg(run, "api-sign-in", "accounts-and-sign-in", BACKEND_LIVE, BACKEND_MOCKED) as record:
+        _start(api, record)
+        email, password = "new.member@example.com", "a-password-to-look-for"
+        record.data["db_before"] = api.state()["tables"]["users"]
+        record.equal("a fresh server takes new accounts", api.register(email, password).status_code, 201)
+        record.equal("the same email again", api.register(email.upper(), password).status_code, 409)
+        wrong = api.login(email, "not-the-password")
+        unknown = api.login("nobody@example.com", password)
+        record.equal("wrong password and unknown email look the same",
+                     (wrong.status_code, wrong.json()), (unknown.status_code, unknown.json()))
+        record.equal("and are refused", wrong.status_code, 401)
+        token = api.login(email, password).json()["access_token"]
+        me = lambda t: api.call("GET", "/api/auth/me", headers=bearer(t)).status_code  # noqa: E731
+        record.equal("its token works", me(token), 200)
+        record.equal("control: the forger itself works", me(forged()), 200)
+        head, body, signature = token.split(".")
+        other = jwt.encode({"sub": USER_ID}, "x" * 32).split(".")[1]
+        for label, bad in {
+            "expired": forged(exp=datetime.now(timezone.utc) - timedelta(minutes=1)),
+            "signed with another secret": forged("another-secret-of-at-least-32-characters"),
+            "unsigned (alg none)": forged(algorithm="none"),
+            "altered": f"{head}.{other}.{signature}",
+        }.items():
+            record.equal(f"{label} token refused", me(bad), 401)
+
+        stored = api.rows("user_credentials")[-1]["password_hash"]
+        record.check("stored as an scrypt hash", stored.startswith("scrypt$16384$8$5$"), stored)
+        files = api.state()["files"]
+        if files:
+            found = [Path(f).name for f in files if password.encode() in Path(f).read_bytes()]
+            record.equal(f"password not in {len(files)} database file(s)", found, [])
+
+        statuses = [api.login(email, "guess").status_code for _ in range(10)]
+        record.equal("ten guesses refused", statuses, [401] * 10)
+        record.equal("then locked, even for the right password", api.login(email, password).status_code, 429)
+
+        api.control("settings", {"APP_ENV": "production"})
+        users = len(api.rows("users"))
+        record.equal("production: sign-up is closed by default",
+                     api.register("intruder@example.com").status_code, 403)
+        record.equal("and no account was made", len(api.rows("users")), users)
+        api.control("settings", {"ALLOW_REGISTRATION": True})
+        record.equal("unless opened on purpose", api.register("invited@example.com").status_code, 201)
+        record.data["db_after"] = api.state()["tables"]["users"]
+
+
+def user_isolation(run, api):
+    with api.leg(run, "api-user-isolation", "accounts-and-sign-in",
+                 BACKEND_LIVE, BACKEND_MOCKED) as record:
+        _start(api, record)
+        parent = api.parent()
+        log = api.seed("call_logs", parent_id=parent["id"], status="completed", summary="private",
+                       transcript="private", recording_url="https://recordings.invalid/private.wav")
+        stranger = bearer(api.register("stranger@example.com").json()["access_token"])
+        record.data["db_before"] = api.snapshot()
+        listed = api.call("GET", "/api/parents", headers=stranger)
+        record.equal("their own list is empty", (listed.status_code, listed.json()), (200, []))
+        base = f"/api/parents/{parent['id']}"
+        attempts = {
+            "read call history": ("GET", f"{base}/logs", None),
+            "read trends": ("GET", f"{base}/trends", None),
+            "play a recording": ("GET", f"{base}/recordings/{log['id']}", None),
+            "delete a recording": ("DELETE", f"{base}/recordings/{log['id']}", None),
+            "change the number": ("PUT", base, {"phone_number": "+919999900009"}),
+            "pause": ("POST", f"{base}/pause", {"paused_until": "2031-01-01T00:00:00Z"}),
+            "remove": ("DELETE", base, None),
+            "ring": ("POST", f"/api/calls/trigger/{parent['id']}", {}),
+        }
+        for label, (method, path, body) in attempts.items():
+            response = api.call(method, path, headers=stranger, json=body)
+            record.equal(f"cannot {label}", response.status_code, 403)
+        record.equal("nothing changed", api.snapshot(), record.data["db_before"])
+        record.equal("the owner still can",
+                     api.call("GET", f"{base}/logs", headers=api.signed_in()).status_code, 200)
+        record.data["db_after"] = api.snapshot()
+
+
+def database_rules(run, api):
+    with api.leg(run, "api-database-rules", "database-backends",
+                 BACKEND_LIVE, BACKEND_MOCKED) as record:
+        _start(api, record)
+        headers = api.signed_in()
+        add = lambda n: api.call(  # noqa: E731
+            "POST", "/api/parents", headers=headers,
+            json=new_parent(f"P{n}", f"+9199999001{n:02}")).status_code
+        record.equal("first parent", add(1), 201)
+        record.equal("same number twice", add(1), 409)
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            statuses = sorted(pool.map(add, range(2, 10)))
+        record.equal("eight added at once: three more get in", statuses, [201] * 3 + [400] * 5)
+        record.equal("four parents and no more", len(api.rows("parents")), 4)
+        for parent in api.rows("parents"):
+            api.seed("call_logs", parent_id=parent["id"], status="completed")
+        record.data["db_before"] = api.state()["tables"]["parents"]
+        record.equal("delete the account",
+                     api.call("DELETE", "/api/user/account", headers=headers).status_code, 204)
+        left = {name: len(rows) for name, rows in api.state()["tables"].items()
+                if rows and name != "system_controls"}
+        record.equal("nothing of theirs is left", left, {})
+        record.equal("their token stops working",
+                     api.call("GET", "/api/parents", headers=headers).status_code, 401)
+        record.data["db_after"] = left
+
+
+API_LEGS = [no_duplicate_calls, webhook_signature, no_answer_retry_cap, dropped_call_limit,
+            manual_call_outside_hours, one_winner, restart_keeps_retry, database_outage,
+            sign_in, user_isolation, database_rules, outage_at_call_end, lost_answer]
+
+
+# --- the dashboard -----------------------------------------------------------
+
+
+class Browser:
+    def __init__(self, playwright, web: str, run: Path):
+        self.web, self.run, self.blocked = web, run, []
+        try:
+            self.browser = playwright.chromium.launch(headless=True)
+        except Exception:  # no bundled Chromium: use an installed Chrome
+            self.browser = playwright.chromium.launch(channel="chrome", headless=True)
+        self.context = None
+        self.fresh()
+
+    def fresh(self):
+        """A browser with nothing stored: nobody signed in."""
+        if self.context:
+            self.context.close()
+        self.context = self.browser.new_context(viewport={"width": 1280, "height": 900})
+        self.context.route("**/*", self._guard)
+        self.page = self.context.new_page()
+        self.page.set_default_timeout(30_000)
+
+    def _guard(self, route):
+        """The dashboard may talk to this machine only."""
+        host = urlparse(route.request.url).hostname
+        if host in ("127.0.0.1", "localhost"):
+            route.continue_()
+        else:
+            self.blocked.append(host)
+            route.abort()
+
+    def dashboard(self):
+        page = self.page
+        page.goto(f"{self.web}/dashboard")
+        heading = page.get_by_role("heading", name="Your family")
+        email = page.get_by_label("Email")
+        heading.or_(email).first.wait_for()
+        if email.is_visible():
+            email.fill(EMAIL)
+            page.get_by_label("Password").fill(PASSWORD)
+            page.get_by_role("button", name="Sign in", exact=True).click()
+        heading.wait_for()
+
+    def shot(self, record, name: str):
+        path = f"screenshots/{name}.png"
+        self.page.screenshot(path=str(self.run / path), full_page=True)
+        record.data["artifacts"].append(path)
+
+    def sees(self, record, name: str, locator):
+        try:
+            locator.first.wait_for()
+            record.check(name, True, locator.first.inner_text()[:200])
+        except Exception as error:
+            record.check(name, False, type(error).__name__)
+
+    def open_parent(self, name: str):
+        self.page.get_by_role("button", name=re.compile(rf"^{name}\s*,? view details")).click()
+        region = self.page.get_by_role("region", name=f"Details for {name}")
+        region.wait_for()
+        return region
+
+
+def status_today(run, api, ui):
+    with leg(run, "ui-dashboard-status", "dashboard-family-status", UI_LIVE, UI_MOCKED) as record:
+        _start(api, record)
+        ui.fresh()
+        parent = api.parent()
+        api.seed("call_logs", parent_id=parent["id"], status="completed", created_at=ago(hours=2),
+                 summary="Asha had poha and sounded cheerful.",
+                 extracted_data={"vitality_score": 100, "mood": "good", "breakfast_items": ["poha"]})
+        record.data["db_before"] = api.snapshot()
+        ui.dashboard()
+        region = ui.open_parent("Asha")
+        ui.sees(record, "status is green", region.get_by_role("heading", name="Latest check-in"))
+        ui.sees(record, "says when", region.get_by_text(re.compile(r"Check-in: (Today|Yesterday)")))
+        ui.sees(record, "suggests something to ask", region.get_by_text("Ask about the poha."))
+        href = region.get_by_role("link", name="Call Asha yourself").get_attribute("href")
+        record.equal("own-call link dials the parent", href, "tel:+919999900001")
+        ui.shot(record, "dashboard-status")
+        record.data["db_after"] = api.snapshot()
+
+
+def status_stale(run, api, ui):
+    with leg(run, "ui-dashboard-stale-status", "dashboard-family-status", UI_LIVE, UI_MOCKED) as record:
+        _start(api, record)
+        ui.fresh()
+        parent = api.parent()
+        api.seed("call_logs", parent_id=parent["id"], status="completed", created_at=ago(days=6, hours=1),
+                 extracted_data={"vitality_score": 100})
+        api.seed("call_logs", parent_id=parent["id"], status="failed", created_at=ago(hours=1),
+                 failure_reason="not_answered", summary="Call was not answered.")
+        record.data["db_before"] = api.snapshot()
+        ui.dashboard()
+        region = ui.open_parent("Asha")
+        ui.sees(record, "no longer green", region.get_by_role("heading", name="No recent check-in"))
+        ui.sees(record, "says how long", region.get_by_text("The last check-in was 6 days ago."))
+        ui.sees(record, "says today's did not reach them",
+                region.get_by_text("The latest check-in did not reach them."))
+        record.equal("no green heading", region.get_by_role("heading", name="Latest check-in").count(), 0)
+        ui.shot(record, "dashboard-stale")
+        record.data["db_after"] = api.snapshot()
+
+
+def add_parent(run, api, ui):
+    with leg(run, "ui-add-parent", "add-family-and-schedule", UI_LIVE, UI_MOCKED) as record:
+        _start(api, record)
+        ui.fresh()
+        record.data["db_before"] = api.snapshot()
+        ui.dashboard()
+        page = ui.page
+        page.get_by_role("button", name="Add parent").click()
+        dialog = page.get_by_role("dialog", name="Add a parent")
+        dialog.get_by_label("Their name").fill("Meera")
+        dialog.get_by_label("Your name, as they know you").fill("Ravi")
+        dialog.get_by_label("Their phone number").fill("+919999900002")
+        dialog.get_by_label("Daily call time").fill("10:30")
+        dialog.get_by_label("Their time zone").select_option(zone_near(13))
+        dialog.get_by_role("button", name="Add parent").click()
+        ui.sees(record, "consent is required",
+                dialog.get_by_text("Please confirm they are happy to receive these calls."))
+        record.equal("nothing saved without consent", len(api.rows("parents")), 0)
+        dialog.get_by_role("checkbox", name=re.compile("I have asked them")).check()
+        dialog.get_by_role("button", name="Add parent").click()
+        ui.sees(record, "confirmation shown", page.get_by_text("Meera has been added."))
+        rows = api.rows("parents")
+        record.equal("one parent saved", len(rows), 1)
+        record.check("consent time and next call stored",
+                     bool(rows and rows[0].get("consent_confirmed_at") and rows[0].get("next_call_at")))
+        ui.shot(record, "add-parent")
+        record.data["db_after"] = api.snapshot()
+
+
+def change_schedule(run, api, ui):
+    with leg(run, "ui-change-schedule", "add-family-and-schedule", UI_LIVE, UI_MOCKED) as record:
+        _start(api, record)
+        ui.fresh()
+        api.parent()
+        record.data["db_before"] = api.snapshot()
+        ui.dashboard()
+        ui.page.get_by_role("button", name=re.compile(r"Schedule\s*calls for Asha")).click()
+        dialog = ui.page.get_by_role("dialog", name="Calls for Asha")
+        dialog.get_by_label("Daily call time").fill("18:30")
+        dialog.get_by_role("button", name="Save time").click()
+        ui.sees(record, "saved", dialog.get_by_text("Schedule saved."))
+        record.equal("new time stored", api.rows("parents")[0]["daily_call_time"], "18:30")
+        ui.shot(record, "change-schedule")
+        record.data["db_after"] = api.snapshot()
+
+
+def check_in_now(run, api, ui):
+    with leg(run, "ui-check-in-now", "add-family-and-schedule", UI_LIVE, UI_MOCKED) as record:
+        _start(api, record)
+        ui.fresh()
+        api.parent()
+        record.data["db_before"] = api.snapshot()
+        ui.dashboard()
+        ui.page.get_by_role("button", name=re.compile(r"Check in now\s*with Asha")).click()
+        ui.sees(record, "confirmation shown", ui.page.get_by_text("The companion is calling Asha now."))
+        logs = api.rows("call_logs")
+        record.equal("one dial and one manual record", (api.dials(), len(logs), logs[0]["is_ad_hoc"]),
+                     (1, 1, True))
+        record.equal("one manual call spent", api.rows("parents")[0]["ad_hoc_calls_remaining"], 4)
+        record.check("no request left this machine", not ui.blocked, sorted(set(ui.blocked)))
+        ui.shot(record, "check-in-now")
+        record.data["db_after"] = api.snapshot()
+
+
+def register_and_sign_in(run, api, ui):
+    with leg(run, "ui-register-and-sign-in", "accounts-and-sign-in", UI_LIVE, UI_MOCKED) as record:
+        _start(api, record)
+        ui.fresh()
+        page, password = ui.page, "browser-made-password"
+        heading = page.get_by_role("heading", name="Your family")
+        sign_in_heading = page.get_by_role("heading", name="Sign in")
+        record.data["db_before"] = api.state()["tables"]["users"]
+
+        response = page.goto(f"{ui.web}/dashboard")
+        ui.sees(record, "signed out: sent to sign in", sign_in_heading)
+        record.equal("pages forbid framing", response.headers.get("x-frame-options"), "DENY")
+        page.get_by_role("button", name="Create a new account").click()
+        page.get_by_label("Email").fill("browser.user@example.com")
+        page.get_by_label("Password").fill(password)
+        page.get_by_role("button", name="Create account").click()
+        ui.sees(record, "registered and on the dashboard", heading)
+        record.equal("account stored", len(api.rows("users")), 2)
+        page.reload()
+        ui.sees(record, "a reload stays signed in", heading)
+        page.goto(f"{ui.web}/dashboard/settings")
+        ui.sees(record, "settings opens directly", page.get_by_role("heading", name="Settings"))
+
+        page.goto(f"{ui.web}/dashboard")
+        page.get_by_role("button", name="Sign out").click()
+        ui.sees(record, "sign out returns to sign in", sign_in_heading)
+        page.goto(f"{ui.web}/dashboard")
+        ui.sees(record, "and stays signed out", sign_in_heading)
+        page.get_by_label("Email").fill("browser.user@example.com")
+        page.get_by_label("Password").fill("the-wrong-password")
+        page.get_by_role("button", name="Sign in", exact=True).click()
+        ui.sees(record, "wrong password is explained", page.get_by_text("Wrong email or password."))
+        ui.shot(record, "wrong-password")
+        page.get_by_label("Password").fill(password)
+        page.get_by_role("button", name="Sign in", exact=True).click()
+        ui.sees(record, "right password signs in", heading)
+        missing = page.goto(f"{ui.web}/no-such-page")
+        record.equal("unknown address", missing.status, 404)
+        record.check("no request left this machine", not ui.blocked, sorted(set(ui.blocked)))
+        record.data["db_after"] = api.state()["tables"]["users"]
+
+
+UI_LEGS = [status_today, status_stale, add_parent, change_schedule, check_in_now,
+           register_and_sign_in]

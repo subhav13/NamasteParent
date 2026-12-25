@@ -1,0 +1,204 @@
+"""Request, response and extraction models."""
+
+import re
+from datetime import datetime
+from typing import Annotated, Any, Literal
+
+import pytz
+from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, field_validator
+
+from app.security import passwords
+
+Gender = Literal["male", "female", "other", "prefer_not_to_say"]
+
+
+def _check_timezone(value: str) -> str:
+    if value not in pytz.all_timezones_set:
+        raise ValueError("Invalid timezone")
+    return value
+
+
+def _check_call_time(value: str) -> str:
+    if value < "07:00":
+        raise ValueError("Calls can only be scheduled between 07:00 and 23:59")
+    return value
+
+
+def _check_text(value: str) -> str:
+    value = value.strip()
+    if any(ord(c) < 32 and c not in "\n\r\t" for c in value):
+        raise ValueError("Text contains control characters")
+    return value
+
+
+Phone = Annotated[str, Field(pattern=r"^\+[1-9]\d{7,14}$")]
+Timezone = Annotated[str, AfterValidator(_check_timezone)]
+CallTime = Annotated[
+    str, Field(pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$"), AfterValidator(_check_call_time)
+]
+Name = Annotated[str, Field(min_length=1, max_length=100), AfterValidator(_check_text)]
+MedicalContext = Annotated[str, Field(max_length=2000), AfterValidator(_check_text)]
+Age = Annotated[int, Field(ge=1, le=120)]
+
+
+class ParentCreate(BaseModel):
+    name: Name
+    phone_number: Phone
+    medical_context: MedicalContext = ""
+    takes_medications: bool = False
+    child_name: Name
+    daily_call_time: CallTime = "09:00"
+    call_frequency: Literal["daily"] = "daily"
+    timezone: Timezone = "Asia/Kolkata"
+    consent_confirmed: Literal[True]
+    age: Age | None = None
+    gender: Gender | None = None
+
+
+class ParentUpdate(BaseModel):
+    """Every field is optional. The parent's name cannot be changed."""
+
+    phone_number: Phone | None = None
+    medical_context: MedicalContext | None = None
+    takes_medications: bool | None = None
+    child_name: Name | None = None
+    daily_call_time: CallTime | None = None
+    call_frequency: Literal["daily"] | None = None
+    timezone: Timezone | None = None
+    consent_confirmed: bool | None = None
+    age: Age | None = None
+    gender: Gender | None = None
+
+
+class PauseRequest(BaseModel):
+    paused_until: AwareDatetime
+
+
+def normalize_email(value: str) -> str:
+    email = value.strip().lower()
+    if len(email) > 254 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise ValueError("Enter a valid email address.")
+    return email
+
+
+Email = Annotated[str, AfterValidator(normalize_email)]
+
+
+class Credentials(BaseModel):
+    email: Email
+    password: str = Field(min_length=1, max_length=passwords.MAX_LENGTH)
+
+
+class Registration(Credentials):
+    password: str = Field(min_length=passwords.MIN_LENGTH, max_length=passwords.MAX_LENGTH)
+    name: Name | None = None
+
+
+class AuthUser(BaseModel):
+    id: str
+    email: str
+    name: str | None = None
+
+
+class Session(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: AuthUser
+
+
+class UserProfile(BaseModel):
+    id: str
+    name: str | None = None
+    email: str | None = None
+    phone_number: str | None = None
+    age: int | None = None
+    gender: str | None = None
+
+
+class UserProfileUpdate(BaseModel):
+    name: Name | None = None
+    phone_number: Phone | None = None
+    age: Age | None = None
+    gender: Gender | None = None
+
+
+class TriggerCallRequest(BaseModel):
+    # Manual calls always count against the monthly allowance.
+    is_ad_hoc: Literal[True] = True
+
+
+class RetryCallRequest(BaseModel):
+    parent_id: str
+    attempt_number: int = Field(ge=2, le=5)
+    failed_call_id: str | None = None
+
+
+class BusyCallbackRequest(BaseModel):
+    parent_id: str
+    delay_minutes: int
+    reason: str
+    is_ad_hoc: bool = False
+    originating_call_id: str | None = None
+
+
+class TimeoutMonitorRequest(BaseModel):
+    call_log_id: str
+
+
+class HealthReport(BaseModel):
+    """What one check-in call found. Unmentioned topics keep their defaults."""
+
+    summary: str = Field("", description="Two factual sentences about the parent, for the family")
+    mood: str = Field("Unknown", description="One word, or Unknown")
+    mood_score: int = Field(0, description="1 (very poor) to 5 (excellent), 0 if unknown")
+    sleep: str = Field("Unknown", description="Short description, or Unknown")
+    sleep_score: int = Field(0, description="1 (very poor) to 5 (excellent), 0 if unknown")
+    hydration_activity: str = Field("Unknown", description="Water or exercise, or Unknown")
+    medicine_status: str = Field("unknown", description="taken, missed, pending, partial or unknown")
+    medicines_taken: list[str] = Field(default_factory=list)
+    medicines_pending: list[str] = Field(default_factory=list)
+    breakfast_items: list[str] = Field(default_factory=list)
+    lunch_items: list[str] = Field(default_factory=list)
+    dinner_items: list[str] = Field(default_factory=list)
+    snacks_items: list[str] = Field(default_factory=list)
+    skipped_meals: list[str] = Field(default_factory=list)
+    concerns: list[str] = Field(default_factory=list)
+    mobility_issues: list[str] = Field(default_factory=list)
+    fluid_intake_mentioned: str | None = None
+    social_isolation_check: str | None = None
+    vitality_score: int | None = Field(None, description="Leave null")
+
+    @field_validator("medicine_status", mode="before")
+    @classmethod
+    def _lower_status(cls, value: Any) -> str:
+        return str(value or "unknown").lower()
+
+
+class CallLogResponse(BaseModel):
+    id: str
+    created_at: datetime
+    status: str
+    attempt_count: int = 1
+    is_ad_hoc: bool = False
+    transcript: str | None = None
+    summary: str | None = None
+    failure_reason: str | None = None
+    recording_url: str | None = None
+    mood: str | None = None
+    medicine_status: str | None = None
+    medicines_taken: list[str] = Field(default_factory=list)
+    medicines_pending: list[str] = Field(default_factory=list)
+    breakfast_items: list[str] = Field(default_factory=list)
+    lunch_items: list[str] = Field(default_factory=list)
+    dinner_items: list[str] = Field(default_factory=list)
+    snacks_items: list[str] = Field(default_factory=list)
+    skipped_meals: list[str] = Field(default_factory=list)
+    sleep: str | None = None
+    hydration_activity: str | None = None
+    concerns: list[str] = Field(default_factory=list)
+    vitality_score: int | None = None
+    mobility_issues: list[str] = Field(default_factory=list)
+    fluid_intake_mentioned: str | None = None
+    social_isolation_check: str | None = None
+    dynamic_reschedule: dict[str, Any] | None = None
+    invalid_conversation_retry_scheduled: bool | None = None

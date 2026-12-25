@@ -1,0 +1,73 @@
+import { createApiClient } from "./apiClient";
+import { session } from "./session";
+import type {
+  CallLog,
+  Parent,
+  ParentPayload,
+  ParentUpdate,
+  Profile,
+  ProfileUpdate,
+  Session,
+  TrendPoint,
+  TriggerCallResult,
+} from "./types";
+
+export function signOut(): void {
+  session.clear();
+}
+
+const client = createApiClient({
+  baseUrl: process.env.NEXT_PUBLIC_API_URL ?? "",
+  getToken: async () => session.get(),
+  onUnauthorized() {
+    signOut();
+    window.location.replace("/login");
+  },
+});
+
+async function startSession(path: string, body: { email: string; password: string }) {
+  const started = await client.request<Session>(path, { method: "POST", body, anonymous: true });
+  session.set(started.access_token);
+}
+
+const parentPath = (id: string) => `/api/parents/${encodeURIComponent(id)}`;
+const recordingPath = (parentId: string, logId: string) =>
+  `${parentPath(parentId)}/recordings/${encodeURIComponent(logId)}`;
+
+export const api = {
+  register: (email: string, password: string) =>
+    startSession("/api/auth/register", { email, password }),
+  signIn: (email: string, password: string) => startSession("/api/auth/login", { email, password }),
+
+  getProfile: () => client.request<Profile>("/api/user/profile"),
+  updateProfile: (body: ProfileUpdate) =>
+    client.request<unknown>("/api/user/profile", { method: "PATCH", body }),
+  deleteAccount: () => client.request<void>("/api/user/account", { method: "DELETE" }),
+
+  listParents: () => client.request<Parent[]>("/api/parents"),
+  createParent: (body: ParentPayload) =>
+    client.request<Parent>("/api/parents", { method: "POST", body }),
+  updateParent: (id: string, body: ParentUpdate) =>
+    client.request<unknown>(parentPath(id), { method: "PUT", body }),
+  deleteParent: (id: string) => client.request<void>(parentPath(id), { method: "DELETE" }),
+  pauseParent: (id: string, pausedUntil: string) =>
+    client.request<unknown>(`${parentPath(id)}/pause`, {
+      method: "POST",
+      body: { paused_until: pausedUntil },
+    }),
+  resumeParent: (id: string) =>
+    client.request<unknown>(`${parentPath(id)}/unpause`, { method: "POST" }),
+
+  getCallLogs: (id: string) => client.request<CallLog[]>(`${parentPath(id)}/logs`),
+  getTrends: (id: string) => client.request<TrendPoint[]>(`${parentPath(id)}/trends?days=30`),
+  getRecording: (parentId: string, logId: string) =>
+    client.requestBlob(recordingPath(parentId, logId)),
+  deleteRecording: (parentId: string, logId: string) =>
+    client.request<unknown>(recordingPath(parentId, logId), { method: "DELETE" }),
+
+  callNow: (id: string) =>
+    client.request<TriggerCallResult>(`/api/calls/trigger/${encodeURIComponent(id)}`, {
+      method: "POST",
+      body: { is_ad_hoc: true },
+    }),
+};

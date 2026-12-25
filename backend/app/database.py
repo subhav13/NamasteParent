@@ -1,0 +1,269 @@
+"""The database, and the queries shared across the app: a SQLite file or Cloudflare D1.
+
+Only the API reaches it, so every caller must check ownership.
+"""
+
+import asyncio
+import time
+from collections.abc import Awaitable, Callable
+from typing import Any, TypeVar
+
+from app.db.backends import SQLiteBackend, create_backend
+from app.db.query import DatabaseError, Query, Statement, decode, encode
+from app.logger import logger
+from app.utils.scheduling import metrics_date, utc_now
+from config import settings
+
+__all__ = ["DatabaseError", "Query", "execute", "table", "with_retries"]
+
+# For the reads and writes a call cannot do without: enough to ride out a brief error.
+ATTEMPTS = 3
+RETRY_DELAY_SECONDS = 0.5
+# For a call's result, which nobody is waiting on and which must not be lost. The sweep for stuck
+# calls steps in 30 minutes after a call was placed, so this and the longest call must fit inside.
+OUTAGE_PATIENCE_SECONDS = 10 * 60
+MAX_OUTAGE_DELAY_SECONDS = 30
+_sleep, _clock = asyncio.sleep, time.monotonic  # replaced by tests
+
+T = TypeVar("T")
+
+_backend = None
+
+
+def backend():
+    """Created on first use, so that importing the app touches nothing."""
+    global _backend
+    if _backend is None:
+        _backend = create_backend(settings)
+    return _backend
+
+
+def table(name: str) -> Query:
+    return Query(backend(), name)
+
+
+def prepare() -> None:
+    """Set up a local database file. A shared D1 database only changes on `app.migrate`."""
+    if isinstance(backend(), SQLiteBackend):
+        backend().apply_schema()
+
+
+async def _sql(name: str, op: str, sql: str, *params: str) -> list[dict[str, Any]]:
+    """For the few statements the builder cannot express."""
+    rows = await asyncio.to_thread(backend().run, Statement(sql, params, name, op))
+    return [decode(row) for row in rows]
+
+
+async def execute(query):
+    """Run a blocking query off the event loop."""
+    return await asyncio.to_thread(query.execute)
+
+
+async def with_retries(operation: Callable[[], Awaitable[T]], *, patience: float = 0) -> T:
+    """Run a critical read or idempotent write, trying a few times.
+
+    With `patience`, a database that cannot be reached is then waited for, for that many seconds,
+    at growing intervals. `operation` must build a fresh query each time it is called.
+    """
+    deadline = _clock() + patience
+    attempt = 0
+    while True:
+        attempt += 1
+        try:
+            return await operation()
+        except ValueError:  # there is no such record: trying again cannot help
+            raise
+        except Exception as e:
+            delay = RETRY_DELAY_SECONDS * attempt
+            if attempt >= ATTEMPTS:
+                # A broken rule carries a code, and would be broken again.
+                unreachable = isinstance(e, DatabaseError) and e.code is None
+                delay = min(2 ** (attempt - ATTEMPTS + 1), MAX_OUTAGE_DELAY_SECONDS)
+                if not unreachable or _clock() + delay > deadline:
+                    raise
+            logger.warning(f"[Database] {type(e).__name__}; trying again.")
+            await _sleep(delay)
+
+
+def _first(response) -> dict[str, Any] | None:
+    rows = response.data if response else None
+    return rows[0] if rows else None
+
+
+async def check_connection() -> None:
+    try:
+        # The newest columns: an older database must be noticed before a call depends on it.
+        await execute(table("call_logs").select("failure_reason, next_retry_at").limit(1))
+        await execute(table("user_credentials").select("token_version").limit(1))
+        logger.info(f"[Database] {settings.DB_BACKEND} database is ready.")
+    except Exception as e:
+        logger.error(
+            f"[Database] The database is not ready ({type(e).__name__}). "
+            "Run `python -m app.migrate` from backend/ and check the database settings."
+        )
+
+
+async def get_session(user_id: str) -> dict[str, Any] | None:
+    """What a token is checked against."""
+    rows = await _sql(
+        "users",
+        "select",
+        "SELECT users.deleted_at, user_credentials.token_version FROM users "
+        "JOIN user_credentials ON user_credentials.user_id = users.id WHERE users.id = ?",
+        user_id,
+    )
+    return rows[0] if rows else None
+
+
+async def get_login(email: str) -> dict[str, Any] | None:
+    """What a password is checked against."""
+    rows = await _sql(
+        "users",
+        "select",
+        "SELECT users.id, users.email, users.name, users.deleted_at, "
+        "user_credentials.password_hash, user_credentials.token_version FROM users "
+        "JOIN user_credentials ON user_credentials.user_id = users.id WHERE users.email = ?",
+        email,
+    )
+    return rows[0] if rows else None
+
+
+async def get_parent_context(parent_id: str) -> dict[str, Any]:
+    """The parent row, with the owner's name (and nothing else of theirs) under `users`."""
+    rows = await _sql(
+        "parents",
+        "select",
+        "SELECT parents.*, users.name AS owner_name FROM parents "
+        "LEFT JOIN users ON users.id = parents.user_id WHERE parents.id = ?",
+        parent_id,
+    )
+    if not rows:
+        raise ValueError("Parent not found.")
+    parent = rows[0]
+    parent["users"] = {"name": parent.pop("owner_name")}
+    return parent
+
+
+async def get_family(user_id: str) -> list[dict[str, Any]]:
+    """A user's active parents, each with its memory and its latest call."""
+    response = await execute(
+        table("parents")
+        .select("*")
+        .eq("user_id", user_id)
+        .eq("is_active", True)
+        .is_("deleted_at", "null")
+        .order("created_at")
+    )
+    parents = response.data
+    if not parents:
+        return []
+    ids = [parent["id"] for parent in parents]
+    memories = await execute(
+        table("parent_dynamic_memory")
+        .select("parent_id, rolling_short_term_context")
+        .in_("parent_id", ids)
+    )
+    latest = await _sql(
+        "call_logs",
+        "select",
+        "SELECT * FROM call_logs WHERE id IN ("
+        "SELECT (SELECT id FROM call_logs AS newest WHERE newest.parent_id = wanted.value "
+        "ORDER BY newest.created_at DESC, newest.rowid DESC LIMIT 1) "
+        "FROM json_each(?) AS wanted)",
+        encode("extracted_data", ids),
+    )
+    memory = {row.pop("parent_id"): row for row in memories.data}
+    calls = {row["parent_id"]: row for row in latest}
+    for parent in parents:
+        parent["parent_dynamic_memory"] = memory.get(parent["id"])
+        parent["call_logs"] = [calls[parent["id"]]] if parent["id"] in calls else []
+    return parents
+
+
+async def increment_parent_call_count(parent_id: str, context: str) -> None:
+    """Count the call and store the new note. Not idempotent, so never retried."""
+    await _sql(
+        "parent_dynamic_memory",
+        "rpc",
+        "UPDATE parent_dynamic_memory SET call_count = call_count + 1, "
+        "rolling_short_term_context = ?, last_call_at = ? WHERE parent_id = ?",
+        context,
+        encode("last_call_at", utc_now()),
+        parent_id,
+    )
+
+
+async def soft_delete_parents(column: str, value: str, deleted_by: str) -> None:
+    await execute(
+        table("parents")
+        .update({"is_active": False, "deleted_at": utc_now().isoformat(), "deleted_by": deleted_by})
+        .eq(column, value)
+    )
+
+
+async def get_parent_memory(parent_id: str) -> dict[str, Any]:
+    response = await execute(
+        table("parent_dynamic_memory").select("*").eq("parent_id", parent_id).maybe_single()
+    )
+    if not response or not response.data:
+        raise ValueError("No memory row for this parent.")
+    return response.data
+
+
+async def get_today_metrics(parent_id: str, timezone_str: str = "Asia/Kolkata") -> dict | None:
+    try:
+        response = await execute(
+            table("parent_daily_metrics")
+            .select("*")
+            .eq("parent_id", parent_id)
+            .eq("date", metrics_date(timezone_str))
+        )
+    except Exception as e:
+        logger.error(f"[Database] Could not read today's metrics ({type(e).__name__}).")
+        return None
+    return _first(response)
+
+
+async def insert_pending_call_log(
+    call_id: str, parent_id: str, attempt_count: int = 1, is_ad_hoc: bool = False
+) -> None:
+    """Raises on failure so callers can tell a missing parent from a transient error."""
+    await execute(
+        table("call_logs").insert(
+            {
+                "id": call_id,
+                "parent_id": parent_id,
+                "status": "pending",
+                "attempt_count": attempt_count,
+                "is_ad_hoc": is_ad_hoc,
+            }
+        )
+    )
+
+
+async def update_call_log(call_id: str, updates: dict[str, Any]) -> None:
+    response = await execute(table("call_logs").update(updates).eq("id", call_id))
+    if not response.data:
+        logger.warning(f"[Database] No call log {call_id} to update.")
+
+
+async def get_call_log(call_id: str) -> dict[str, Any] | None:
+    return _first(await execute(table("call_logs").select("*").eq("id", call_id)))
+
+
+async def get_parent_call_logs(parent_id: str, limit: int = 30) -> list[dict[str, Any]]:
+    response = await execute(
+        table("call_logs")
+        .select("*")
+        .eq("parent_id", parent_id)
+        .order("created_at", desc=True)
+        .limit(limit)
+    )
+    return response.data or []
+
+
+async def get_calls_since(parent_id: str, since_iso: str) -> list[dict[str, Any]]:
+    response = await execute(
+        table("call_logs").select("*").eq("parent_id", parent_id).gte("created_at", since_iso)
+    )
+    return response.data or []

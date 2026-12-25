@@ -1,0 +1,153 @@
+"""State of one live call, shared by the tools and both speech providers."""
+
+import asyncio
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+
+from piopiy.frames.frames import (
+    BotStartedSpeakingFrame,
+    BotStoppedSpeakingFrame,
+    Frame,
+    LLMFullResponseStartFrame,
+    LLMTextFrame,
+    TranscriptionFrame,
+    TTSTextFrame,
+)
+from piopiy.processors.frame_processor import FrameDirection, FrameProcessor
+
+from app.voice.heuristics import is_carrier_recording
+
+# A recording announces itself in its first few utterances.
+VOICEMAIL_CHECK_UTTERANCES = 3
+
+
+async def _noop() -> None:
+    return None
+
+
+class SpeechState:
+    """Tracks whether the assistant's audio is currently playing."""
+
+    def __init__(self) -> None:
+        self.started = asyncio.Event()
+        self.stopped = asyncio.Event()
+        self.stopped.set()
+
+    def mark_started(self) -> None:
+        self.stopped.clear()
+        self.started.set()
+
+    def mark_stopped(self) -> None:
+        self.started.clear()
+        self.stopped.set()
+
+    async def wait_until_finished(
+        self, start_grace: float = 1.5, settle: float = 0.5, max_wait: float = 10.0
+    ) -> None:
+        """Wait for queued speech to start (briefly) and then play out."""
+        try:
+            async with asyncio.timeout(max_wait):
+                while True:
+                    try:
+                        await asyncio.wait_for(self.started.wait(), start_grace)
+                    except TimeoutError:
+                        return
+                    await self.stopped.wait()
+                    start_grace = settle  # a short pause between sentences is not the end
+        except TimeoutError:
+            return
+
+
+@dataclass
+class CallSession:
+    call_id: str
+    log_id: str
+    parent_context: dict
+    rescheduled_earlier_today: bool = False
+    accepted_metrics: dict[str, dict] = field(default_factory=dict)
+    dynamic_reschedule: dict | None = None
+    voicemail: bool = False
+    assistant_failed: bool = False  # the call broke down on our side
+    transcript: list[str] = field(default_factory=list)
+    last_assistant_text: str = ""
+    speech: SpeechState = field(default_factory=SpeechState)
+    # Wired up by the call lifecycle.
+    hang_up: Callable[[], Awaitable[object]] = _noop
+    stop: Callable[[], Awaitable[object]] = _noop
+    _heard: list[str] = field(default_factory=list)
+
+    @property
+    def parent_id(self) -> str | None:
+        return self.parent_context.get("id")
+
+    def add_line(self, role: str, text: str) -> None:
+        if text and text.strip():
+            self.transcript.append(f"{role}: {' '.join(text.split())}")
+
+    async def on_user_text(self, text: str) -> bool:
+        """Record what the callee said. False means it was a recording: ignore it."""
+        if self.voicemail:
+            return False
+        self.add_line("User", text)
+        if len(self._heard) < VOICEMAIL_CHECK_UTTERANCES:
+            self._heard.append(text)
+            if is_carrier_recording(" ".join(self._heard)):
+                self.voicemail = True
+                await self.hang_up()
+                await self.stop()
+                return False
+        return True
+
+
+class UserTranscriptTap(FrameProcessor):
+    """Copies final user transcripts into the session, whichever way they travel."""
+
+    def __init__(self, session: CallSession, **kwargs):
+        super().__init__(**kwargs)
+        self._session = session
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, TranscriptionFrame) and frame.text.strip():
+            if not await self._session.on_user_text(frame.text):
+                return
+        await self.push_frame(frame, direction)
+
+
+class BotSpeechTap(FrameProcessor):
+    """Sits after the audio output to see when playback starts and stops."""
+
+    def __init__(self, session: CallSession, **kwargs):
+        super().__init__(**kwargs)
+        self._speech = session.speech
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, BotStartedSpeakingFrame):
+            self._speech.mark_started()
+        elif isinstance(frame, BotStoppedSpeakingFrame):
+            self._speech.mark_stopped()
+        await self.push_frame(frame, direction)
+
+
+class SpokenTextTracker:
+    """LLM service mixin: knows what the current model turn has said.
+
+    Tool handlers run right after the text is emitted, so reading it here avoids racing
+    the rest of the pipeline.
+    """
+
+    session: CallSession
+    turn_text: str = ""
+
+    async def push_frame(self, frame: Frame, direction: FrameDirection = FrameDirection.DOWNSTREAM):
+        if isinstance(frame, LLMFullResponseStartFrame):
+            self.turn_text = ""
+        elif (
+            isinstance(frame, (LLMTextFrame, TTSTextFrame))
+            and direction == FrameDirection.DOWNSTREAM
+        ):
+            self.turn_text += frame.text
+            if self.turn_text.strip():
+                self.session.last_assistant_text = self.turn_text.strip()
+        await super().push_frame(frame, direction)

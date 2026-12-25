@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""See each guardrail leg fail: break one rule in a throwaway copy of the repo and drive its leg.
+
+    python negative_controls.py          all of them, a few at a time
+
+A control passes only when the leg fails on the check that guards the broken rule. The checkout
+is never edited; results go to .audit/proof/negative-control-<sha>-<time>/.
+"""
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from pathlib import Path
+
+from isolation import REPO
+from proof import read_json, write_json
+from scratch_database import refusal
+
+SCRIPTS = ".cursor/skills/verify-namasteparent/scripts"
+BACKEND = "backend/app"
+
+# (label, leg, file, text, replacement, a check that must fail)
+CONTROLS = [
+    ("sign-up stays open in production", "api-sign-in", "backend/config.py",
+     "return not self.is_production", "return True", "production: sign-up is closed"),
+    ("expired tokens are accepted", "api-sign-in", f"{BACKEND}/security/tokens.py",
+     '"iat", "exp"]},', '"iat", "exp"], "verify_exp": False},', "expired token refused"),
+    ("any user can reach any parent", "api-user-isolation", f"{BACKEND}/services/parent_service.py",
+     'if parent.get("user_id") != user_id:', "if False:", "cannot read call history"),
+    ("no four-member limit", "api-database-rules", "backend/migrations/001_schema.sql",
+     "AND is_active = 1) >= 4", "AND is_active = 1) >= 40", "four parents and no more"),
+    ("any caller can close a call", "api-one-winner", f"{BACKEND}/services/call_manager.py",
+     '            .in_("status", list(from_statuses))\n', "", "one delivery closes the call"),
+    ("retries are kept in memory only", "api-restart-keeps-retry",
+     f"{BACKEND}/services/call_manager.py", '{"next_retry_at": due}', '{"next_retry_at": None}',
+     "and stored on its call"),
+    ("an outage looks like a bad token", "api-database-outage", f"{BACKEND}/dependencies.py",
+     'status_code=503, detail="Sign-in could not be checked.',
+     'status_code=401, detail="Sign-in could not be checked.', "never 401"),
+    ("calls go out when the stop switch cannot be read", "api-database-outage",
+     f"{BACKEND}/services/communications_guard.py",
+     "fail_closed = settings.is_production or _has_live_provider_credentials()",
+     "fail_closed = False", "stop switch unreadable"),
+    ("a call's result gets only the short retries", "api-outage-at-call-end",
+     f"{BACKEND}/services/post_call.py", "patience=database.OUTAGE_PATIENCE_SECONDS", "patience=0",
+     "saved once the database is back"),
+    ("a lost answer is taken for another caller's", "api-lost-answer",
+     f"{BACKEND}/services/call_manager.py",
+     "return log if stored.get(CLOSED_BY_KEY) == mark else None", "return None",
+     "the retry still rings"),
+    ("sign-out keeps the token", "ui-register-and-sign-in", "frontend/src/lib/session.ts",
+     "      storage()?.removeItem(KEY);\n", "", "and stays signed out"),
+]
+
+
+def copy_repo(target: Path, web: bool) -> None:
+    listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                            cwd=REPO, capture_output=True, check=True).stdout.decode()
+    for name in filter(None, listed.split("\0")):
+        source = REPO / name
+        if source.is_file():
+            (target / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target / name)
+    if web:  # a copy-on-write clone where the disk allows it
+        modules = [str(REPO / "frontend" / "node_modules"), str(target / "frontend" / "node_modules")]
+        if subprocess.run(["cp", "-Rc", *modules], capture_output=True).returncode != 0:
+            subprocess.run(["cp", "-R", *modules], check=True)
+
+
+def run_control(number: int, control: tuple, folder: Path, work: Path) -> dict:
+    label, leg_name, file, text, replacement, expected = control
+    web = leg_name.startswith("ui-")
+    copy = work / f"copy-{number}"
+    copy_repo(copy, web)
+    source = (copy / file).read_text()
+    if source.count(text) != 1:
+        return {"control": label, "ok": False, "why": f"the text to break is not in {file} once"}
+    (copy / file).write_text(source.replace(text, replacement))
+
+    env = os.environ | {"VERIFY_API_PORT": str(8100 + number * 3),
+                        "VERIFY_D1_PORT": str(8101 + number * 3),
+                        "VERIFY_WEB_PORT": str(3100 + number)}
+    verify = [sys.executable, str(copy / SCRIPTS / "verify.py")]
+    log = folder / f"control-{number}.log"
+    with log.open("w") as out:
+        run = lambda *a: subprocess.run([*verify, *a], env=env, stdout=out,  # noqa: E731
+                                        stderr=subprocess.STDOUT, timeout=900).returncode
+        launched = run("launch", *([] if web else ["--no-web"])) == 0
+        try:
+            driven = run("drive", leg_name) if launched else None
+        finally:
+            run("cleanup") if launched else None
+    proof = copy / ".audit" / "proof"
+    latest = proof / (proof / "LATEST").read_text().strip()
+    legs = read_json(latest / "results.json", {"legs": {}})["legs"]
+    write_json(folder / f"control-{number}.legs.json", legs)
+    failed = {
+        name: [c["name"] for c in entry["assertions"] if not c["ok"]]
+        + ([entry["error"]] if "error" in entry else [])
+        for name, entry in legs.items()
+    }
+    variants = [leg_name] if web else [leg_name, f"{leg_name}@d1"]
+    ok = bool(launched and driven == 1) and all(
+        any(expected in check for check in failed.get(name, [])) for name in variants
+    )
+    return {"control": label, "leg": leg_name, "file": file, "expected_to_fail": expected,
+            "ok": ok, "failed_checks": failed}
+
+
+def guard_on_live_d1() -> dict:
+    """The one guard no leg can reach without a real Cloudflare account."""
+    ok = (bool(refusal("family", {})) and bool(refusal("family-verify", {"users": 1}))
+          and refusal("family-verify", {"system_controls": 1, "users": 0}) is None)
+    return {"control": "--live-d1 takes only an empty *-verify database", "ok": ok}
+
+
+def main() -> None:
+    sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO,
+                         capture_output=True, text=True).stdout.strip()
+    folder = REPO / ".audit" / "proof" / f"negative-control-{sha}-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
+    folder.mkdir(parents=True)
+    with tempfile.TemporaryDirectory(prefix="namasteparent-controls-") as temp:
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            results = list(pool.map(
+                lambda item: run_control(*item, folder, Path(temp)), enumerate(CONTROLS)))
+    results.append(guard_on_live_d1())
+    write_json(folder / "results.json", results)
+    dirty = subprocess.run(["git", "status", "--porcelain"], cwd=REPO, capture_output=True, text=True)
+    lines = [f"# Negative controls at `{sha}`" + (" (UNCOMMITTED changes)" if dirty.stdout else ""), "",
+             "Each rule was broken in a throwaway copy, and its leg had to fail on the check named.", "",
+             "| Rule broken | Leg | Check that failed | Seen to fail |", "| --- | --- | --- | --- |"]
+    lines += [f"| {r['control']} | {r.get('leg', 'self-check')} | {r.get('expected_to_fail', '')} | "
+              f"{'yes' if r['ok'] else 'NO'} |" for r in results]
+    (folder / "NEGATIVE-CONTROLS.md").write_text("\n".join(lines) + "\n")
+    for result in results:
+        print(f"  {'ok  ' if result['ok'] else 'FAIL'} {result['control']}")
+    print(f"  {folder.relative_to(REPO)}: {sum(r['ok'] for r in results)}/{len(results)}")
+    sys.exit(0 if all(r["ok"] for r in results) else 1)
+
+
+if __name__ == "__main__":
+    main()

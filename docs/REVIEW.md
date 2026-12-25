@@ -1,0 +1,515 @@
+# Code reviews
+
+## The rule
+
+> Rate each bug from 1 to 10 on how often it would happen and how bad it would be. If the two scores
+> multiplied are below 5, just file it as an issue and leave the code alone.
+
+In the tables, **L** is how often it would happen, **S** is how bad it would be, and **L×S** is the two
+multiplied. `FIX` means 5 or more. `FILE_ISSUE` means below 5.
+
+---
+
+## Review 1: M1.1 and M1.2
+
+- **Commits:** `8c3d2bc`, `7fbf08a`, `05b6a13`
+- **Result:** 12 to fix, 11 filed as issues, no public-safety problems.
+- **Most urgent:** findings 1 to 3. Each one can leave a parent listening to silence.
+- **Product code:** unchanged in this commit.
+
+"Probe" below means a throwaway test that ran the real code against fake providers. The scores are the
+reviewer's judgement. There is no live-call data behind them yet.
+
+### Findings to fix
+
+| # | File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|---|
+| 1 | `backend/app/voice/sarvam_bot.py`, `UserTurnStrategies` | Any noise silences the assistant | 6 | 6 | 36 | FIX |
+| 2 | `backend/app/voice/sarvam_bot.py`, `transport_params` | Quiet speech is only partly heard | 3 | 6 | 18 | FIX |
+| 3 | `backend/app/voice/sarvam_services.py`, `SarvamLLMService._process_context` | A model error leaves the parent in silence | 3 | 5 | 15 | FIX |
+| 4 | `frontend/src/app/login/page.tsx`, `signInWithGoogle` | Google sign-in is offered even when it is not set up | 5 | 3 | 15 | FIX |
+| 5 | `backend/app/services/post_call.py`, `finalize_call` | Answers are lost when the parent asks for a callback | 3 | 4 | 12 | FIX |
+| 6 | `backend/app/services/post_call.py`, `MIN_USER_WORDS` | A short but real answer counts as a failed call | 3 | 4 | 12 | FIX |
+| 7 | `backend/app/services/call_workers.py`, `recover_stuck_calls`, `monitor_timeout` | Stuck calls are never closed in `cloud_tasks` mode | 2 | 5 | 10 | FIX |
+| 8 | `backend/app/dependencies.py`, `get_current_user_id` | A short sign-in service outage signs the family out | 3 | 3 | 9 | FIX |
+| 9 | `backend/app/services/local_scheduler.py`, `tick` | Waiting retries are lost when the server restarts | 3 | 3 | 9 | FIX in M2.1 |
+| 10 | `backend/app/voice/agent.py`, `create_session`; `backend/app/services/post_call.py`, `finalize_call` | One brief database error costs the whole call | 2 | 4 | 8 | FIX |
+| 11 | `backend/app/services/parent_service.py`, `create_parent`; `backend/app/schemas.py`, `Phone` | Call limits can be bypassed, and any country can be dialled | 1 | 6 | 6 | FIX |
+| 12 | `frontend/src/lib/callStatus.ts`, `callOutcome` | Our own failures are shown as "No answer" | 3 | 2 | 6 | FIX |
+
+### Evidence and fixes
+
+**1. Any noise silences the assistant**
+
+- **Cause:** the default turn strategy interrupts as soon as it detects sound, before any word is
+  recognised. A cough or a door is enough. With no words there is nothing to reply to, so the assistant
+  stays quiet.
+- **Probe:** a 400 ms noise cut a 4-second reply at 0.48 seconds. Seven seconds later the assistant was
+  still silent, and the model had not been asked again. Noise during the goodbye also cancelled
+  `end_call`, and the line was still open 9 seconds later.
+- **Fix:** start the parent's turn only on recognised words, with
+  `MinWordsUserTurnStartStrategy(min_words=1, use_interim=False)`.
+- **Tried in a separate copy:** the reply played in full, the goodbye hung up, and all 17 voice pipeline
+  tests passed. Keep `use_interim=False`: with partial words allowed, the interruption threw away the
+  final transcript and 6 of the 17 tests failed.
+- **Trade-off:** the assistant stops talking only once the parent's first phrase has been transcribed,
+  not at the first sound.
+
+**2. Quiet speech is only partly heard**
+
+- **Cause:** the voice detector keeps its default `min_volume` of 0.6, which is too high for soft voices
+  on a phone line.
+- **Probe:** using the real Silero model and synthetic speech:
+
+  | Voice and level | Length of speech | Heard now | Heard with `min_volume=0.12` |
+  |---|---|---|---|
+  | Hindi, -38 dBFS | 4.4 s | 2.5 s | 4.7 s |
+  | Hindi, -44 dBFS | 4.4 s | 1.3 s | 4.7 s |
+  | English, -44 dBFS | 4.9 s | 2.3 s | 5.4 s |
+
+  Heard time can exceed the length because it includes the pause that ends a turn.
+- **Fix:** set `min_volume=0.12` and keep `stop_secs=0.7`. Do this together with finding 1, because a
+  more sensitive detector also picks up more noise.
+
+**3. A model error leaves the parent in silence**
+
+- **Cause:** when the Sarvam 105B request fails, the error is logged but nothing is said and the call
+  carries on. Each request also has a 20-second timeout and is tried twice.
+- **Probe:** an HTTP 500 led to 2 requests, no speech, and a call that was still open.
+- **Fix:** shorten the timeout. After a failure, say a short fixed line. After repeated failures, say
+  goodbye and hang up, so the normal retry can run.
+
+**4. Google sign-in is offered even when it is not set up**
+
+- **Cause:** the button is always shown, but new Supabase projects have Google sign-in turned off and
+  the README does not mention it. Someone following the README should land on an error page. This comes
+  from knowing how Supabase behaves; it was not reproduced.
+- **Fix:** show the button only when a public environment flag is on, and document the flag.
+
+**5. Answers are lost when the parent asks for a callback**
+
+- **Cause:** `finalize_call` returns through the callback path before it saves the answers.
+- **Probe:** a parent confirmed breakfast and then asked for a call later. No answers were saved.
+- **Fix:** save the accepted answers first, then decide between callback, retry and completed.
+
+**6. A short but real answer counts as a failed call**
+
+- **Cause:** success means at least 3 spoken words, even if an answer was already accepted.
+- **Probe:** "theek hoon" with a confirmed mood was marked failed and a retry was queued. The parent
+  could be called again up to the retry limit.
+- **Fix:** treat a call as successful if it has any accepted answer. Use the word count only when there
+  are none.
+
+**7. Stuck calls are never closed in `cloud_tasks` mode**
+
+- **Cause:** only the local scheduler calls `recover_stuck_calls`. `monitor_timeout` also hides its own
+  errors behind a 200 response, so Cloud Tasks never tries again.
+- **Probe:** a call that was 40 minutes old was still pending after the monitor failed and the minute
+  cron ran.
+- **Fix:** run the recovery sweep from the cron route too, and return a 5xx for temporary errors.
+
+**8. A short sign-in service outage signs the family out**
+
+- **Cause:** every error while checking a token becomes a 401, and the frontend signs out on a 401.
+- **Probe:** a connection timeout produced a 401.
+- **Fix:** return 401 only when the token is really rejected. Return 503 for timeouts and connection
+  errors.
+
+**9. Waiting retries are lost when the server restarts**
+
+- **Cause:** local retries live only in memory. This is listed as a known limit in `docs/PLAN.md`.
+- **Probe:** with a failed first attempt from 20 minutes earlier and no timer in memory, the sweep placed
+  no call and queued nothing.
+- **Fix:** store when the next attempt is due and have the minute sweep pick it up. This belongs in M2.1.
+
+**10. One brief database error costs the whole call**
+
+- **Cause:** the critical reads and writes at the start and end of a call are tried only once.
+- **Probe:** an error at the start hung up on the parent. An error at the end marked a good call as failed
+  and queued another one, although the transcript was kept.
+- **Fix:** retry those few operations a small, fixed number of times. Never queue a new call only because
+  saving failed.
+
+**11. Call limits can be bypassed, and any country can be dialled**
+
+- **Cause:** the only allowance, 5 manual calls a month, belongs to the parent record, so deleting and
+  re-adding a parent resets it. There is no overall limit per user. Phone numbers are checked for format
+  only.
+- **Probe:** the allowance returned to 5 each time, and a satellite prefix (`+882`) was accepted.
+- **Fix:** count calls per user, including deleted parents. Add a setting for allowed country prefixes
+  that defaults to `+91`. Tell people in the README to restrict sign-ups before hosting this publicly.
+- **Note:** the likelihood is 1 for a private, self-hosted copy. It would be much higher on a public site.
+
+**12. Our own failures are shown as "No answer"**
+
+- **Cause:** `callOutcome` maps every failed call to "No answer".
+- **Effect:** a family may worry that a parent did not pick up when the fault was ours.
+- **Fix:** record why a call failed and show "Call could not be completed" when the parent was not the
+  reason.
+
+### Filed as issues
+
+| File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|
+| `backend/app/services/call_workers.py`, `trigger_call` | Two "Call now" requests at the same moment can both dial | 1 | 4 | 4 | FILE_ISSUE [#2](https://github.com/subhav13/NamasteParent/issues/2) |
+| `backend/app/voice/agent.py`, `_converse` | A call just marked failed can be set back to in-progress | 1 | 4 | 4 | FILE_ISSUE [#3](https://github.com/subhav13/NamasteParent/issues/3) |
+| `backend/app/services/call_workers.py`, `monitor_timeout` | Only 15 seconds between the ring timeout and the no-answer check | 1 | 4 | 4 | FILE_ISSUE [#4](https://github.com/subhav13/NamasteParent/issues/4) |
+| `backend/main.py`, `health` | The first request blocks the server for about 4 seconds when voice is disabled | 3 | 1 | 3 | FILE_ISSUE [#5](https://github.com/subhav13/NamasteParent/issues/5) |
+| `frontend/src/app/login/page.tsx` | No password reset | 2 | 2 | 4 | FILE_ISSUE [#6](https://github.com/subhav13/NamasteParent/issues/6) |
+| `backend/app/services/llm_json.py` | Post-call extraction does not ask for strict JSON | 2 | 2 | 4 | FILE_ISSUE [#7](https://github.com/subhav13/NamasteParent/issues/7) |
+| `.github/workflows/ci.yml`, safety scan | CI does not check the private-terms list until its secret is set | 2 | 2 | 4 | FILE_ISSUE [#8](https://github.com/subhav13/NamasteParent/issues/8) |
+| `backend/app/voice/sarvam_services.py`, `SarvamLLMService` | The optional `sarvam-105b` model may skip tool calls | 1 | 3 | 3 | FILE_ISSUE [#9](https://github.com/subhav13/NamasteParent/issues/9) |
+| `backend/app/startup.py`, `backend/app/voice/agent.py` | `EXPECTED_AGENT_ID` is checked in two places with different rules | 1 | 2 | 2 | FILE_ISSUE [#10](https://github.com/subhav13/NamasteParent/issues/10) |
+| `backend/main.py`, `health` | Shows the configured voice provider, not the one in use | 2 | 1 | 2 | FILE_ISSUE [#11](https://github.com/subhav13/NamasteParent/issues/11) |
+| `backend/app/routers/user.py`, `delete_account` | A partly failed deletion leaves an unusable account | 1 | 3 | 3 | FILE_ISSUE [#12](https://github.com/subhav13/NamasteParent/issues/12) |
+
+### Public safety
+
+No problems found.
+
+- Every line added in the branch's history was checked against the generic rules and a private list of 69
+  terms.
+- Emails are `example.com` or GitHub noreply addresses. Phone numbers are placeholders.
+- Payment and messaging product names appear only as search patterns in the safety scan script.
+- `npm audit --omit=dev` reported 0 vulnerabilities.
+
+### Checked and found sound
+
+- **Tests:** 216 backend tests pass with outside network access blocked by the operating system and no
+  cached language data. All 25 frontend tests, lint, type checks and the build pass.
+- **Speech connections:** audio formats and sample rates match Sarvam's published reference. A lost speech
+  connection reconnects or ends the call.
+- **Telephony:** against a local fake signalling server, joining, hanging up, aborting and shutting down
+  all worked. An unreachable media room ended the call in about 12 seconds.
+- **Database rules:** on a local Postgres, users could read only their own rows and could not write
+  directly.
+- **Webhooks and recordings:** the webhook secret is compared in constant time. The recording proxy
+  accepts only expected hosts and does not follow redirects.
+- **Logs:** no keys, names or phone numbers appeared in the telephony check.
+
+### Not covered
+
+- No live Sarvam conversation and no real phone call. Both need the maintainer's keys and a consenting
+  recipient.
+- The Gemini Live fallback was built and selected in tests but has never held a conversation.
+- The frontend tests cover logic only, not rendered pages.
+- Long-idle database connections were not tested.
+
+### Suggested order
+
+1. Findings 1, 2 and 3 together, because they all affect how a live call feels.
+2. Findings 5, 6, 7 and 10, which affect saved answers and repeat calls.
+3. Findings 4, 8, 11 and 12.
+4. Finding 9 as part of M2.1.
+
+---
+
+## Review 2: Review 1 fixes, M2.1 and M2.2
+
+- **Commits:** `b8ff8db` to `cc1976b`
+- **Result:** 4 to fix, 10 filed as issues, no public-safety problems.
+- **Review 1 fixes:** all 12 solve the problem they were for. One of them introduced a rare regression
+  ([#15](https://github.com/subhav13/NamasteParent/issues/15)).
+- **Most urgent:** R2-1, because the dashboard can reassure a family with old news.
+- **Product code:** unchanged in this commit.
+
+The rule, the columns and the meaning of "probe" are the same as in Review 1. The scores are still the
+reviewer's judgement, with no live-call data behind them.
+
+### Findings to fix
+
+| # | File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|---|
+| R2-1 | `frontend/src/components/HealthStatusHero.tsx`; `frontend/src/lib/health.ts`, `checkInState` | An old check-in is shown as today's good news | 3 | 3 | 9 | FIX |
+| R2-2 | `backend/app/services/call_manager.py`, `process_call_result` | When our side is broken, the parent can get five failed calls in an hour | 2 | 4 | 8 | FIX |
+| R2-3 | `frontend/src/lib/callStatus.ts`, `callOutcome`; `frontend/src/lib/health.ts`, `callPrompt` | A parent who picked up is shown as "No answer" | 3 | 2 | 6 | FIX |
+| R2-4 | `backend/app/services/call_workers.py`, `trigger_call`, `_run_busy_callback` | "Check in now" can ring a parent in the middle of the night | 2 | 3 | 6 | FIX |
+
+### Evidence and fixes
+
+**R2-1. An old check-in is shown as today's good news**
+
+- **Cause:** the status card uses the latest completed call however old it is, and shows no date.
+- **Probe:** with five unanswered days after a good call, the card still said "Nothing worrying was
+  mentioned in the latest call." The new card below it said "The latest check-in did not reach them."
+- **Fix:** pick the check-in in one shared function that both cards use. Always show when it happened. If
+  it is more than 48 hours old, drop the green state and say how long it has been.
+- **Origin:** in the code since M1.1. Review 1 missed it.
+
+**R2-2. When our side is broken, the parent can get five failed calls in an hour**
+
+- **Cause:** a call that breaks down gets the same retry chain as an unanswered one: up to five attempts,
+  12 minutes apart. If the cause lasts, such as a wrong Sarvam key, no credit or an outage, each attempt
+  fails too.
+- **Probe:** the parent picked up every time and the model failed every time. All five calls were placed,
+  each ending in `system_error`.
+- **Fix:** once a parent has picked up, allow one retry after a `system_error`, then stop until the next
+  scheduled call. Keep the full chain for unanswered calls and for calls that never reached the phone.
+- **Note:** Review 1 asked for the normal retry in finding 3. That suits a brief fault, not a lasting one.
+
+**R2-3. A parent who picked up is shown as "No answer"**
+
+- **Cause:** the backend records `too_short` when the parent answered but said fewer than three words. The
+  dashboard shows every reason except `system_error` as "No answer".
+- **Probe:** a parent who said "hello ji" was shown as "No answer", with the note "The latest check-in did
+  not reach them."
+- **Fix:** give `too_short` its own label, such as "Very short call", and show the note only for
+  `not_answered`.
+
+**R2-4. "Check in now" can ring a parent in the middle of the night**
+
+- **Cause:** scheduled calls, retries and call backs keep to 7 AM to midnight in the parent's time zone.
+  Manual calls do not. A child in another time zone can easily press the button at 3 AM their parent's
+  time.
+- **Probe:** a manual call outside calling hours was accepted and dialled. If the parent then asks for a
+  call back that is also outside those hours, M2.1 drops it, although the assistant has promised it.
+- **Fix:** refuse manual calls outside calling hours before taking one from the allowance, and give the
+  parent's local time in the message. "Call them yourself" remains for anything urgent.
+- **Origin:** manual calls have done this since M1.1, and Review 1 missed it. The dropped call back is new.
+
+### Filed as issues
+
+| File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|
+| `frontend/src/lib/health.ts`, `callPrompt`; `HealthStatusHero.tsx` | A worry mentioned before a call back is missing from the status card | 2 | 2 | 4 | FILE_ISSUE [#13](https://github.com/subhav13/NamasteParent/issues/13) |
+| `backend/app/database.py`, `with_retries`; `backend/app/services/post_call.py`, `finalize_call` | A database outage longer than about 1.5 seconds at the end of a call loses the call | 1 | 4 | 4 | FILE_ISSUE [#14](https://github.com/subhav13/NamasteParent/issues/14) |
+| `backend/app/services/post_call.py`, `had_conversation` | A good call fails if the parent says something that sounds like a network announcement | 1 | 4 | 4 | FILE_ISSUE [#15](https://github.com/subhav13/NamasteParent/issues/15) |
+| `backend/app/database.py`, `check_connection` | Calls get stuck without a clear error if the schema was not run again | 1 | 4 | 4 | FILE_ISSUE [#16](https://github.com/subhav13/NamasteParent/issues/16) |
+| `backend/app/services/post_call.py`, `_claim` | A requested call back is lost if the backend stops while saving | 1 | 3 | 3 | FILE_ISSUE [#17](https://github.com/subhav13/NamasteParent/issues/17) |
+| `backend/app/services/call_manager.py`, `fail_call_once` | A lost database response skips the retry or refund | 1 | 3 | 3 | FILE_ISSUE [#18](https://github.com/subhav13/NamasteParent/issues/18) |
+| `backend/app/services/call_workers.py`, `_close_stuck` | A call that was ringing during a restart is recorded as not answered | 1 | 2 | 2 | FILE_ISSUE [#19](https://github.com/subhav13/NamasteParent/issues/19) |
+| `frontend/src/lib/health.ts`, `conversationStarters` | Some suggested questions read oddly | 2 | 1 | 2 | FILE_ISSUE [#20](https://github.com/subhav13/NamasteParent/issues/20) |
+| `backend/app/services/parent_service.py`, `_spent_allowance` | Adding a removed parent again can carry over an old month's used-up calls | 1 | 2 | 2 | FILE_ISSUE [#21](https://github.com/subhav13/NamasteParent/issues/21) |
+| `backend/app/services/call_manager.py`, `dial` | A brief database error in the daily limit check delays a call by 12 minutes | 1 | 2 | 2 | FILE_ISSUE [#22](https://github.com/subhav13/NamasteParent/issues/22) |
+
+Each problem in this table was reproduced with a probe, except the `cloud_tasks` part of #21, which comes
+from reading the code.
+
+### Were the Review 1 findings resolved?
+
+| Finding | Commit | Resolved | Remaining gap |
+|---|---|---|---|
+| 1. Noise silences the assistant | `b8ff8db` | Yes | None in tests; needs a live call |
+| 2. Quiet speech partly heard | `b8ff8db` | Yes | None in tests; needs a live call |
+| 3. Model error leaves silence | `b8ff8db` | Yes | A lasting fault repeats the bad call (R2-2) |
+| 4. Google sign-in always offered | `9a5a44d` | Yes | None |
+| 5. Answers lost on a callback | `5331cdb` | Yes | The status card does not use them (#13) |
+| 6. Short answer counts as failed | `5331cdb` | Yes | Regression: carrier-like wording (#15) |
+| 7. Stuck calls in `cloud_tasks` mode | `5331cdb` | Yes | A pending call back request can be lost (#17) |
+| 8. Outage signs the family out | `9a5a44d` | Yes | None |
+| 9. Retries lost on restart | `46d22cd` | Yes | None |
+| 10. One database error costs the call | `5331cdb` | Yes, for brief errors | Longer outages (#14) and lost responses (#18) |
+| 11. Call limits and countries | `9a5a44d` | Yes | #21 and #22, both minor |
+| 12. Our failures shown as "No answer" | `9a5a44d` | Yes | `too_short` (R2-3) and restarts (#19) |
+
+- **Tests against the old code:** the current tests were run on the code from before the fixes. 31 failed,
+  and two files could not load because they import code that did not exist yet. Those two files cover
+  findings 1, 2, 3, 8 and 11, so this run says nothing about them.
+- **Finding 4:** production builds with the flag on and off were both checked. The flag is built in
+  correctly.
+- **Finding 9:** one stored retry and one stored call back, with five sweeps at once after a restart, led
+  to exactly two calls. A changed schedule or a removed parent led to none.
+
+### Public safety
+
+No problems found in the new commits or in the whole repository.
+
+- The scan passed on 132 files and the branch history, against the generic rules and the private list of
+  69 terms.
+- The new commits add no email addresses, and the only new URL is a `localhost` one. The new phone numbers
+  are test placeholders.
+- No billing, payment, WhatsApp or SMS code, no internal documents, and no employer or private project
+  names.
+- The history has 12 commits from one fresh root commit, all with GitHub noreply addresses. Nothing comes
+  from another repository.
+- `npm audit --omit=dev` reported 0 vulnerabilities.
+- CI still does not check the private list, because its secret is not set
+  ([#8](https://github.com/subhav13/NamasteParent/issues/8)).
+
+### Checked and found sound
+
+- **Tests:** CI passed 6 of 6 checks on `cc1976b`. Locally, 280 backend tests pass, also with outside
+  network access blocked, and so do 29 frontend tests.
+- **No double calls:** follow-ups are cleared once handled, and a repeated retry cannot dial twice.
+- **Guards:** every outgoing call goes through `dial`, which checks the country prefix and the daily limit.
+- **Telemetry:** `cce195f` was not on the Review 1 list. It only turns off ONNX Runtime's reporting to
+  Microsoft, and is worth keeping.
+
+### Not covered
+
+- No live Sarvam conversation and no real phone call. In the first one, check whether a "haan" or "achha"
+  from the parent interrupts the assistant too often, and whether 6 seconds is long enough for the model.
+- The Gemini Live fallback has still never held a conversation, and still stops talking on any noise.
+- The new dashboard cards have not been viewed in a browser.
+- `cloud_tasks` mode was not run against Google Cloud.
+
+### Suggested order
+
+1. R2-1 and R2-3 together, because both change how the dashboard reads the call history.
+2. R2-2, then R2-4.
+
+### Resolution of R2-1 to R2-4
+
+| Finding | What changed | Regression test |
+|---|---|---|
+| R2-1 | Both cards pick the check-in with `latestCheckIn`. The status card always shows when it was. After 48 hours it says how many days ago, and is no longer green. | `frontend/src/lib/health.test.ts`, "the status card" |
+| R2-2 | After a parent answers a call that breaks down on our side, they are rung once more, whether or not they pick up. Attempts that never reach the phone do not count. A new reason, `call_dropped`, marks a failure with the parent on the line. | `backend/tests/test_scheduler.py`, "retries after a call that broke down" |
+| R2-3 | `too_short` is shown as "Very short call". The "did not reach them" note appears only for `not_answered`. | `callStatus.test.ts`, `health.test.ts` |
+| R2-4 | A manual call outside 7 AM to midnight is refused with the parent's local time, before anything is spent. Call backs already had this check. | `backend/tests/test_calls.py`, `test_manual_call_respects_the_parents_clock` |
+
+The new tests were run against the code as reviewed: 12 backend and 5 frontend tests failed there. All 295
+backend and 33 frontend tests pass now. Issues #13 to #22 are unchanged.
+
+---
+
+## Review 3: M2.3
+
+- **Commits:** `0c6805b` to `34e4135`
+- **Result:** 2 to fix, 10 filed as issues, no public-safety problems.
+- **Scope of the two fixes:** both apply only with `DB_BACKEND=d1`. Nothing scored 5 or more for the default
+  SQLite setup.
+- **Most urgent:** R3-1, because a good conversation is lost and the parent is rung again.
+- **Product code:** unchanged in this commit.
+
+The rule, the columns and the meaning of "probe" are the same as in Review 1. The scores are still the
+reviewer's judgement, with no live-call data behind them.
+
+### Findings to fix
+
+Both are known issues. The M2.3 plan asked for them to be scored again, because D1 is reached over the internet
+and a SQLite file is not. With SQLite they stay at 4 and 3.
+
+| # | File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|---|
+| R3-1 | `backend/app/services/post_call.py`, `finalize_call`; `backend/app/database.py`, `with_retries` | With D1, an outage of more than about 3 seconds at the end of a call loses the call ([#14](https://github.com/subhav13/NamasteParent/issues/14)) | 2 | 4 | 8 | FIX |
+| R3-2 | `backend/app/services/call_manager.py`, `fail_call_once` | With D1, a lost response skips the retry or the refund ([#18](https://github.com/subhav13/NamasteParent/issues/18)) | 2 | 3 | 6 | FIX |
+
+### Evidence and fixes
+
+**R3-1. An outage at the end of a call loses the call**
+
+- **Cause:** saving is tried six times over about 3 seconds when each try fails at once, then dropped.
+- **Why D1 is worse:** the backend is meant to run on the maintainer's own machine. If its internet connection
+  drops, the call ends and D1 is out of reach at the same moment. This link was reasoned from the code, not tried
+  on a live call.
+- **Probe:** a 2-second outage was survived. With a 10-second one, saving gave up after 3 seconds and the call
+  stayed "in-progress" with no transcript. The sweep that runs after 30 minutes then marked it `call_dropped` and
+  queued another call to the parent.
+- **Fix:** nobody is waiting on the line, so keep trying the first save for several minutes with a growing delay.
+  Finish well before the 30-minute sweep.
+
+**R3-2. A lost response skips the retry or the refund**
+
+- **Cause:** the write lands but its answer is lost. The second try finds the call already "failed" and concludes
+  that something else closed it, so nobody follows up. Cloudflare documents that a write may be committed even
+  when the caller times out.
+- **Probe:** with one lost response, an unanswered scheduled call got no retry, and a manual call got no refund.
+  Without the loss, the same scheduled call got its retry.
+- **Same cause, smaller effect:** if the answer to creating a manual call's record is lost, the user sees an error.
+  A second press then says a call is in progress, until the sweep closes the record after 3 minutes.
+- **Fix:** write a unique marker with the update, and treat a row carrying it as our own. Checking only for the
+  status "failed" is not enough: two callers could then both refund.
+
+### Filed as issues
+
+| File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|
+| `backend/app/services/call_manager.py`, `calls_in_last_day` | The daily call limit is per account, so open sign-up has no overall limit | 1 | 4 | 4 | FILE_ISSUE [#23](https://github.com/subhav13/NamasteParent/issues/23) |
+| `frontend/src/lib/api.ts`; `frontend/next.config.ts` | The dashboard builds without an API address and then cannot reach the API | 2 | 2 | 4 | FILE_ISSUE [#24](https://github.com/subhav13/NamasteParent/issues/24) |
+| `backend/app/db/backends.py`, `apply_schema`; `backend/app/database.py`, `check_connection` | The startup error recommends `app.migrate`, which cannot add a column to an existing table. Matters from the next schema change. | 1 | 4 | 4 | FILE_ISSUE [#16](https://github.com/subhav13/NamasteParent/issues/16) |
+| `backend/app/services/auth_service.py`, `LoginLimiter` | Anyone who knows an email address can block its owner from signing in | 1 | 3 | 3 | FILE_ISSUE [#25](https://github.com/subhav13/NamasteParent/issues/25) |
+| `backend/app/security/passwords.py`, `_pool` | A burst of sign-in attempts makes everyone wait: 8.9 seconds behind 100 others | 1 | 3 | 3 | FILE_ISSUE [#26](https://github.com/subhav13/NamasteParent/issues/26) |
+| `frontend/src/lib/api.ts`, `signOut`; `backend/app/security/tokens.py` | Signing out does not end the token, which works for up to 7 days | 1 | 3 | 3 | FILE_ISSUE [#27](https://github.com/subhav13/NamasteParent/issues/27) |
+| `backend/app/security/tokens.py`, `LIFETIME` | Sign-in ends after 7 days without a word, even for a daily user | 3 | 1 | 3 | FILE_ISSUE [#28](https://github.com/subhav13/NamasteParent/issues/28) |
+| `frontend/src/app/login/page.tsx` | A new account is offered when sign-up is closed | 3 | 1 | 3 | FILE_ISSUE [#29](https://github.com/subhav13/NamasteParent/issues/29) |
+| `backend/main.py`; `frontend/src/lib/apiClient.ts` | An unexpected server error is shown as "Cannot reach the server" | 2 | 1 | 2 | FILE_ISSUE [#30](https://github.com/subhav13/NamasteParent/issues/30) |
+| Request validation | Malformed Unicode gets a 500 instead of a 422 | 1 | 1 | 1 | FILE_ISSUE [#31](https://github.com/subhav13/NamasteParent/issues/31) |
+
+Each was reproduced with a probe, except #27, #28 and #29, which come from reading the code. For #24 the probe
+showed the wrong request address. It was not tried on Cloudflare Pages.
+
+### Issues M2.3 was meant to close
+
+- **[#12](https://github.com/subhav13/NamasteParent/issues/12), partly failed account deletion:** resolved. One
+  statement now removes the account and everything under it, or nothing.
+- **[#16](https://github.com/subhav13/NamasteParent/issues/16), schema not run again:** partly resolved. The error is
+  now logged at startup, but the advice in it would not work.
+
+### Proof of work
+
+The latest run, `20261225T073008Z-e8b75e8`, was made from a clean tree at `e8b75e8`. The only file that differs in
+`34e4135` is `backend/tests/test_scheduler.py`, so the proof covers the current product code.
+
+- **Legs:** 31 of 31 passed, 11 of them also through the D1 client. The report, the step log and the leg files agree.
+- **Negative controls:** 10 of 10 rules, when broken on purpose, were caught by the check named for them.
+- **Restore:** only the harness's own account and the stop-switch row were left. The database files were then
+  deleted, the processes stopped and the ports freed. No leftovers were found on this machine.
+- **Honesty:** the report says that Cloudflare, Sarvam and Piopiy were not contacted. The screenshots opened show
+  only made-up people and placeholder numbers.
+
+### Public safety
+
+No problems found in the tracked files or the branch history.
+
+- The scan passed on 161 files. No secrets, Cloudflare account IDs, D1 database IDs, deployed addresses or personal
+  contact details were found. The one UUID is an obvious test placeholder.
+- None of the private values in the local settings files appears anywhere in the history.
+- No billing, payment, WhatsApp or SMS code. The words appear only in the scan's rules and in documents saying they
+  are absent. The employer and private project names given for this review do not appear.
+- All commits use GitHub noreply addresses. `npm audit --omit=dev` reported 0 vulnerabilities.
+- **Narrower than before:** the private list on this machine now has 6 terms. Reviews 1 and 2 used 69. CI still
+  checks none ([#8](https://github.com/subhav13/NamasteParent/issues/8)).
+
+### Checked and found sound
+
+- **CI:** 6 of 6 checks passed on `34e4135`, with 359 backend tests on SQLite and again through the D1 client, and
+  36 frontend tests.
+- **Cloudflare's engine:** the schema and the main queries also ran on `workerd`, the open-source runtime behind D1.
+  Triggers, error codes, all-or-nothing batches, the four-parent limit under 12 simultaneous inserts and cascading
+  deletes all worked.
+- **SQL safety:** values are always bound, and table and column names come from a fixed list.
+- **Isolation:** a second user was refused on all 12 routes tried, including playing and deleting a recording through
+  their own parent's address. Nothing changed.
+- **Sign-up:** open in development, closed in production, and an explicit setting wins either way.
+- **Passwords and tokens:** salted scrypt, compared in constant time. A wrong password and an unknown email took
+  about the same time. Expired, altered, unsigned and outdated tokens are refused. An outage gives 503, not 401.
+- **Refresh and logout:** neither exists on the server. That is a documented choice; see #27 and #28.
+- **Dashboard:** all pages are static. No Supabase code, setting or package is left.
+- **Fresh clone:** the README steps with two generated secrets led to an account and a parent. The database file was
+  readable only by its owner.
+
+### Not covered
+
+- The real D1 service and a real Pages deployment. `verify.py run --live-d1` exists but has not been run. Run it
+  before relying on D1.
+- No live Sarvam conversation and no real phone call.
+- **Local limits:** late in the review this machine ran out of free network ports. The tests that open sockets on the
+  D1 run, and a rebuild of the dashboard, could not finish here. For those, this review relies on CI.
+
+### Suggested order
+
+R3-1 and R3-2 together, because both change how a call is closed when the database misbehaves. If D1 is not going to
+be used yet, they can wait without affecting a SQLite setup.
+
+### Resolution of R3-1 and R3-2
+
+| Finding | What changed | Regression test |
+|---|---|---|
+| R3-1 | The first save of a call's result waits out a database that cannot be reached, for 10 minutes at growing intervals. That ends before the 30-minute sweep. A broken database rule is not waited for. | `backend/tests/test_post_call.py`, outages of 10 seconds and 5 minutes; leg `api-outage-at-call-end` |
+| R3-2 | Marking a call failed stores a mark for that attempt in `extracted_data`. A later try that finds its own mark knows the call is its own, so it retries or refunds, and no other caller does. No schema change. | `backend/tests/test_scheduler.py`, lost answers, with eight callers at once; leg `api-lost-answer` |
+
+The new tests were run against the code as reviewed: 7 failed there.
+
+What the fixes do not cover:
+
+- The wait is in memory. A restart during an outage still loses the result.
+- Only the first save waits. If the database goes away just after it, the transcript is kept, but the summary,
+  the day's scores or a requested call back can still be lost
+  ([#17](https://github.com/subhav13/NamasteParent/issues/17)).
+- R3-2 covers a lost answer, not an outage. If all three tries to mark a call failed get no answer, nothing
+  follows it up.
+- A lost answer when a manual call's record is created behaves as described above, until the sweep closes it.
+
+`verify.py run` has not been run for these fixes: local networking on the machine used had failed. Its API legs,
+including the two new ones, passed on SQLite and the D1 stand-in with the connections moved to Unix sockets. The
+dashboard and voice legs were not run.
