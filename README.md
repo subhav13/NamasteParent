@@ -305,4 +305,6 @@ More detail is in the [plan and design decisions](docs/PLAN.md).
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE) for the code. The three call recordings in `frontend/public/demo` are synthetic voices made with
+Sarvam, included only for the demo: [Sarvam's terms](https://www.sarvam.ai/terms-of-service) do not allow using
+such audio commercially on its own.
