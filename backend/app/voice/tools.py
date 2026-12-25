@@ -110,7 +110,8 @@ def register_tools(llm, session: CallSession) -> None:
         )
 
     def spoke(params: FunctionCallParams) -> bool:
-        return bool(getattr(params.llm, "turn_text", "").strip())
+        # Words the spoken guard dropped were never heard.
+        return bool(getattr(params.llm, "turn_text", "").strip()) and not session.reply_emptied
 
     async def record(params: FunctionCallParams, result: dict, *, needs_reply: bool) -> None:
         # One turn can record several answers. Only the last one asks for the reply:

@@ -28,6 +28,9 @@ class Spoken(NamedTuple):
     retry: str  # the model did not answer
     line_trouble: str  # it did not answer twice: said before the goodbye
     goodbye: str  # said when the call ends and the model has not said one
+    # Said by the spoken guard in place of what the model wrote.
+    ask_about_missed: str  # for advice on a dose: take it, skip it, hold the next one
+    all_right: str  # when nothing is left of the reply
 
 
 def _style(language: str, script: str) -> str:
@@ -61,6 +64,8 @@ SPOKEN = {
         retry="माफ़ कीजिए, मुझे थोड़ी दिक्कत हो रही है। ज़रा दोबारा बताइए?",
         line_trouble="माफ़ कीजिए, अभी line में दिक्कत है।",
         goodbye="अपना ध्यान रखिए, नमस्ते।",
+        ask_about_missed="छूटी हुई दवा के बारे में अपने doctor या pharmacist से पूछ लीजिए, और बाकी दवाएँ वैसे ही लेते रहिए जैसे उन्होंने बताया है।",
+        all_right="अच्छा जी।",
     ),
     "bn-IN": Spoken(
         voice="roopa_bn_conversational",
@@ -77,6 +82,8 @@ SPOKEN = {
         retry="মাফ করবেন, আমার একটু অসুবিধা হচ্ছে। আর একবার বলবেন?",
         line_trouble="মাফ করবেন, এখন line-এ সমস্যা হচ্ছে।",
         goodbye="নিজের খেয়াল রাখবেন, নমস্কার।",
+        ask_about_missed="যে ওষুধটা বাদ গেছে, সেটার কথা আপনার doctor বা pharmacist-কে জিজ্ঞেস করে নিন, আর বাকি ওষুধ ওঁরা যেমন বলেছেন তেমনই খাবেন।",
+        all_right="আচ্ছা।",
     ),
     "ta-IN": Spoken(
         voice="nila_ta_customer",
@@ -94,6 +101,8 @@ SPOKEN = {
         retry="மன்னிக்கவும், எனக்குக் கொஞ்சம் சிரமமாக இருக்கிறது. மீண்டும் ஒருமுறை சொல்லுங்களேன்?",
         line_trouble="மன்னிக்கவும், இப்போது line-ல் பிரச்சனை.",
         goodbye="உடம்பைப் பார்த்துக் கொள்ளுங்கள், வணக்கம்.",
+        ask_about_missed="விடுபட்ட மாத்திரை பற்றி உங்கள் doctor அல்லது pharmacist-கிட்ட கேளுங்கள், மற்ற மாத்திரைகளை அவங்க சொன்னபடி எடுத்துக் கொள்ளுங்கள்.",
+        all_right="சரிங்க.",
     ),
     "te-IN": Spoken(
         voice="sravani_te_companion",
@@ -111,6 +120,8 @@ SPOKEN = {
         retry="క్షమించండి, నాకు కొంచెం ఇబ్బందిగా ఉంది. మరోసారి చెప్పగలరా?",
         line_trouble="క్షమించండి, ప్రస్తుతం line లో సమస్య ఉంది.",
         goodbye="జాగ్రత్తగా ఉండండి, నమస్కారం.",
+        ask_about_missed="తప్పిపోయిన మందు గురించి మీ doctor లేదా pharmacist ని అడగండి, మిగతా మందులు వారు చెప్పినట్టే వేసుకోండి.",
+        all_right="సరే అండి.",
     ),
     "mr-IN": Spoken(
         voice="ishita_mr_conversational",
@@ -127,6 +138,8 @@ SPOKEN = {
         retry="माफ करा, मला थोडी अडचण येत आहे. पुन्हा एकदा सांगाल का?",
         line_trouble="माफ करा, सध्या line मध्ये अडचण आहे.",
         goodbye="काळजी घ्या, नमस्कार.",
+        ask_about_missed="राहिलेल्या गोळीबद्दल तुमच्या doctor किंवा pharmacist ला विचारा, आणि बाकीची औषधं त्यांनी सांगितल्याप्रमाणे घ्या.",
+        all_right="बरं.",
     ),
     "gu-IN": Spoken(
         voice="pooja_gu_conversational",
@@ -144,6 +157,8 @@ SPOKEN = {
         retry="માફ કરશો, મને થોડી તકલીફ થઈ રહી છે. ફરી એક વાર કહેશો?",
         line_trouble="માફ કરશો, અત્યારે line માં તકલીફ છે.",
         goodbye="તમારું ધ્યાન રાખજો, નમસ્તે.",
+        ask_about_missed="જે દવા રહી ગઈ છે તેના વિશે તમારા doctor કે pharmacist ને પૂછી લો, અને બાકીની દવાઓ તેમણે કહ્યું છે તેમ લેતા રહેજો.",
+        all_right="સારું.",
     ),
     "kn-IN": Spoken(
         voice="chaitra_kn_conversation",
@@ -161,6 +176,8 @@ SPOKEN = {
         retry="ಕ್ಷಮಿಸಿ, ನನಗೆ ಸ್ವಲ್ಪ ತೊಂದರೆ ಆಗುತ್ತಿದೆ. ಇನ್ನೊಮ್ಮೆ ಹೇಳುತ್ತೀರಾ?",
         line_trouble="ಕ್ಷಮಿಸಿ, ಈಗ line ನಲ್ಲಿ ತೊಂದರೆ ಇದೆ.",
         goodbye="ನಿಮ್ಮ ಆರೋಗ್ಯ ನೋಡಿಕೊಳ್ಳಿ, ನಮಸ್ಕಾರ.",
+        ask_about_missed="ತಪ್ಪಿದ ಮಾತ್ರೆಯ ಬಗ್ಗೆ ನಿಮ್ಮ doctor ಅಥವಾ pharmacist ಅವರನ್ನು ಕೇಳಿ, ಉಳಿದ ಮಾತ್ರೆಗಳನ್ನು ಅವರು ಹೇಳಿದ ಹಾಗೆಯೇ ತೆಗೆದುಕೊಳ್ಳಿ.",
+        all_right="ಸರಿ.",
     ),
     "ml-IN": Spoken(
         voice="anagha_ml_companion",
@@ -178,6 +195,8 @@ SPOKEN = {
         retry="ക്ഷമിക്കണം, എനിക്ക് ചെറിയൊരു ബുദ്ധിമുട്ട്. ഒന്നുകൂടി പറയാമോ?",
         line_trouble="ക്ഷമിക്കണം, ഇപ്പോൾ line-ൽ പ്രശ്നമുണ്ട്.",
         goodbye="ആരോഗ്യം ശ്രദ്ധിക്കണേ, നമസ്കാരം.",
+        ask_about_missed="വിട്ടുപോയ ഗുളികയെക്കുറിച്ച് നിങ്ങളുടെ doctor-നോടോ pharmacist-നോടോ ചോദിക്കൂ, ബാക്കി മരുന്നുകൾ അവർ പറഞ്ഞതുപോലെ തന്നെ കഴിക്കൂ.",
+        all_right="ശരി.",
     ),
     "pa-IN": Spoken(
         voice="roopa_hi_companion",  # Punjabi has no voice Sarvam lists as female
@@ -195,6 +214,8 @@ SPOKEN = {
         retry="ਮਾਫ਼ ਕਰਨਾ, ਮੈਨੂੰ ਥੋੜ੍ਹੀ ਦਿੱਕਤ ਆ ਰਹੀ ਹੈ। ਜ਼ਰਾ ਦੁਬਾਰਾ ਦੱਸੋਗੇ?",
         line_trouble="ਮਾਫ਼ ਕਰਨਾ, ਹੁਣੇ line ਵਿੱਚ ਦਿੱਕਤ ਹੈ।",
         goodbye="ਆਪਣਾ ਖਿਆਲ ਰੱਖਣਾ, ਸਤ ਸ੍ਰੀ ਅਕਾਲ।",
+        ask_about_missed="ਜਿਹੜੀ ਦਵਾਈ ਰਹਿ ਗਈ ਹੈ, ਉਸ ਬਾਰੇ ਆਪਣੇ doctor ਜਾਂ pharmacist ਤੋਂ ਪੁੱਛ ਲਓ, ਅਤੇ ਬਾਕੀ ਦਵਾਈਆਂ ਉਵੇਂ ਹੀ ਲੈਂਦੇ ਰਹੋ ਜਿਵੇਂ ਉਨ੍ਹਾਂ ਨੇ ਦੱਸਿਆ ਹੈ।",
+        all_right="ਅੱਛਾ ਜੀ।",
     ),
     "od-IN": Spoken(
         voice="rashmita_or_companion",
@@ -211,6 +232,8 @@ SPOKEN = {
         retry="କ୍ଷମା କରିବେ, ମୋର ଟିକିଏ ଅସୁବିଧା ହେଉଛି। ଆଉ ଥରେ କହିବେ କି?",
         line_trouble="କ୍ଷମା କରିବେ, ଏବେ line ରେ ଅସୁବିଧା ଅଛି।",
         goodbye="ନିଜର ଯତ୍ନ ନେବେ, ନମସ୍କାର।",
+        ask_about_missed="ଛାଡ଼ି ଯାଇଥିବା ଔଷଧ ବିଷୟରେ ଆପଣଙ୍କ doctor କିମ୍ବା pharmacist-ଙ୍କୁ ପଚାରି ନିଅନ୍ତୁ, ଆଉ ବାକି ଔଷଧ ସେମାନେ ଯେମିତି କହିଛନ୍ତି ସେମିତି ଖାଆନ୍ତୁ।",
+        all_right="ଠିକ୍ ଅଛି।",
     ),
 }
 

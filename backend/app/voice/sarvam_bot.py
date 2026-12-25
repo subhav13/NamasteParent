@@ -1,6 +1,7 @@
 """The Sarvam voice pipeline: all three models on one phone call.
 
-phone audio -> Silero VAD -> Saaras (STT) -> Sarvam 105B (LLM) -> Bulbul (TTS) -> phone audio
+phone audio -> Silero VAD -> Saaras (STT) -> Sarvam 105B (LLM) -> spoken guard -> Bulbul (TTS)
+-> phone audio
 """
 
 from piopiy.audio.vad.silero import SileroVADAnalyzer
@@ -37,6 +38,7 @@ from app.voice.sarvam_services import (
     SarvamLLMService,
 )
 from app.voice.session import BotSpeechTap, CallSession, UserTranscriptTap
+from app.voice.spoken_guard import SpokenGuard
 from app.voice.tools import TOOLS, register_tools
 from config import settings
 
@@ -111,6 +113,7 @@ def build_sarvam_pipeline(session: CallSession, transport: BaseTransport) -> Voi
             UserTranscriptTap(session),
             aggregators.user(),
             llm,
+            SpokenGuard(session),  # what it passes on is what is said, stored and remembered
             tts,
             transport.output(),
             BotSpeechTap(session),
