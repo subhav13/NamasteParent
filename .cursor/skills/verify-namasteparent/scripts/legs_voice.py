@@ -191,7 +191,7 @@ async def medicine_reminders() -> None:
         record.check("never of one nobody confirmed", "Draftamol" not in told and "Readonlymol" not in told)
         record.check("nor of one that has not started", "Laterol" not in told)
         record.check("nor of any strength", "500 mg" not in told)
-        record.check("and is told only to ask", "If they missed one, never tell them to take it now" in told)
+        record.check("and is told only to ask", "If they missed a medicine, never tell them to take it now" in told)
 
 
 def provider_fallback() -> None:
