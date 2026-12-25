@@ -7,7 +7,7 @@ from sqlite_db import db_error
 from app import database
 from app.services import call_workers, memory_service, post_call, summarize
 from app.services.llm_json import LLMUnavailable
-from app.services.summarize import HealthSummarySchema
+from app.services.summarize import ExtractedReport
 
 TRANSCRIPT = "Assistant: Namaste\nUser: haan maine nashta kar liya hai"
 RESCHEDULE = {"delay_minutes": 30, "reason": "busy", "rescheduled_at": "x", "scheduled_for": "y"}
@@ -15,8 +15,12 @@ RESCHEDULE = {"delay_minutes": 30, "reason": "busy", "rescheduled_at": "x", "sch
 
 @pytest.fixture
 def llm(monkeypatch):
-    report = HealthSummarySchema(
-        summary="Asha had breakfast.", mood="Good", mood_score=4, breakfast_items=["poha"]
+    report = ExtractedReport(
+        medicines=[],
+        summary="Asha had a good breakfast.",
+        mood="Good",
+        mood_score=4,
+        breakfast_items=["poha"],
     )
 
     async def extract(system, prompt, schema):
@@ -41,7 +45,7 @@ async def test_completed_call(backend, queue, llm, add_parent, add_log):
     log = add_log(parent, status="in-progress")
     await finalize(parent, log, accepted_metrics={"meds": {"status": "confirmed", "details": ""}})
     assert log["status"] == "completed"
-    assert log["summary"] == "Asha had breakfast."
+    assert log["summary"] == "Asha had a good breakfast."
     assert log["extracted_data"]["medicine_status"] == "taken"
     assert parent["next_call_at"] and parent["call_count"] == 1
     assert backend.db.rows("parent_daily_metrics")[0]["vitality_score"] == 100
@@ -246,7 +250,7 @@ async def test_a_brief_database_error_is_ridden_out(backend, queue, llm, add_par
     table, op, times = broken
     backend.db.fail(table, op, db_error("XX000"), times=times)
     await finalize(parent, log)
-    assert (log["status"], log["summary"]) == ("completed", "Asha had breakfast.")
+    assert (log["status"], log["summary"]) == ("completed", "Asha had a good breakfast.")
     assert parent["call_count"] == 1 and queue == []
 
 
@@ -256,7 +260,7 @@ async def test_a_write_that_landed_but_reported_an_error(backend, queue, llm, ad
     log = add_log(parent, status="in-progress")
     backend.db.lose_response("call_logs", "update", db_error("XX000"))  # the claim
     await finalize(parent, log)
-    assert (log["status"], log["summary"]) == ("completed", "Asha had breakfast.")
+    assert (log["status"], log["summary"]) == ("completed", "Asha had a good breakfast.")
     assert queue == []
 
 

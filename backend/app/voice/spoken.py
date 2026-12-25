@@ -26,7 +26,8 @@ class Spoken(NamedTuple):
     recording: str  # follows the introduction when the call is recorded
     how_are_you: str
     retry: str  # the model did not answer
-    goodbye: str  # it did not answer twice: the call ends
+    line_trouble: str  # it did not answer twice: said before the goodbye
+    goodbye: str  # said when the call ends and the model has not said one
 
 
 def _style(language: str, script: str) -> str:
@@ -58,7 +59,8 @@ SPOKEN = {
         recording="यह call record हो रही है।",
         how_are_you="आप कैसे हैं?",
         retry="माफ़ कीजिए, मुझे थोड़ी दिक्कत हो रही है। ज़रा दोबारा बताइए?",
-        goodbye="माफ़ कीजिए, अभी line में दिक्कत है। अपना ध्यान रखिए, नमस्ते।",
+        line_trouble="माफ़ कीजिए, अभी line में दिक्कत है।",
+        goodbye="अपना ध्यान रखिए, नमस्ते।",
     ),
     "bn-IN": Spoken(
         voice="roopa_bn_conversational",
@@ -73,7 +75,8 @@ SPOKEN = {
         recording="এই call টা record হচ্ছে।",
         how_are_you="আপনি কেমন আছেন?",
         retry="মাফ করবেন, আমার একটু অসুবিধা হচ্ছে। আর একবার বলবেন?",
-        goodbye="মাফ করবেন, এখন line-এ সমস্যা হচ্ছে। নিজের খেয়াল রাখবেন, নমস্কার।",
+        line_trouble="মাফ করবেন, এখন line-এ সমস্যা হচ্ছে।",
+        goodbye="নিজের খেয়াল রাখবেন, নমস্কার।",
     ),
     "ta-IN": Spoken(
         voice="nila_ta_customer",
@@ -89,7 +92,8 @@ SPOKEN = {
         recording="இந்த call record ஆகிறது.",
         how_are_you="நீங்கள் எப்படி இருக்கிறீர்கள்?",
         retry="மன்னிக்கவும், எனக்குக் கொஞ்சம் சிரமமாக இருக்கிறது. மீண்டும் ஒருமுறை சொல்லுங்களேன்?",
-        goodbye="மன்னிக்கவும், இப்போது line-ல் பிரச்சனை. உடம்பைப் பார்த்துக் கொள்ளுங்கள், வணக்கம்.",
+        line_trouble="மன்னிக்கவும், இப்போது line-ல் பிரச்சனை.",
+        goodbye="உடம்பைப் பார்த்துக் கொள்ளுங்கள், வணக்கம்.",
     ),
     "te-IN": Spoken(
         voice="sravani_te_companion",
@@ -105,7 +109,8 @@ SPOKEN = {
         recording="ఈ call record అవుతోంది.",
         how_are_you="మీరు ఎలా ఉన్నారు?",
         retry="క్షమించండి, నాకు కొంచెం ఇబ్బందిగా ఉంది. మరోసారి చెప్పగలరా?",
-        goodbye="క్షమించండి, ప్రస్తుతం line లో సమస్య ఉంది. జాగ్రత్తగా ఉండండి, నమస్కారం.",
+        line_trouble="క్షమించండి, ప్రస్తుతం line లో సమస్య ఉంది.",
+        goodbye="జాగ్రత్తగా ఉండండి, నమస్కారం.",
     ),
     "mr-IN": Spoken(
         voice="ishita_mr_conversational",
@@ -120,7 +125,8 @@ SPOKEN = {
         recording="हा call record होत आहे.",
         how_are_you="तुम्ही कसे आहात?",
         retry="माफ करा, मला थोडी अडचण येत आहे. पुन्हा एकदा सांगाल का?",
-        goodbye="माफ करा, सध्या line मध्ये अडचण आहे. काळजी घ्या, नमस्कार.",
+        line_trouble="माफ करा, सध्या line मध्ये अडचण आहे.",
+        goodbye="काळजी घ्या, नमस्कार.",
     ),
     "gu-IN": Spoken(
         voice="pooja_gu_conversational",
@@ -136,7 +142,8 @@ SPOKEN = {
         recording="આ call record થાય છે.",
         how_are_you="તમે કેમ છો?",
         retry="માફ કરશો, મને થોડી તકલીફ થઈ રહી છે. ફરી એક વાર કહેશો?",
-        goodbye="માફ કરશો, અત્યારે line માં તકલીફ છે. તમારું ધ્યાન રાખજો, નમસ્તે.",
+        line_trouble="માફ કરશો, અત્યારે line માં તકલીફ છે.",
+        goodbye="તમારું ધ્યાન રાખજો, નમસ્તે.",
     ),
     "kn-IN": Spoken(
         voice="chaitra_kn_conversation",
@@ -152,7 +159,8 @@ SPOKEN = {
         recording="ಈ call record ಆಗುತ್ತಿದೆ.",
         how_are_you="ನೀವು ಹೇಗಿದ್ದೀರಿ?",
         retry="ಕ್ಷಮಿಸಿ, ನನಗೆ ಸ್ವಲ್ಪ ತೊಂದರೆ ಆಗುತ್ತಿದೆ. ಇನ್ನೊಮ್ಮೆ ಹೇಳುತ್ತೀರಾ?",
-        goodbye="ಕ್ಷಮಿಸಿ, ಈಗ line ನಲ್ಲಿ ತೊಂದರೆ ಇದೆ. ನಿಮ್ಮ ಆರೋಗ್ಯ ನೋಡಿಕೊಳ್ಳಿ, ನಮಸ್ಕಾರ.",
+        line_trouble="ಕ್ಷಮಿಸಿ, ಈಗ line ನಲ್ಲಿ ತೊಂದರೆ ಇದೆ.",
+        goodbye="ನಿಮ್ಮ ಆರೋಗ್ಯ ನೋಡಿಕೊಳ್ಳಿ, ನಮಸ್ಕಾರ.",
     ),
     "ml-IN": Spoken(
         voice="anagha_ml_companion",
@@ -168,7 +176,8 @@ SPOKEN = {
         recording="ഈ call record ചെയ്യുന്നുണ്ട്.",
         how_are_you="നിങ്ങൾക്ക് സുഖമാണോ?",
         retry="ക്ഷമിക്കണം, എനിക്ക് ചെറിയൊരു ബുദ്ധിമുട്ട്. ഒന്നുകൂടി പറയാമോ?",
-        goodbye="ക്ഷമിക്കണം, ഇപ്പോൾ line-ൽ പ്രശ്നമുണ്ട്. ആരോഗ്യം ശ്രദ്ധിക്കണേ, നമസ്കാരം.",
+        line_trouble="ക്ഷമിക്കണം, ഇപ്പോൾ line-ൽ പ്രശ്നമുണ്ട്.",
+        goodbye="ആരോഗ്യം ശ്രദ്ധിക്കണേ, നമസ്കാരം.",
     ),
     "pa-IN": Spoken(
         voice="roopa_hi_companion",  # Punjabi has no voice Sarvam lists as female
@@ -184,7 +193,8 @@ SPOKEN = {
         recording="ਇਹ call record ਹੋ ਰਹੀ ਹੈ।",
         how_are_you="ਤੁਸੀਂ ਕਿਵੇਂ ਹੋ?",
         retry="ਮਾਫ਼ ਕਰਨਾ, ਮੈਨੂੰ ਥੋੜ੍ਹੀ ਦਿੱਕਤ ਆ ਰਹੀ ਹੈ। ਜ਼ਰਾ ਦੁਬਾਰਾ ਦੱਸੋਗੇ?",
-        goodbye="ਮਾਫ਼ ਕਰਨਾ, ਹੁਣੇ line ਵਿੱਚ ਦਿੱਕਤ ਹੈ। ਆਪਣਾ ਖਿਆਲ ਰੱਖਣਾ, ਸਤ ਸ੍ਰੀ ਅਕਾਲ।",
+        line_trouble="ਮਾਫ਼ ਕਰਨਾ, ਹੁਣੇ line ਵਿੱਚ ਦਿੱਕਤ ਹੈ।",
+        goodbye="ਆਪਣਾ ਖਿਆਲ ਰੱਖਣਾ, ਸਤ ਸ੍ਰੀ ਅਕਾਲ।",
     ),
     "od-IN": Spoken(
         voice="rashmita_or_companion",
@@ -199,7 +209,8 @@ SPOKEN = {
         recording="ଏହି call record ହେଉଛି।",
         how_are_you="ଆପଣ କେମିତି ଅଛନ୍ତି?",
         retry="କ୍ଷମା କରିବେ, ମୋର ଟିକିଏ ଅସୁବିଧା ହେଉଛି। ଆଉ ଥରେ କହିବେ କି?",
-        goodbye="କ୍ଷମା କରିବେ, ଏବେ line ରେ ଅସୁବିଧା ଅଛି। ନିଜର ଯତ୍ନ ନେବେ, ନମସ୍କାର।",
+        line_trouble="କ୍ଷମା କରିବେ, ଏବେ line ରେ ଅସୁବିଧା ଅଛି।",
+        goodbye="ନିଜର ଯତ୍ନ ନେବେ, ନମସ୍କାର।",
     ),
 }
 

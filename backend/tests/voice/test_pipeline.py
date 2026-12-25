@@ -187,6 +187,56 @@ async def test_tool_call_round_trip(sarvam, monkeypatch):
         assert '"recorded": true' in result["content"]
 
 
+def calls_in_one_turn(*calls: tuple[str, dict]) -> list[dict]:
+    chunks = []
+    for index, (name, arguments) in enumerate(calls):
+        [chunk] = tool_reply(name, arguments)
+        chunk["tool_calls"][0] |= {"index": index, "id": f"call_{index + 1}"}
+        chunks.append(chunk)
+    return chunks
+
+
+def metric(name: str) -> tuple[str, dict]:
+    return "report_health_metric", {"metric_type": name, "status": "confirmed"}
+
+
+@pytest.mark.parametrize(
+    "calls",
+    [
+        [metric("sleep"), metric("breakfast")],
+        [metric("sleep"), ("end_call", {"reason": "done"})],
+        [("end_call", {"reason": "done"}), metric("sleep")],
+    ],
+    ids=["two answers", "answer then hang up", "hang up then answer"],
+)
+async def test_one_reply_however_many_tools_a_turn_used(sarvam, calls):
+    sarvam.llm_replies = [calls_in_one_turn(*calls), text_reply("बढ़िया जी।"), text_reply("फिर से।")]
+    async with Harness() as harness:
+        harness.session.last_assistant_text = "नाश्ता किया?"  # so hanging up is refused
+        await harness.say()
+        await until(lambda: len(sarvam.llm_requests) >= 2)
+        await asyncio.sleep(0.5)
+        assert len(sarvam.llm_requests) == 2
+        assert "sleep" in harness.session.accepted_metrics and harness.hung_up == 0
+        if calls[-1][0] != "end_call":  # the reply is made knowing every answer was recorded
+            told = [m for m in sarvam.llm_requests[1]["body"]["messages"] if m["role"] == "tool"]
+            assert '"recorded": true' in told[-1]["content"]
+
+
+async def test_a_refused_callback_is_voiced_whatever_else_the_turn_recorded(sarvam):
+    callback = ("schedule_busy_callback", {"delay_minutes": 30, "reason": "busy"})
+    promise = text_reply("ठीक है, बाद में call करूँगी।")
+    sarvam.llm_replies = [
+        promise + calls_in_one_turn(callback, metric("sleep")),
+        text_reply("कल बात करेंगे।"),
+    ]
+    async with Harness() as harness:
+        harness.session.rescheduled_earlier_today = True
+        await harness.say()
+        await until(lambda: len(sarvam.llm_requests) == 2)
+        assert "sleep" in harness.session.accepted_metrics
+
+
 async def test_greeting_is_spoken_and_recorded(sarvam):
     async with Harness() as harness:
         await harness.voice.greet()
@@ -226,6 +276,32 @@ async def test_end_call_waits_for_goodbye_then_hangs_up(sarvam):
         assert harness.transport.output().audio.startswith(REPLY_AUDIO[:1920])
         await asyncio.wait_for(harness.runner, 10)
     assert len(sarvam.llm_requests) == 1
+
+
+async def test_the_parent_hears_a_goodbye_when_the_model_hangs_up_silently(sarvam):
+    sarvam.llm_replies = [tool_reply("end_call", {"reason": "done"})]
+    async with Harness() as harness:
+        await harness.say()
+        await until(lambda: harness.hung_up == 1)
+        assert harness.session.transcript[-1] == f"Assistant: {HINDI.goodbye}"
+        assert harness.transport.output().audio.startswith(REPLY_AUDIO[:1920])
+    assert len(sarvam.llm_requests) == 1
+
+
+@pytest.mark.parametrize("answer_first", [True, False])
+async def test_an_answer_recorded_while_hanging_up_is_replied_to_once(sarvam, answer_first):
+    calls = [metric("sleep"), ("end_call", {"reason": "done"})]
+    goodbye = "अच्छा जी, फिर बात करेंगे।"
+    sarvam.llm_replies = [
+        calls_in_one_turn(*(calls if answer_first else calls[::-1])),
+        text_reply(goodbye),
+    ]
+    async with Harness() as harness:
+        await harness.say()
+        await until(lambda: harness.hung_up == 1)
+        said = [line for line in harness.session.transcript if line.startswith("Assistant")]
+        assert said == [f"Assistant: {goodbye}"]
+    assert len(sarvam.llm_requests) == 2
 
 
 async def test_voicemail_hangs_up_without_asking_the_model(sarvam):
@@ -389,8 +465,9 @@ async def test_repeated_model_failures_end_the_call(sarvam):
         await harness.say()
         await until(lambda: harness.runner.done())
         assert harness.hung_up == 1 and harness.session.assistant_failed
-        assert HINDI.goodbye in spoken(sarvam)
-        assert harness.session.transcript[-1] == f"Assistant: {HINDI.goodbye}"
+        assert HINDI.line_trouble in spoken(sarvam) and HINDI.goodbye in spoken(sarvam)
+        farewell = f"Assistant: {HINDI.line_trouble} {HINDI.goodbye}"
+        assert harness.session.transcript[-1] == farewell
 
 
 async def test_a_slow_model_is_given_up_on(sarvam, monkeypatch):
@@ -459,7 +536,7 @@ async def test_a_failing_model_is_covered_in_the_parents_language(sarvam, code):
         await until(lambda: harness.runner.done())
     lines = wording.SPOKEN[code]
     assert harness.session.transcript[1] == f"Assistant: {lines.retry}"
-    assert harness.session.transcript[-1] == f"Assistant: {lines.goodbye}"
+    assert harness.session.transcript[-1] == f"Assistant: {lines.line_trouble} {lines.goodbye}"
 
 
 @pytest.mark.parametrize(

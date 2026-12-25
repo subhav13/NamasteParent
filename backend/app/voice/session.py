@@ -71,6 +71,9 @@ class CallSession:
     transcript: list[str] = field(default_factory=list)
     last_assistant_text: str = ""
     speech: SpeechState = field(default_factory=SpeechState)
+    # Within one model turn: answers still being recorded, and whether a reply must follow them.
+    open_tools: int = 0
+    reply_due: bool = False
     # Wired up by the call lifecycle.
     hang_up: Callable[[], Awaitable[object]] = _noop
     stop: Callable[[], Awaitable[object]] = _noop

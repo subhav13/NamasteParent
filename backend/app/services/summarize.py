@@ -1,12 +1,15 @@
 """Turn a call transcript into the family's check-in report."""
 
-from pydantic import Field
+from typing import Literal
+
+from pydantic import BaseModel, Field, create_model
 
 from app import languages
 from app.schemas import HealthReport
 from app.services.llm_json import generate_json
 
 _MEALS = ("breakfast", "lunch", "dinner", "snacks")
+_BLANK = ("", "none", "null", "n/a", "unknown", "not mentioned")
 _ALIASES = {
     "medicine": "medicines",
     "medication": "medicines",
@@ -25,8 +28,61 @@ _ALIASES = {
 
 
 class HealthSummarySchema(HealthReport):
+    # An empty summary is a failed attempt, so it is tried again.
+    summary: str = Field(
+        min_length=20, description="Two factual sentences about the parent, for the family"
+    )
     explicit_recording_refusal: bool = Field(
         False, description="True only if the parent explicitly asked not to be recorded"
+    )
+
+
+class MedicineAnswer(BaseModel):
+    name: str = Field(description="The medicine, in Latin letters")
+    answer: Literal["took it", "forgot it", "will take it later", "refused it"] = Field(
+        description="What the parent said about it"
+    )
+
+
+_MEDICINE_FIELDS = ("medicine_status", "medicines_taken", "medicines_pending")
+
+
+def _extraction_fields() -> dict:
+    """The report's fields, with one answer per medicine in place of the three medicine fields.
+
+    Asked for those three directly, the model often called a medicine that was taken pending.
+    The order matters: with `medicines` first or last, live replies lost the medicines, and
+    with it first they lost the pain too.
+    """
+    fields = {}
+    for name, field in HealthSummarySchema.model_fields.items():
+        if name == _MEDICINE_FIELDS[0]:
+            description = "Every medicine or supplement the parent was asked about and answered"
+            fields["medicines"] = (list[MedicineAnswer], Field(description=description))
+        elif name not in _MEDICINE_FIELDS:
+            fields[name] = (field.annotation, field)
+    return fields
+
+
+# What the model fills in.
+ExtractedReport = create_model("HealthSummarySchema", **_extraction_fields())
+
+
+def to_report(extracted: BaseModel) -> HealthSummarySchema:
+    found = extracted.model_dump()
+    medicines = found.pop("medicines")
+    taken = [m["name"] for m in medicines if m["answer"] == "took it"]
+    pending = [m["name"] for m in medicines if m["answer"] in ("forgot it", "will take it later")]
+    if taken:
+        status = "taken" if len(taken) == len(medicines) else "partial"
+    elif pending:
+        status = "pending"
+    else:
+        status = "missed" if medicines else "unknown"
+    # Made to write every field, the model leaves some blank: those keep their defaults.
+    found = {k: v for k, v in found.items() if str(v).strip().lower() not in _BLANK}
+    return HealthSummarySchema(
+        **found, medicine_status=status, medicines_taken=taken, medicines_pending=pending
     )
 
 
@@ -39,16 +95,16 @@ Rules:
 - Write every field in English, whatever language was spoken: the family's trends and
   warnings read these words. Write names of people, foods and medicines in Latin letters.
 - summary: two factual, warm sentences about the parent, written for their child. Refer to
-  the parent by name, never address the child as "you", no filler.
+  the parent by name, never address the child as "you", no filler. Never leave it empty. If
+  the parent mentions any pain, illness or worry, it must say so.
 - Medicines and supplements both count as medicines. Confirmations such as "haan li thi",
-  "le li" or "done" mean taken; "bhool gaya", "baad mein lunga" or "raat ko lunga" mean
-  pending. Read the same meanings in whichever language the parent speaks. If the assistant
-  names a medicine and the parent agrees, record that name.
-- medicine_status: taken (all discussed were taken), pending (something is forgotten or for
-  later), partial (some taken, some pending), missed (refused or skipped), unknown (not
-  discussed).
+  "le li" or "done" mean "took it"; "bhool gaya" means "forgot it"; "baad mein lunga" or
+  "raat ko lunga" mean "will take it later". Read the same meanings in whichever language the
+  parent speaks. If the assistant names a medicine and the parent agrees, record that name.
+- medicines: one entry for each medicine the parent was asked about and answered.
 - Meal item lists hold food eaten TODAY only. Put evening tea and snacks in snacks_items. Put
-  a meal the parent says they did not eat in skipped_meals.
+  a meal the parent says they did not eat in skipped_meals. A meal they were asked about but
+  did not answer is not skipped.
 - Normalise spoken spellings of medicine names ("B-twelve" is B12).
 - A medicine that is not in the known medical context also goes in concerns.
 - mobility_issues, fluid_intake_mentioned, social_isolation_check: only if the parent brought
@@ -57,7 +113,10 @@ Rules:
   without clear context is not a negative report. If the parent is clearly doing well, mood
   must say so.
 - explicit_recording_refusal: true only for a clear objection to being recorded, such as
-  "record mat karo" or "please don't record"."""
+  "record mat karo" or "please don't record".
+- concerns: list every pain, illness, fall, dizziness, low mood or worry the parent mentions
+  (for example "knee pain since yesterday"), even when the summary mentions it. Pain also
+  goes here, not only in mobility_issues."""
 
 
 def apply_accepted_metrics(report: HealthReport, accepted: dict[str, dict]) -> HealthReport:
@@ -86,17 +145,6 @@ def apply_accepted_metrics(report: HealthReport, accepted: dict[str, dict]) -> H
     return report
 
 
-def _derive_medicine_status(report: HealthReport) -> None:
-    if report.medicine_status != "unknown":
-        return
-    if report.medicines_taken and report.medicines_pending:
-        report.medicine_status = "partial"
-    elif report.medicines_taken:
-        report.medicine_status = "taken"
-    elif report.medicines_pending:
-        report.medicine_status = "pending"
-
-
 async def summarize_transcript(
     transcript: str,
     *,
@@ -113,7 +161,6 @@ async def summarize_transcript(
         f"Known medical context: {medical_context or 'none provided'}\n\n"
         f"Transcript:\n{transcript}"
     )
-    report = await generate_json(SYSTEM_PROMPT, prompt, HealthSummarySchema)
+    report = to_report(await generate_json(SYSTEM_PROMPT, prompt, ExtractedReport))
     apply_accepted_metrics(report, accepted_metrics)
-    _derive_medicine_status(report)
     return report
