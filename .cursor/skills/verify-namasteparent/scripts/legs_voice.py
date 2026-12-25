@@ -7,6 +7,7 @@ stand-in marks speech here).
 
 import argparse
 import asyncio
+import tempfile
 import time
 from pathlib import Path
 
@@ -23,7 +24,9 @@ from fakes import HOLD, FakeSarvam, text_reply, until  # noqa: E402
 from test_pipeline import CONTEXT, REPLIES, Harness  # noqa: E402
 from test_spoken import SCRIPTS, scripts_used  # noqa: E402
 
-from app import languages  # noqa: E402
+from app import database, languages  # noqa: E402
+from app.db.backends import SQLiteBackend  # noqa: E402
+from app.services.dose_times import SLOTS  # noqa: E402
 from app.voice import agent, sarvam_services, spoken as wording  # noqa: E402
 from config import settings  # noqa: E402
 
@@ -153,6 +156,44 @@ async def ten_languages() -> None:
         record.data["artifacts"].append(path)
 
 
+async def medicine_reminders() -> None:
+    """From rows in a database to what the model is told, on a call through the real pipeline."""
+    with leg(args.run, "voice-medicine-reminders", "prescriptions-and-reminders",
+             [*LIVE, "database layer and schema", "call context"], MOCKED) as record:
+        with tempfile.TemporaryDirectory(prefix="namasteparent-verify-voice-") as folder:
+            database._backend = SQLiteBackend(Path(folder) / "calls.db")
+            database.prepare()
+            add = lambda table, **row: database.execute(database.table(table).insert(row))
+            await add("users", id="u", email="family@example.com")
+            await add("parents", id="p", user_id="u", name="Asha", phone_number="+919999900001",
+                      daily_call_time="09:00")
+            # At any hour, one of the day's times has come in the last 14 hours.
+            always = {"kind": "medicine", "slots": list(SLOTS), "starts_on": "2026-01-01"}
+            for paper, status in (("unconfirmed", "review"), ("confirmed", "confirmed")):
+                await add("prescriptions", id=paper, parent_id="p", kind="prescription", status=status,
+                          draft={"medicines": [{"name": "Readonlymol"}]})
+            for paper, title, row in (("unconfirmed", "Draftamol", always),
+                                      ("confirmed", "Metformin", always | {"strength": "500 mg"}),
+                                      ("confirmed", "Laterol", always | {"starts_on": "2099-01-01"})):
+                await add("care_reminders", id=title, parent_id="p", prescription_id=paper, title=title, **row)
+            context = await agent._load_parent_context("p")
+        server = await fake_sarvam()
+        try:
+            async with Harness({**CONTEXT, **context}) as call:
+                await call.say()
+                await until(lambda: len(call.session.transcript) >= 2)
+                told = str(server.llm_requests[0]["body"]["messages"][0]["content"])
+                transcript(record, call.session)
+        finally:
+            await server.stop()
+        line = next((l for l in told.splitlines() if l.startswith("medicines_to_ask_about")), "")
+        record.check("the model is told of the confirmed medicine that is due", "Metformin (" in line, line)
+        record.check("never of one nobody confirmed", "Draftamol" not in told and "Readonlymol" not in told)
+        record.check("nor of one that has not started", "Laterol" not in told)
+        record.check("nor of any strength", "500 mg" not in told)
+        record.check("and is told only to ask", "If they missed one, never tell them to take it now" in told)
+
+
 def provider_fallback() -> None:
     with leg(args.run, "voice-provider-fallback", FEATURE, ["provider selection"], []) as record:
         def choose(sarvam, gemini):
@@ -171,6 +212,7 @@ async def main() -> None:
     await round_trip()
     await model_timeout()
     await ten_languages()
+    await medicine_reminders()
     provider_fallback()
 
 

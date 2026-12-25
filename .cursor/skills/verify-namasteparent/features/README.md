@@ -11,6 +11,8 @@ Pick the feature your change touches and drive it. Guardrail legs matter as much
 | [database-backends](database-backends.md) | `api-database-rules`, `api-one-winner`, `api-restart-keeps-retry`, `api-database-outage`, `api-outage-at-call-end`, `api-lost-answer` | Family limit, one winner, retries survive a restart, outage blocks calls, no result or retry lost |
 | [sarvam-voice-pipeline](sarvam-voice-pipeline.md) | `voice-round-trip`, `voice-model-timeout-fallback`, `voice-provider-fallback` | Model timeout, missing key |
 | [languages-and-translation](languages-and-translation.md) | `voice-ten-languages`, `api-older-database-upgrade`, `api-languages`, `api-translate`, `ui-languages-and-translate` | Odia's two codes, older databases, another family's call, daily limit, no key |
+| [prescriptions-and-reminders](prescriptions-and-reminders.md) | `api-prescriptions`, `voice-medicine-reminders`, `ui-prescription` | Nothing unconfirmed reaches a call, daily pages, another family's prescription, the page is not stored |
+| [judge-demo](judge-demo.md) | `ui-judge-demo` | Asks no server for anything, rings nobody |
 
 Every `api-*` leg runs on SQLite and again on the D1 stand-in (`<leg>@d1`).
 

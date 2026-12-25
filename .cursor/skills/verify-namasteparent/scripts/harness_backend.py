@@ -2,14 +2,15 @@
 """The real backend with stand-ins at its outside edges, for verification only.
 
 Real: routes, sign-in, the database layer and its schema, scheduler tick and timers, webhook
-check, call rules. Stand-ins: Piopiy dialler, voice agent connection, Sarvam's translate
-endpoint, and with `--db d1` a local server in place of Cloudflare D1.
+check, call rules. Stand-ins: Piopiy dialler, voice agent connection, Sarvam's translate and
+Document AI endpoints, and with `--db d1` a local server in place of Cloudflare D1.
 """
 
 import argparse
 import asyncio
 import json
 import os
+import re
 import sys
 import types
 from pathlib import Path
@@ -52,6 +53,7 @@ isolate(
         "VOICE_PROVIDER": "sarvam",
         "SARVAM_API_KEY": "verify-sarvam-key",
         "SARVAM_TRANSLATE_URL": f"http://127.0.0.1:{args.port}/__verify__/sarvam/translate",
+        "SARVAM_DOCUMENT_URL": f"http://127.0.0.1:{args.port}/__verify__/sarvam/document",
         "VOICE_AGENT_ENABLED": "false",
         "SCHEDULER_BACKEND": "local",
         "CORS_ORIGINS": f"http://127.0.0.1:{args.web_port}",
@@ -90,15 +92,23 @@ FINISHING: set[asyncio.Task] = set()
 KEYS = {"user_credentials": "user_id", "parent_dynamic_memory": "parent_id"}
 TOGGLES = (
     "APP_ENV", "ALLOW_REGISTRATION", "SARVAM_API_KEY", "MAX_DAILY_TRANSLATED_CHARS_PER_USER",
+    "MAX_DAILY_DOCUMENT_PAGES_PER_USER",
 )
 # What Sarvam's translate endpoint was asked, and the status it answers with.
 TRANSLATIONS: list[dict] = []
 TRANSLATE_STATUS = [200]
+# The documents Sarvam was sent, and how it answers: a refusal, or how each job ends.
+DOCUMENTS: list[dict] = []
+DOCUMENT_ANSWER = {"status": 200, "job": "completed"}
+READ = json.loads((Path(__file__).parent / "read_document.json").read_text())
 LISTS = json.loads(
     (Path(__file__).parents[4] / "backend/tests/fixtures/sarvam_lists.json").read_text()
 )
-# What the release before languages did not have.
+# What the release before languages did not have, and the one before prescriptions.
 ADDED_SINCE_M2_3 = (
+    "DROP TABLE care_reminders",
+    "DROP TABLE prescriptions",
+    "DROP TABLE document_usage",
     "DROP TABLE call_translations",
     "DROP TABLE translation_usage",
     "ALTER TABLE parents DROP COLUMN language",
@@ -201,6 +211,8 @@ def reset() -> None:
     DIALS.clear()
     TRANSLATIONS.clear()
     TRANSLATE_STATUS[0] = 200
+    DOCUMENTS.clear()
+    DOCUMENT_ANSWER.update(status=200, job="completed")
 
 
 def tables() -> dict[str, list[dict]]:
@@ -228,6 +240,7 @@ async def state() -> dict:
         "tables": tables(),
         "dials": DIALS,
         "translations": TRANSLATIONS,
+        "documents": DOCUMENTS,
         "timers": sorted(local_scheduler._timers),
     }
 
@@ -305,6 +318,38 @@ async def sarvam_translate(request: Request) -> JSONResponse:
 async def sarvam_status(status: int = Body(..., embed=True)) -> dict:
     TRANSLATE_STATUS[0] = status
     return {"status": status}
+
+
+@app.post("/__verify__/sarvam/document/job/extract")
+async def sarvam_document(request: Request) -> JSONResponse:
+    """Stands where Sarvam Document AI does. A repeated Idempotency-Key gets the first job."""
+    body, key = await request.body(), request.headers.get("idempotency-key")
+    if request.headers.get("api-subscription-key") != "verify-sarvam-key" or not key:
+        return JSONResponse({"error": {"message": "refused"}}, status_code=400)
+    if DOCUMENT_ANSWER["status"] != 200:
+        return JSONResponse({"error": {"message": "refused"}}, DOCUMENT_ANSWER["status"])
+    if known := next((d for d in DOCUMENTS if d["key"] == key), None):
+        return JSONResponse({"job_id": known["job_id"]})
+    name = re.search(rb'filename="([^"]*)"', body)
+    DOCUMENTS.append({"job_id": f"job-{len(DOCUMENTS) + 1}", "key": key, "bytes": len(body),
+                      "file_name": name and name[1].decode(), "asked": 0})
+    return JSONResponse({"job_id": DOCUMENTS[-1]["job_id"], "status": "queued"})
+
+
+@app.get("/__verify__/sarvam/document/job/{job_id}/{what}")
+async def sarvam_document_job(job_id: str, what: str) -> dict:
+    """Still running the first time it is asked, as it nearly always is."""
+    job = next(d for d in DOCUMENTS if d["job_id"] == job_id)
+    if what == "results":
+        return READ
+    job["asked"] += 1
+    return {"status": "running" if job["asked"] == 1 else DOCUMENT_ANSWER["job"]}
+
+
+@app.post("/__verify__/document-answer")
+async def document_answer(changes: dict = Body(...)) -> dict:
+    DOCUMENT_ANSWER.update(changes)
+    return DOCUMENT_ANSWER
 
 
 @app.post("/__verify__/older-database")
