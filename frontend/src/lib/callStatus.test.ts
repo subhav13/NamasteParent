@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { callKind, callOutcome, parseTranscript, shouldPoll } from "./callStatus";
+import { callKind, callOutcome, cardCall, parseTranscript, shouldPoll } from "./callStatus";
 import { checkInState } from "./health";
+import { awaitingTranslation } from "./translation";
+import type { CallLog, LatestCall } from "./types";
 
 describe("call status", () => {
   it("maps API statuses to plain labels", () => {
@@ -45,5 +47,47 @@ describe("call status", () => {
     assert.equal(checkInState({ ...log, vitality_score: 90 }).level, "clear");
     assert.equal(checkInState({ ...log, vitality_score: 90, concerns: ["knee pain"] }).level, "follow-up");
     assert.equal(checkInState({ ...log, medicine_status: "partial" }).level, "watch");
+  });
+});
+
+const note = (changes: Partial<CallLog> = {}): CallLog => ({
+  id: "b",
+  created_at: "2026-10-05T04:00:00Z",
+  status: "completed",
+  summary: "Asha had poha.",
+  ...changes,
+});
+const listed = (changes: Partial<LatestCall> = {}): LatestCall => ({
+  id: "b",
+  created_at: "2026-10-05T04:00:00Z",
+  status: "completed",
+  ...changes,
+});
+const tamil = { language: "ta-IN", summary: "ஆஷா", concerns: [] };
+
+describe("a note that is being translated", () => {
+  it("is waited for only when the newest call is done and not in the reading language", () => {
+    assert.equal(awaitingTranslation([note()], "ta-IN"), "b");
+    assert.equal(awaitingTranslation([note()], "en-IN"), undefined);
+    assert.equal(awaitingTranslation([note({ translation: tamil })], "ta-IN"), undefined);
+    assert.equal(awaitingTranslation([note({ status: "failed" })], "ta-IN"), undefined);
+    assert.equal(awaitingTranslation([note({ summary: "" })], "ta-IN"), undefined);
+    assert.equal(awaitingTranslation([note({ translation: tamil }), note({ id: "a" })], "ta-IN"), undefined);
+    assert.equal(awaitingTranslation([], "ta-IN"), undefined);
+  });
+
+  it("reaches the parent's card from the open history", () => {
+    assert.deepEqual(cardCall(listed(), note({ translation: tamil }))?.translation, tamil);
+    assert.equal(cardCall(listed({ status: "in-progress" }), note())?.status, "completed");
+    assert.deepEqual(cardCall(listed({ translation: tamil }), note())?.translation, tamil);
+  });
+
+  it("does not put an older history over a newer family list", () => {
+    const newer = listed({ id: "c", created_at: "2026-10-06T04:00:00Z" });
+    assert.equal(cardCall(newer, note()), newer);
+    const ended = listed();
+    assert.equal(cardCall(ended, note({ status: "processing" })), ended);
+    assert.equal(cardCall(undefined, undefined), undefined);
+    assert.equal(cardCall(listed({ id: "a", created_at: "2026-10-04T04:00:00Z" }), note())?.id, "b");
   });
 });

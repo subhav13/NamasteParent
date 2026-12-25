@@ -16,7 +16,7 @@ import { styles } from "@/components/ui/styles";
 import { api, signOut } from "@/lib/api";
 import { useDemo } from "@/lib/demo/useDemo";
 import { DEFAULT_CALL_LANGUAGE, DEFAULT_READING_LANGUAGE } from "@/lib/languages";
-import type { Parent } from "@/lib/types";
+import type { CallLog, Parent } from "@/lib/types";
 import { useRequireSession } from "@/lib/useRequireSession";
 
 type Overlay = { kind: "add" } | { kind: "edit" | "schedule" | "delete"; parent: Parent } | null;
@@ -31,6 +31,12 @@ export default function DashboardPage() {
   const [overlay, setOverlay] = useState<Overlay>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [readingLanguage, setReadingLanguage] = useState(DEFAULT_READING_LANGUAGE);
+  // The newest call of each history that has been open, so that its card shows the same words.
+  const [openCalls, setOpenCalls] = useState<Record<string, CallLog>>({});
+  const onLatestCall = useCallback(
+    (parentId: string, log: CallLog) => setOpenCalls((calls) => ({ ...calls, [parentId]: log })),
+    [],
+  );
 
   const load = useCallback(
     () =>
@@ -120,6 +126,7 @@ export default function DashboardPage() {
                 <li key={parent.id}>
                   <ParentListCard
                     parent={parent}
+                    openCall={openCalls[parent.id]}
                     selected={parent.id === selectedId}
                     onSelect={() => setSelectedId(parent.id)}
                     onSchedule={() => setOverlay({ kind: "schedule", parent })}
@@ -142,6 +149,7 @@ export default function DashboardPage() {
                 onDelete={() => setOverlay({ kind: "delete", parent: shown })}
                 onCallSettled={load}
                 onDocumentsChanged={load}
+                onLatestCall={onLatestCall}
               />
             </div>
           </div>

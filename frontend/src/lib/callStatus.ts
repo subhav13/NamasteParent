@@ -1,4 +1,4 @@
-import type { CallLog, CallStatus, DynamicReschedule } from "./types";
+import type { CallLog, CallStatus, DynamicReschedule, LatestCall } from "./types";
 
 export const POLL_INTERVAL_MS = 5000;
 
@@ -36,6 +36,28 @@ export function hasActiveCall(logs: Pick<CallLog, "status">[]): boolean {
 
 export function shouldPoll(logs: Pick<CallLog, "status">[], tabHidden: boolean): boolean {
   return !tabHidden && hasActiveCall(logs);
+}
+
+/**
+ * The latest call as a parent's card shows it. The open history is the fresher copy: it is
+ * asked again while a call or a translation is under way, and holds what was translated by
+ * hand. The family list wins only when it knows of a newer call, or of an end to this one.
+ */
+export function cardCall(listed: LatestCall | undefined, open: CallLog | undefined): LatestCall | undefined {
+  if (!open) return listed;
+  if (listed && listed.id !== open.id && Date.parse(listed.created_at) > Date.parse(open.created_at)) return listed;
+  const same = listed?.id === open.id ? listed : undefined;
+  if (same && isActiveStatus(open.status) && !isActiveStatus(same.status)) return same;
+  const { id, created_at, status, summary, failure_reason, mood, dynamic_reschedule } = open;
+  return {
+    id,
+    created_at,
+    status,
+    summary,
+    failure_reason,
+    extracted_data: { mood, dynamic_reschedule },
+    translation: open.translation ?? same?.translation,
+  };
 }
 
 export function callKind(log: Pick<CallLog, "is_ad_hoc">): string {
