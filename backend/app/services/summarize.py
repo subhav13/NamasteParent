@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, Field, create_model
 
 from app import languages
-from app.schemas import HealthReport
+from app.schemas import HealthReport, MedicineAnswer
 from app.services.llm_json import LLMUnavailable, generate_json
 
 _MEALS = ("breakfast", "lunch", "dinner", "snacks")
@@ -59,16 +59,6 @@ class HealthSummarySchema(HealthReport):
     )
 
 
-class MedicineAnswer(BaseModel):
-    name: str = Field(description="The medicine, in Latin letters")
-    dose: Literal["breakfast", "lunch", "dinner", "bedtime", "not said"] = Field(
-        "not said", description="The meal or bedtime this answer is about"
-    )
-    answer: Literal["took it", "forgot it", "will take it later", "refused it"] = Field(
-        description="What the parent said about it"
-    )
-
-
 # Asked for a number, the model nearly always left it at 0, and once gave 7 out of 5.
 _GRADES = {"very poor": 1, "poor": 2, "okay": 3, "good": 4, "very good": 5, "not mentioned": 0}
 Grade = Literal["very poor", "poor", "okay", "good", "very good", "not mentioned"]
@@ -77,6 +67,8 @@ _GRADED = {
     "sleep_score": ("sleep_grade", "How well the parent slept, from what they said"),
 }
 _MEDICINE_FIELDS = ("medicine_status", "medicines_taken", "medicines_pending")
+# Worked out here from the model's list of answers, so the model is not asked for them.
+_DERIVED_FIELDS = (*_MEDICINE_FIELDS, "medicine_answers")
 
 
 def _extraction_fields() -> dict:
@@ -95,7 +87,7 @@ def _extraction_fields() -> dict:
         elif name in _GRADED:
             grade, description = _GRADED[name]
             fields[grade] = (Grade, Field("not mentioned", description=description))
-        elif name not in _MEDICINE_FIELDS:
+        elif name not in _DERIVED_FIELDS:
             fields[name] = (field.annotation, field)
     return fields
 
@@ -129,7 +121,15 @@ def to_report(extracted: BaseModel) -> HealthSummarySchema:
     # Made to write every field, the model leaves some blank: those keep their defaults.
     found = {k: v for k, v in found.items() if str(v).strip().lower() not in _BLANK}
     return HealthSummarySchema(
-        **found, medicine_status=status, medicines_taken=taken, medicines_pending=pending
+        **found,
+        medicine_status=status,
+        medicines_taken=taken,
+        medicines_pending=pending,
+        medicine_answers=[
+            {"name": name, "dose": dose, "answer": answer}
+            for name, answers in doses.items()
+            for dose, answer in answers.items()
+        ],
     )
 
 

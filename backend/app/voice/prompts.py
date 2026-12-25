@@ -4,12 +4,9 @@ from datetime import datetime
 
 import pytz
 
-from app.services import reminders
+from app.services.call_plan import plan_call
 from app.voice import spoken
 from app.voice.spoken import ASSISTANT_NAME
-
-# (meal, local time from which it is reasonable to ask about it)
-MEAL_TIMES = (("breakfast", (10, 0)), ("lunch", (14, 30)), ("dinner", (21, 0)))
 
 
 def _clean(value: object, limit: int = 600) -> str:
@@ -31,17 +28,6 @@ def _child_name(ctx: dict) -> str:
     return _clean(name, 40)
 
 
-def _known_today(ctx: dict) -> list[str]:
-    """What earlier calls today already established, from the daily metrics row."""
-    row = ctx.get("today_metrics") or {}
-    known = list((row.get("coverage_report") or {}).get("known_today") or [])
-    report = row.get("raw_report") or {}
-    known += [
-        f"{topic.title()} discussed" for topic in ("sleep", "mood") if report.get(f"{topic}_score")
-    ]
-    return known
-
-
 def build_greeting(ctx: dict) -> str:
     lines = spoken.for_parent(ctx)
     name, child = _clean(ctx.get("name"), 40), _child_name(ctx)
@@ -55,35 +41,18 @@ def build_greeting(ctx: dict) -> str:
 def build_system_prompt(ctx: dict, now: datetime | None = None) -> str:
     lines = spoken.for_parent(ctx)
     local = _local_now(ctx, now)
-    known = _known_today(ctx)
-    covered = " ".join(known).lower()
-    due = [
-        meal
-        for meal, start in MEAL_TIMES
-        if (local.hour, local.minute) >= start and meal not in covered
-    ]
-    sleep = [] if "sleep" in covered else ["sleep"]
-    topics = ["wellbeing", *sleep, *[f"{meal} (due)" for meal in due]]
-    # Only what the family confirmed is ever in here, never what was merely read.
-    confirmed = ctx.get("reminders") or []
-    asked = "medicine taken" in covered
-    due_medicines = [] if asked else reminders.medicines_due(confirmed, local)
-    visit = reminders.upcoming_follow_up(confirmed, local)
-    if due_medicines or (ctx.get("takes_medications") and not asked):
-        topics.append("medicines")
-    if visit:
-        topics.append("the coming visit")
-    topics.append("activity")
+    plan = plan_call(ctx, local)
     medicine_rule = ""
-    if due_medicines:
+    if plan.medicines:
         medicine_rule = (
             "\n- Ask whether they took each medicine in medicines_to_ask_about, saying its name and "
             "when it was due. Only ask: never say how much or what it is for."
         )
-    elif not ctx.get("takes_medications"):
+    elif plan.no_medicines:
         medicine_rule = "\n- Do not bring up medicines."
-    if visit:
+    if plan.visit:
         medicine_rule += "\n- Remind them once of upcoming_visit."
+    not_yet = f" Not yet time for: {', '.join(plan.not_yet)}." if plan.not_yet else ""
     recording_rule = (
         "\n- This call is being recorded. Say so if asked."
         if ctx.get("allow_audio_recording") is True
@@ -98,9 +67,9 @@ def build_system_prompt(ctx: dict, now: datetime | None = None) -> str:
             ("gender", _clean(ctx.get("gender"), 20)),
             ("health_notes", _clean(ctx.get("medical_context"))),
             ("memory_from_earlier_calls", _clean(ctx.get("memory"), 1500)),
-            ("already_known_today", _clean(", ".join(known), 800)),
-            ("medicines_to_ask_about", _clean("; ".join(due_medicines), 1200)),
-            ("upcoming_visit", _clean(visit, 160)),
+            ("already_known_today", _clean(", ".join(plan.known), 800)),
+            ("medicines_to_ask_about", _clean("; ".join(plan.medicines), 1200)),
+            ("upcoming_visit", _clean(plan.visit, 160)),
         )
         if value
     )
@@ -115,8 +84,8 @@ How to speak:
 - {lines.respect}
 - Ask only one question at a time, and react to the answer before moving on.
 
-What to check, gently and in any order that feels natural: {", ".join(topics)}.
-- Ask only about meals marked due. Skip anything already known today.{medicine_rule}
+What to check, gently and in any order that feels natural: {", ".join(plan.topics)}.
+- Ask only about meals marked due. Skip anything already known today.{not_yet}{medicine_rule}
 - Use what you remember from earlier calls lightly, the way a friend would.
 
 Safety:

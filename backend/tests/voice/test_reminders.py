@@ -146,10 +146,17 @@ def test_the_prompt_is_unchanged_without_reminders():
         assert "upcoming_visit" not in build_system_prompt(context, now)
 
 
-def test_what_was_answered_today_is_not_asked_again():
-    known = {"today_metrics": {"coverage_report": {"known_today": ["Medicine taken"]}}}
-    prompt = build_system_prompt({**known, "reminders": [medicine()]}, at("2026-10-05T09:00"))
-    assert "medicines_to_ask_about" not in prompt
+def test_a_taken_covers_only_the_doses_due_when_it_was_said():
+    context = {
+        "timezone": INDIA,
+        "reminders": [medicine("Metformin", ("after_breakfast", "after_dinner"))],
+        "today_metrics": {"coverage_report": {"known_today": ["Medicine taken"]}},
+        "medicines_taken_at": "2026-10-05T04:30:00+00:00",  # 10:00 on the parent's clock
+    }
+    noon = build_system_prompt(context, at("2026-10-05T12:00"))
+    assert "medicines_to_ask_about" not in noon
+    night = build_system_prompt(context, at("2026-10-05T21:30"))
+    assert "medicines_to_ask_about: Metformin (this evening after dinner)" in night
 
 
 def test_a_medicine_name_cannot_give_orders():

@@ -9,7 +9,8 @@ from piopiy.transports.services.telecmi import TelecmiTransport
 from app import database
 from app import logger as app_logger
 from app.logger import logger
-from app.utils.scheduling import local_day_start
+from app.services import call_plan, reminders
+from app.utils.scheduling import local_day_start, utc_now
 from app.voice.gemini_live_bot import build_gemini_pipeline
 from app.voice.hangup import HangupManager
 from app.voice.heuristics import already_rescheduled_today
@@ -184,6 +185,12 @@ async def _load_parent_context(parent_id: str) -> dict:
         context["reminders"] = await database.get_confirmed_reminders(parent_id)
     except Exception as e:
         logger.warning(f"[Voice] No medicine reminders for this call ({type(e).__name__}).")
+    try:
+        since = (utc_now() - reminders.LOOK_BACK).isoformat()
+        calls = await database.get_calls_since(parent_id, since)
+        context["medicines_taken_at"] = call_plan.last_taken_at(calls)
+    except Exception as e:  # without it the call asks about every due dose again
+        logger.warning(f"[Voice] Could not read earlier answers ({type(e).__name__}).")
     context["today_metrics"] = await database.get_today_metrics(
         parent_id, context.get("timezone") or "Asia/Kolkata"
     )

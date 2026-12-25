@@ -5,7 +5,7 @@ import asyncio
 from app import database
 from app.logger import logger
 from app.schemas import HealthReport
-from app.services import call_notes, reminders
+from app.services import call_notes, call_plan, reminders
 from app.services.call_manager import (
     ACTIVE_STATUSES,
     CALL_DROPPED,
@@ -21,7 +21,7 @@ from app.services.memory_service import condense_memory
 from app.services.metrics_service import process_call_report, vitality_score
 from app.services.recording_service import delete_recording
 from app.services.summarize import apply_accepted_metrics, summarize_transcript
-from app.utils.scheduling import to_local, utc_now
+from app.utils.scheduling import parse_iso, to_local, utc_now
 from app.voice.heuristics import has_recording_refusal, is_carrier_recording
 
 MIN_USER_WORDS = 3
@@ -139,6 +139,7 @@ async def _save_completed(
     accepted_metrics: dict[str, dict],
 ) -> None:
     call_id, parent_id = log["id"], parent["id"]
+    called_at = parse_iso(log.get("created_at")) or utc_now()
     try:
         report = await summarize_transcript(
             transcript,
@@ -154,6 +155,7 @@ async def _save_completed(
         report = apply_accepted_metrics(HealthReport(), accepted_metrics)
         summarised = False
 
+    report = call_plan.settle(report, to_local(called_at, parent.get("timezone")))
     report.summary = report.summary if summarised and report.summary else NO_SUMMARY
     report.vitality_score = vitality_score(report) if summarised else None
     refused = getattr(report, "explicit_recording_refusal", False)
@@ -187,7 +189,7 @@ async def _save_completed(
         )
     )
     if summarised or accepted_metrics:
-        await process_call_report(parent, report)
+        await process_call_report(parent, report, called_at)
     if summarised:
         await condense_memory(parent, report.summary)
     await call_notes.after_call(parent["user_id"], saved.data[0])
@@ -207,9 +209,11 @@ async def finalize_call(
     transcript = transcript or ""
     # Nothing a recording "said" counts as the parent's answer.
     answers = {} if voicemail else _answers(accepted_metrics)
-    answered = apply_accepted_metrics(HealthReport(), answers).model_dump(
-        mode="json", exclude_defaults=True
-    )
+    # The line has just closed, so now is the time of the call.
+    answered = call_plan.settle(
+        apply_accepted_metrics(HealthReport(), answers),
+        to_local(utc_now(), parent_context.get("timezone")),
+    ).model_dump(mode="json", exclude_defaults=True)
     success = (
         not voicemail
         and not dynamic_reschedule

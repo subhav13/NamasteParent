@@ -34,9 +34,15 @@ def _running(reminder: dict, day: date) -> bool:
     return reminder["starts_on"] <= day.isoformat() and (not ends_on or day.isoformat() <= ends_on)
 
 
-def medicines_due(reminders: list[dict], local: datetime) -> list[str]:
-    """Such as "Metformin (last night after dinner)". The strength is never part of it."""
+def medicines_due(
+    reminders: list[dict], local: datetime, since: datetime | None = None
+) -> list[str]:
+    """Such as "Metformin (last night after dinner)". The strength is never part of it.
+
+    Doses due at or before `since`, on the same clock, have been answered for already.
+    """
     now = local.replace(tzinfo=None)  # wall clock times: a dose is due by the clock on the wall
+    after = max(now - LOOK_BACK, since.replace(tzinfo=None) if since else datetime.min)
     due: dict[str, tuple[str, list[str]]] = {}
     for reminder in reminders:
         if reminder["kind"] != "medicine":
@@ -47,7 +53,7 @@ def medicines_due(reminders: list[dict], local: datetime) -> list[str]:
                 if (
                     slot in reminder["slots"]
                     and _running(reminder, day)
-                    and now - LOOK_BACK < at <= now
+                    and after < at <= now
                 ):
                     # The same medicine on two prescriptions is asked about once.
                     name = reminder["title"]

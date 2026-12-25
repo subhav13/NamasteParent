@@ -176,6 +176,16 @@ class TimeoutMonitorRequest(BaseModel):
     call_log_id: str
 
 
+class MedicineAnswer(BaseModel):
+    name: str = Field(description="The medicine, in Latin letters")
+    dose: Literal["breakfast", "lunch", "dinner", "bedtime", "not said"] = Field(
+        "not said", description="The meal or bedtime this answer is about"
+    )
+    answer: Literal["took it", "forgot it", "will take it later", "refused it"] = Field(
+        description="What the parent said about it"
+    )
+
+
 class HealthReport(BaseModel):
     """What one check-in call found. Unmentioned topics keep their defaults."""
 
@@ -188,6 +198,7 @@ class HealthReport(BaseModel):
     medicine_status: str = Field("unknown", description="taken, missed, pending, partial or unknown")
     medicines_taken: list[str] = Field(default_factory=list)
     medicines_pending: list[str] = Field(default_factory=list)
+    medicine_answers: list[MedicineAnswer] = Field(default_factory=list)  # one per dose asked about
     breakfast_items: list[str] = Field(default_factory=list)
     lunch_items: list[str] = Field(default_factory=list)
     dinner_items: list[str] = Field(default_factory=list)
