@@ -36,6 +36,12 @@ MEDICINES = [
     ("Atorvastatin", "10 mg", "HS", "After food", "30 days"),
     ("Paracetamol", "650 mg", "SOS", "After food", "5 days"),
 ]
+# The dashboard's demo shows this one, so nothing on it goes out of date.
+DEMO = [
+    ("Metformin", "500 mg", "0-0-1", "After food", "30 days"),
+    ("Amlodipine", "5 mg", "OD (morning)", "After food", "30 days"),
+    ("Paracetamol", "650 mg", "SOS", "After food", "5 days"),
+]
 HINDI = [
     ("मेटफॉर्मिन", "500 मि.ग्रा.", "दिन में दो बार", "खाने के बाद", "30 दिन"),
     ("एम्लोडिपिन", "5 मि.ग्रा.", "सुबह एक बार", "खाने के बाद", "30 दिन"),
@@ -76,10 +82,15 @@ def _lines(rows, mark="Tab.") -> str:
     )
 
 
+# The way a doctor would shorten them.
+PENNED = [
+    (name, strength.replace(" ", ""), when.split(" (")[0], "PC" if food == "After food" else "AC", days)
+    for name, strength, when, food, days in MEDICINES
+]
+
+
 def _pen() -> str:
-    short = {"After food": "PC", "Before food": "AC"}
-    rows = [(n, s.replace(" ", ""), f.split(" (")[0], short[a], d) for n, s, f, a, d in MEDICINES]
-    return f'{CLINIC}<div class="pen"><p>Rx</p>{_lines(rows, "T.")}<p>Review 4/1/27</p></div>'
+    return f'{CLINIC}<div class="pen"><p>Rx</p>{_lines(PENNED, "T.")}<p>Review 4/1/27</p></div>'
 
 
 _HEADINGS = ("Medicine", "Strength", "When", "Food", "For")
@@ -92,11 +103,16 @@ DOCUMENTS = {
     "hindi": ("prescription", "hi-IN", PAGE.format(
         style="", body="<h1>नमूना क्लिनिक</h1><hr><p>मरीज़: नमूना &nbsp; दिनांक: 21/12/2026</p>"
         f"{_lines(HINDI, 'गोली')}<p>04/01/2027 को दोबारा दिखाएँ।</p>"), HINDI, False),
-    "handwritten": ("prescription", "en-IN", PAGE.format(style="", body=_pen()), MEDICINES, False),
+    "handwritten": ("prescription", "en-IN", PAGE.format(style="", body=_pen()), PENNED, False),
     "blurred": ("prescription", "en-IN", PAGE.format(
         style="html { background: #9a9488 } body { transform: rotate(4deg) scale(.86);"
         " filter: blur(1.1px) brightness(.88) contrast(.85) }",
         body=f"{CLINIC}<h2>Rx</h2>{_lines(MEDICINES)}{NEXT}"), MEDICINES, False),
+    "demo": ("prescription", "en-IN", PAGE.format(
+        style="body { height: 640px } .stamp { bottom: 40px }",
+        body="<h1>Sample Clinic</h1><div class='small'>12 Example Road, Anytown · General medicine</div>"
+        f"<hr><p>Patient: Sample Patient &nbsp; Age: 70</p><h2>Rx</h2>{_table(DEMO, _HEADINGS)}"
+        "<p>Come again after one month with a fasting sugar report.</p>"), DEMO, False),
     "lab": ("lab_report", "en-IN", PAGE.format(
         style="", body="<h1>Sample Laboratory</h1><hr><p>Patient: Sample Patient &nbsp; "
         "Collected: 20/12/2026 &nbsp; Reported: 21/12/2026</p>"
@@ -122,7 +138,7 @@ def draw(names: list[str], out: Path) -> dict[str, Path]:
             if as_pdf:
                 page.pdf(path=drawn[name], width="794px", height="1123px", print_background=True)
             else:
-                page.screenshot(path=drawn[name])
+                page.locator("html" if name != "demo" else "body").screenshot(path=drawn[name])
         browser.close()
     return drawn
 

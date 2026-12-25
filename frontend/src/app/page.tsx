@@ -1,4 +1,4 @@
-import { AudioLines, Brain, Ear, Languages, PhoneCall } from "lucide-react";
+import { AudioLines, Brain, Ear, Languages, PhoneCall, Play } from "lucide-react";
 import Link from "next/link";
 import { Brand } from "@/components/BrandLogo";
 import { styles } from "@/components/ui/styles";
@@ -39,13 +39,17 @@ export default function LandingPage() {
             Indian languages, and leaves you a check-in note in yours, so your own call starts with something real.
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-3">
-            <Link href="/login" className={styles.primary}>
+            <Link href="/demo" className={styles.primary}>
+              <Play size={16} aria-hidden="true" /> Try the live demo
+            </Link>
+            <Link href="/login" className={styles.secondary}>
               Get started
             </Link>
             <a href={REPOSITORY_URL} className={styles.secondary}>
               View the code on GitHub
             </a>
           </div>
+          <p className="mt-3 text-sm text-slate-600">No account needed. Hear a call in Hindi, Tamil or Odia.</p>
         </section>
 
         <section aria-labelledby="how">

@@ -127,3 +127,69 @@ export interface Session {
   token_type: string;
   user: { id: string; email: string; name: string | null };
 }
+
+export type DocumentKind = "prescription" | "lab_report";
+export type Slot =
+  | "before_breakfast"
+  | "after_breakfast"
+  | "before_lunch"
+  | "after_lunch"
+  | "before_dinner"
+  | "after_dinner"
+  | "bedtime";
+
+/** One medicine as it was read. `unsure` names the fields the reading was not sure of. */
+export interface ReadMedicine {
+  name: string;
+  strength: string;
+  frequency: string;
+  food: string;
+  duration: string;
+  unsure: string[];
+  slots: Slot[];
+  timing_note: "" | "as_needed" | "not_daily" | "unclear";
+  days: number | null;
+}
+
+export interface ReadTest {
+  name: string;
+  value: string;
+  unit: string;
+  range: string;
+  flag: string;
+  unsure: string[];
+}
+
+export interface DocumentDraft {
+  medicines?: ReadMedicine[];
+  tests?: ReadTest[];
+  follow_up: { printed: string; date: string | null; note: string; unsure: boolean };
+  /** Some pages could not be read. */
+  partial: boolean;
+}
+
+/** What a family member confirmed: the only thing a call can bring up. Dates are local days. */
+export interface Reminder {
+  kind: "medicine" | "follow_up";
+  title: string;
+  strength: string;
+  slots: Slot[];
+  starts_on: string;
+  ends_on: string | null;
+}
+
+export interface CareDocument {
+  id: string;
+  kind: DocumentKind;
+  status: "reading" | "review" | "confirmed" | "failed";
+  created_at: string;
+  draft: DocumentDraft | null;
+  reminders: Reminder[];
+  /** Only in the demo: the server never keeps the document. */
+  picture?: string;
+}
+
+export interface DocumentConfirmation {
+  medicines: { name: string; strength: string; slots: Slot[]; days: number | null }[];
+  follow_up: { date: string; note: string } | null;
+}

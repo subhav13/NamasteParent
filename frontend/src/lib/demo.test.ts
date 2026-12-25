@@ -1,0 +1,166 @@
+import assert from "node:assert/strict";
+import { existsSync, readdirSync, statSync } from "node:fs";
+import path from "node:path";
+import { after, before, describe, it } from "node:test";
+import { api } from "./api";
+import recorded from "./demo/data.json";
+import { createDemoMode, demo } from "./demo/mode";
+import { DEMO_PHRASES } from "./demo/phrases";
+import { callTime, demoFetch, NOT_IN_DEMO, ONLY_READY_SENTENCES, PEOPLE } from "./demo/server";
+import { CALL_LANGUAGES, READING_LANGUAGES } from "./languages";
+import { confirmation, reviewForm } from "./prescriptions";
+import { DEFAULT_TIME_ZONE, zonedDay } from "./schedule";
+import { session } from "./session";
+import type { ParentPayload } from "./types";
+
+const PUBLIC = path.join(import.meta.dirname, "../../public/demo");
+const realFetch = globalThis.fetch;
+const requested: string[] = [];
+
+before(() => {
+  globalThis.fetch = (async (input: string) => {
+    requested.push(input);
+    return new Response("sound");
+  }) as typeof fetch;
+  demo.start();
+});
+after(() => {
+  demo.stop();
+  globalThis.fetch = realFetch;
+});
+
+describe("the demo", () => {
+  it("answers everything the dashboard can ask, without calling the API", async () => {
+    const [person] = await api.listParents();
+    const [log] = await api.getCallLogs(person.id);
+    const refused = { message: NOT_IN_DEMO };
+    assert.ok((await api.getTrends(person.id)).length > 0);
+    assert.equal(await (await api.getRecording(person.id, log.id)).text(), "sound");
+    assert.ok((await api.translateNote(person.id, log.id, "ta-IN")).summary);
+    assert.ok((await api.translate(DEMO_PHRASES[0], "en-IN", "od-IN")).translated_text);
+    await assert.rejects(api.translate("My own words", "en-IN", "od-IN"), { message: ONLY_READY_SENTENCES });
+    await assert.rejects(api.callNow(person.id), refused);
+    await assert.rejects(api.createParent({} as ParentPayload), refused);
+    await assert.rejects(api.updateParent(person.id, { language: "ta-IN" }), refused);
+    await assert.rejects(api.deleteParent(person.id), refused);
+    await assert.rejects(api.pauseParent(person.id, "2030-01-01"), refused);
+    await assert.rejects(api.resumeParent(person.id), refused);
+    await assert.rejects(api.deleteRecording(person.id, log.id), refused);
+    await assert.rejects(api.deleteAccount(), refused);
+    await assert.rejects(api.readDocument(person.id, "prescription", "en-IN", new Blob(["x"], { type: "image/png" })), refused);
+    assert.deepEqual(requested, [`/demo/${log.id}.m4a`], "only the sound file may be fetched");
+
+    // Signing in is the one thing that leaves the demo, so it is the only method not tried here.
+    const tried = [
+      "listParents", "getCallLogs", "getTrends", "getRecording", "translateNote", "translate", "callNow",
+      "createParent", "updateParent", "deleteParent", "pauseParent", "resumeParent", "deleteRecording",
+      "deleteAccount", "getProfile", "updateProfile", "readDocument",
+      // These have a test of their own, below.
+      "listDocuments", "getDocument", "confirmDocument", "deleteDocument",
+    ];
+    assert.deepEqual(Object.keys(api).filter((name) => !tried.includes(name)), ["register", "signIn"]);
+  });
+
+  it("takes the sample prescription from what was read to what was confirmed", async () => {
+    const parents = await api.listParents();
+    const lists = await Promise.all(parents.map(({ id }) => api.listDocuments(id)));
+    assert.deepEqual(lists.map(({ length }) => length), [0, 0, 1]);
+    const { id: basanti } = parents[2];
+    const [sample] = lists[2];
+    assert.deepEqual([sample.status, sample.reminders], ["review", []]);
+    assert.ok(existsSync(path.join(PUBLIC, "..", sample.picture!)));
+
+    const today = zonedDay(new Date(), DEFAULT_TIME_ZONE);
+    const form = reviewForm(sample, today);
+    await api.confirmDocument(basanti, sample.id, confirmation({ ...form, followUpDate: today, followUpNote: "Sugar test" }));
+    const saved = await api.getDocument(basanti, sample.id);
+    assert.deepEqual(saved.reminders.map(({ kind, title }) => `${kind} ${title}`), [
+      "medicine Metformin", "medicine Amlodipine", "medicine Paracetamol", "follow_up Sugar test",
+    ]);
+    const lasting = Date.parse(saved.reminders[0].ends_on!) - Date.parse(today);
+    assert.equal(lasting / (24 * 60 * 60 * 1000), 29, "30 days, counting today");
+    // The call on the dashboard asked about the same medicines.
+    const [call] = await api.getCallLogs(basanti);
+    for (const name of ["Metformin", "Amlodipine"]) {
+      assert.match(call.transcript ?? "", new RegExp(`Assistant: [^\\n]*${name}`), name);
+    }
+    await api.deleteDocument(basanti, sample.id);
+    assert.deepEqual(await api.listDocuments(basanti), []);
+    await assert.rejects(api.getDocument(basanti, sample.id), { status: 404 });
+  });
+
+  it("shows notes in the chosen reading language everywhere", async () => {
+    await api.updateProfile({ reading_language: "ta-IN" });
+    try {
+      assert.equal((await api.getProfile()).reading_language, "ta-IN");
+      for (const parent of await api.listParents()) {
+        assert.equal(parent.call_logs?.[0].translation?.language, "ta-IN");
+        for (const log of await api.getCallLogs(parent.id)) assert.match(log.translation?.summary ?? "", /[஀-௿]/);
+      }
+    } finally {
+      await api.updateProfile({ reading_language: "en-IN" });
+    }
+    assert.equal((await api.listParents())[0].call_logs?.[0].translation, null);
+  });
+
+  it("fails loudly on a path nobody thought of", async () => {
+    const response = await demoFetch("https://api.test/api/something-new", { method: "POST" });
+    assert.equal(response.status, 501);
+    assert.match((await response.json()).detail, /no answer for POST \/something-new/);
+  });
+
+  it("never dates a call in the future, whatever the time", () => {
+    for (const person of PEOPLE) {
+      for (const now of ["2027-01-01T00:10:00Z", "2027-03-01T03:59:00Z", "2027-03-01T18:29:00Z"].map((t) => new Date(t))) {
+        const times = person.calls.map((call) => callTime(person, call, now).getTime());
+        assert.ok(times[0] <= now.getTime() && now.getTime() - times[0] < 24 * 60 * 60 * 1000);
+        assert.deepEqual(times, times.toSorted((a, b) => b - a), "newest first");
+      }
+    }
+  });
+
+  it("holds a recording, notes and sentences in every language it offers", () => {
+    const codes = READING_LANGUAGES.map(({ code }) => code).sort();
+    const sounds = PEOPLE.map((person) => `${person.calls[0].key}.m4a`);
+    for (const person of PEOPLE) {
+      assert.match(person.phone_number, /^\+9199999\d{5}$/);
+      for (const call of person.calls) assert.deepEqual(Object.keys(call.translations).sort(), codes);
+    }
+    for (const sound of sounds) assert.ok(existsSync(path.join(PUBLIC, sound)), sound);
+    assert.deepEqual(readdirSync(PUBLIC).sort(), [...sounds, "prescription.png"].sort());
+    assert.ok(sounds.reduce((size, sound) => size + statSync(path.join(PUBLIC, sound)).size, 0) < 2_000_000);
+    assert.deepEqual(Object.keys(recorded.phrases), DEMO_PHRASES);
+    for (const spoken of Object.values(recorded.phrases)) {
+      assert.deepEqual(Object.keys(spoken).sort(), CALL_LANGUAGES.map(({ code }) => code).sort());
+    }
+  });
+});
+
+describe("demo mode", () => {
+  it("is remembered by the tab, and never touches a sign-in", () => {
+    const values = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => void values.set(key, value),
+      removeItem: (key: string) => void values.delete(key),
+    };
+    session.set("a-real-token");
+    const mode = createDemoMode(() => storage);
+    mode.start();
+    assert.ok(createDemoMode(() => storage).isOn(), "after a reload");
+    mode.stop();
+    assert.ok(!mode.isOn() && values.size === 0);
+    assert.equal(session.get(), "a-real-token");
+    session.clear();
+  });
+
+  it("works when the browser stores nothing", () => {
+    const mode = createDemoMode(() => {
+      throw new Error("blocked");
+    });
+    mode.start();
+    assert.ok(mode.isOn());
+    mode.stop();
+    assert.ok(!mode.isOn());
+  });
+});

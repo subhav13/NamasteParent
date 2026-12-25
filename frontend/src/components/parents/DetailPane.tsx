@@ -9,6 +9,7 @@ import { useCallLogs } from "@/lib/useCallLogs";
 import { HealthStatusHero } from "../HealthStatusHero";
 import { HealthTrends } from "../HealthTrends";
 import { CallHistory } from "../history/CallHistory";
+import { Medicines } from "../prescriptions/Medicines";
 import { CallThemCard } from "./CallThemCard";
 import { styles } from "../ui/styles";
 
@@ -25,6 +26,7 @@ interface Props {
 const TABS = [
   { id: "history", label: "Call history" },
   { id: "trends", label: "Trends" },
+  { id: "medicines", label: "Medicines" },
 ] as const;
 
 export function DetailPane({ parent, readingLanguage, refreshKey, onBack, onEdit, onDelete, onCallSettled }: Props) {
@@ -58,7 +60,7 @@ export function DetailPane({ parent, readingLanguage, refreshKey, onBack, onEdit
 
       <CallThemCard parent={parent} logs={logs ?? []} />
 
-      <div className="flex gap-2" role="group" aria-label="View">
+      <div className="flex flex-wrap gap-2" role="group" aria-label="View">
         {TABS.map(({ id, label }) => (
           <button key={id} type="button" aria-pressed={tab === id} className={tab === id ? styles.primary : styles.secondary} onClick={() => setTab(id)}>
             {label}
@@ -66,11 +68,11 @@ export function DetailPane({ parent, readingLanguage, refreshKey, onBack, onEdit
         ))}
       </div>
 
-      {tab === "history" ? (
+      {tab === "history" && (
         <CallHistory parentId={parent.id} timeZone={zone} readingLanguage={readingLanguage} logs={logs} error={error} reload={reload} />
-      ) : (
-        <HealthTrends parentId={parent.id} takesMedicines={parent.takes_medications} />
       )}
+      {tab === "trends" && <HealthTrends parentId={parent.id} takesMedicines={parent.takes_medications} />}
+      {tab === "medicines" && <Medicines parentId={parent.id} parentName={parent.name} timeZone={zone} />}
     </section>
   );
 }

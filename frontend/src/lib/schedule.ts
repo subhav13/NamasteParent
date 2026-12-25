@@ -12,7 +12,7 @@ interface Parts {
   minute: number;
 }
 
-function zonedParts(date: Date, timeZone: string): Parts {
+export function zonedParts(date: Date, timeZone: string): Parts {
   const formatted = new Intl.DateTimeFormat("en-US", {
     timeZone,
     hourCycle: "h23",
@@ -113,6 +113,11 @@ export function formatWhen(date: Date, timeZone: string, now = new Date()): stri
 function toDateInput(wall: Parts): string {
   const date = new Date(Date.UTC(wall.year, wall.month - 1, wall.day));
   return date.toISOString().slice(0, 10);
+}
+
+/** The day it is for someone in the given zone, as 2027-01-04. */
+export function zonedDay(date: Date, timeZone: string): string {
+  return toDateInput(zonedParts(date, timeZone));
 }
 
 /** Earliest date that can be picked for "resume calls on": tomorrow in the parent's zone. */
