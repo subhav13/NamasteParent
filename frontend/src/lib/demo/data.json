@@ -23,7 +23,7 @@
       "summary": "Sunita mentions right knee pain since yesterday and difficulty climbing stairs. She forgot her blood pressure tablet last night after dinner but plans to be careful tonight.",
       "failure_reason": null,
       "mood": "She is doing okay overall but is bothered by knee pain.",
-      "medicine_status": "pending",
+      "medicine_status": "missed",
       "medicines_taken": [],
       "medicines_pending": [
        "BP tablet"
@@ -41,7 +41,7 @@
        "right knee pain since yesterday",
        "difficulty climbing stairs"
       ],
-      "vitality_score": 60,
+      "vitality_score": 30,
       "mobility_issues": [
        "difficulty climbing stairs"
       ],
@@ -53,7 +53,7 @@
      "trend": {
       "mood_score": 3,
       "nutrition_score": 1,
-      "medication_score": null,
+      "medication_score": 0.0,
       "sleep_score": 2,
       "concerns_count": 2
      },
@@ -135,7 +135,15 @@
         "difficulty climbing stairs"
        ]
       }
-     }
+     },
+     "medicine_answers": [
+      {
+       "name": "BP tablet",
+       "dose": "dinner",
+       "answer": "forgot it"
+      }
+     ],
+     "marked_by_hand": "Recorded before the app kept each answer. From the call: she says she forgot last night's blood pressure tablet."
     },
     {
      "key": "sunita-2",
@@ -161,15 +169,13 @@
       "lunch_items": [],
       "dinner_items": [],
       "snacks_items": [],
-      "skipped_meals": [
-       "lunch"
-      ],
+      "skipped_meals": [],
       "sleep": "slept well",
       "hydration_activity": "Went for a walk in the park with Kamala in the morning. Now has some knee pain.",
       "concerns": [
        "knee pain"
       ],
-      "vitality_score": 65,
+      "vitality_score": 75,
       "mobility_issues": [
        "knee pain"
       ],
@@ -275,9 +281,7 @@
        "upma"
       ],
       "lunch_items": [],
-      "dinner_items": [
-       "Parent took her blood pressure tablet after dinner."
-      ],
+      "dinner_items": [],
       "snacks_items": [],
       "skipped_meals": [],
       "sleep": "slept well",
@@ -292,7 +296,7 @@
      },
      "trend": {
       "mood_score": 4,
-      "nutrition_score": 2,
+      "nutrition_score": 1,
       "medication_score": 1.0,
       "sleep_score": 4,
       "concerns_count": 0
@@ -751,7 +755,8 @@
        "summary": "Basanti is doing well and slept soundly last night. She had chuda with milk for breakfast today and took her Metformin after dinner last night, though she forgot to take her Amlodipine this morning.",
        "concerns": []
       }
-     }
+     },
+     "needs": "prescription"
     },
     {
      "key": "basanti-2",

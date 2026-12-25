@@ -11,19 +11,28 @@ import { useDocuments } from "@/lib/useDocuments";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { ErrorNote, Loading, StatusNote } from "../ui/Feedback";
 import { styles } from "../ui/styles";
-import { ReviewForm } from "./ReviewForm";
+import { ReviewForm, TestTable } from "./ReviewForm";
 import { UploadForm } from "./UploadForm";
 
 interface Props {
   parentId: string;
   parentName: string;
   timeZone: string;
+  /** What the calls ask about has changed, so the parent has too. */
+  onChanged: () => void;
 }
 
 const KINDS = { prescription: "Prescription", lab_report: "Lab report" };
 
+function demoHint(parentName: string, documents: CareDocument[] | null): string {
+  if (!documents?.length) return "Basanti has a sample to try.";
+  return documents.some(({ status }) => status === "confirmed")
+    ? `The call that asked ${parentName} about these medicines is now under Call history.`
+    : `Below is a sample that Sarvam Document AI read. Check it and confirm, to see the call that then asks ${parentName} about it.`;
+}
+
 /** From a photo of a prescription to what a call asks about, with the family in between. */
-export function Medicines({ parentId, parentName, timeZone }: Props) {
+export function Medicines({ parentId, parentName, timeZone, onChanged }: Props) {
   const inDemo = useDemo();
   const { documents, error, load, show } = useDocuments(parentId);
   const [notice, setNotice] = useState("");
@@ -42,7 +51,7 @@ export function Medicines({ parentId, parentName, timeZone }: Props) {
         </p>
         {inDemo ? (
           <p className="rounded-xl bg-brand-cream p-3 text-sm text-slate-700">
-            The demo cannot read your own document. {documents?.length ? `Below is a sample that Sarvam Document AI read. Today's call, under Call history, asked ${parentName} about it.` : "Basanti has a sample to try."}
+            The demo cannot read your own document. {demoHint(parentName, documents)}
           </p>
         ) : (
           <UploadForm
@@ -103,9 +112,17 @@ export function Medicines({ parentId, parentName, timeZone }: Props) {
                 onConfirmed={(confirmed) => {
                   show(confirmed);
                   setChanging(null);
-                  setNotice(`Confirmed. The next calls will ask ${parentName} about this.`);
+                  setNotice(
+                    confirmed.reminders.length
+                      ? `Confirmed. The next calls will ask ${parentName} about this.`
+                      : "Kept. There is nothing to remind about.",
+                  );
+                  onChanged();
                 }}
               />
+            )}
+            {document.status === "confirmed" && !editing && document.draft?.tests && document.draft.tests.length > 0 && (
+              <TestTable tests={document.draft.tests} />
             )}
             {document.status === "confirmed" && !editing && (
               <ul className="divide-y divide-slate-100">
@@ -132,6 +149,7 @@ export function Medicines({ parentId, parentName, timeZone }: Props) {
             await api.deleteDocument(parentId, removing.id);
             setNotice("Removed.");
             await load();
+            onChanged();
           }}
           onClose={() => setRemoving(null)}
         />

@@ -939,6 +939,9 @@ def languages_in_the_browser(run, api, ui):
                 region.locator('p[lang="bn-IN"]').filter(has_text="Meera had breakfast"))
         ui.sees(record, "marked as machine translated",
                 region.get_by_text("Machine translated into Bengali."))
+        their_card = page.locator("article").filter(
+            has=page.get_by_role("button", name=re.compile(r"^Meera\s*,? view details")))
+        ui.sees(record, "the parent's card shows the same words", their_card.locator('p[lang="bn-IN"]'))
         ui.shot(record, "note-in-bengali")
         region.get_by_role("button", name="Show original").click()
         record.equal("the original is one click away",
@@ -950,6 +953,21 @@ def languages_in_the_browser(run, api, ui):
         region.get_by_role("button", name="Translate", exact=True).click()
         ui.sees(record, "any call can be read in another language, marked for screen readers",
                 region.locator('p[lang="or-IN"]'))
+
+        newer = api.seed("call_logs", parent_id=parent["id"], status="completed",
+                         created_at=ago(minutes=5), summary="Meera walked in the garden.",
+                         extracted_data={"vitality_score": 100})
+        page.goto(f"{ui.web}/dashboard")
+        region = ui.open_parent("Meera")
+        ui.sees(record, "a note not yet translated is shown as written",
+                region.get_by_text("Meera walked in the garden.", exact=True))
+        # What the server does a few seconds after it marks a call completed.
+        api.seed("call_translations", call_log_id=newer["id"], language="bn-IN",
+                 summary="মীরা বাগানে হাঁটলেন।", concerns=[])
+        arrived = 'p[lang="bn-IN"]'
+        ui.sees(record, 'a translation that arrives after "completed" is shown without a reload',
+                region.locator(arrived).filter(has_text="মীরা বাগানে"))
+        ui.sees(record, "on the card too", their_card.locator(arrived).filter(has_text="মীরা বাগানে"))
 
         api.control("sarvam-status", {"status": 500})
         words.fill("Sleep well")
@@ -1030,6 +1048,9 @@ def prescriptions(run, api):
         record.equal("what the family confirmed is saved, and only that",
                      (done.json().get("status"), sorted(r["title"] for r in api.rows("care_reminders"))),
                      ("confirmed", ["Metformin", "Sugar report"]))
+        listed = api.call("GET", "/api/parents", headers=auth).json()[0]
+        record.equal("a confirmed medicine counts, though nobody ticked the box",
+                     (listed["medicines_confirmed"], listed["takes_medications"]), (True, False))
         files = api.state()["files"]
         if files:
             record.check("the page itself is not stored",
@@ -1073,9 +1094,15 @@ def prescription_in_the_browser(run, api, ui):
              ["Cloudflare Pages routing (a local static server)", *DOCUMENTS_MOCKED]) as record:
         _start(api, record)
         ui.fresh()
-        api.parent()
+        parent = api.parent()
+        # A day with no medicine score, so that only what is confirmed can bring the chart.
+        api.seed("parent_daily_metrics", parent_id=parent["id"], date=ago()[:10], mood_score=4)
         ui.dashboard()
         page, region = ui.page, ui.open_parent("Asha")
+        region.get_by_role("button", name="Trends", exact=True).click()
+        region.get_by_role("heading", name="Meals", exact=True).wait_for()
+        record.equal("no medicines chart before anything is confirmed",
+                     region.get_by_role("heading", name="Medicines", exact=True).count(), 0)
         region.get_by_role("button", name="Medicines", exact=True).click()
         form = region.get_by_role("form", name="Read a document")
         ui.sees(record, "says where the page goes, and for how long", form.get_by_text("up to 45 days"))
@@ -1118,6 +1145,10 @@ def prescription_in_the_browser(run, api, ui):
                      [(r["title"], r["slots"]) for r in api.rows("care_reminders") if r["kind"] == "medicine"],
                      [("Metformin", ["after_dinner"]), ("Amlodipine", ["after_breakfast"])])
         ui.shot(record, "prescription-confirmed")
+        region.get_by_role("button", name="Trends", exact=True).click()
+        ui.sees(record, "confirming brings the medicines chart, without a reload",
+                region.get_by_role("heading", name="Medicines", exact=True))
+        region.get_by_role("button", name="Medicines", exact=True).click()
 
         region.get_by_role("button", name="Change").click()
         check.get_by_role("button", name="Remove Metformin").click()
@@ -1144,6 +1175,18 @@ def prescription_in_the_browser(run, api, ui):
         page.get_by_role("dialog").get_by_role("button", name="Remove").click()
         page.get_by_role("dialog").wait_for(state="detached")
         record.equal("removing it takes its reminders along", api.rows("care_reminders"), [])
+
+        api.control("document-answer", {"status": 200, "job": "completed"})
+        form.get_by_label("What is it?").select_option("lab_report")
+        photo.set_input_files({"name": "report.png", "mimeType": "image/png", "buffer": PNG})
+        read.click()
+        check.get_by_label("Date").fill("")  # no next visit to remind about
+        check.get_by_role("button", name="Keep this report").click()
+        ui.sees(record, "a lab report is kept with nothing to remind about",
+                region.get_by_text("Kept. There is nothing to remind about."))
+        record.equal("and it makes no reminder",
+                     ([r["status"] for r in api.rows("prescriptions") if r["kind"] == "lab_report"],
+                      api.rows("care_reminders")), (["confirmed"], []))
         record.check("no request left this machine", not ui.blocked, sorted(set(ui.blocked)))
         record.data["db_after"] = api.snapshot()
 
@@ -1189,11 +1232,22 @@ def judge_demo(run, api, ui):
         ui.shot(record, "demo-note")
 
         region = ui.open_parent("Basanti")
+        calls, medicines = region.locator("li > article"), ("Metformin", "Amlodipine")
+        calls.first.wait_for()
+        record.equal("no call names a medicine before it is confirmed",
+                     (calls.count(), [m for m in medicines if m in calls.first.text_content()]), (1, []))
         region.get_by_role("button", name="Medicines", exact=True).click()
         ui.sees(record, "the sample page is shown", region.get_by_role("img", name=re.compile("sample")))
         ui.shot(record, "demo-prescription")
         region.get_by_role("button", name="This is right, confirm").click()
         ui.sees(record, "its medicines can be confirmed", region.get_by_text("The next calls will ask Basanti"))
+        region.get_by_role("button", name="Call history", exact=True).click()
+        ui.sees(record, "confirming brings the call that asks about them",
+                calls.filter(has_text="Metformin"))
+        record.equal("by name, as the newest call",
+                     (calls.count(), [m for m in medicines if m in calls.first.text_content()]),
+                     (2, list(medicines)))
+        ui.shot(record, "demo-asked-by-name")
         card = page.get_by_role("form", name="Say it in their language")
         card.get_by_role("group", name="Ready sentences").get_by_role("button").first.click()
         card.get_by_role("button", name="Translate").click()

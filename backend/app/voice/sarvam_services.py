@@ -425,6 +425,8 @@ class EmptyReply(Exception):
 class SarvamLLMService(SpokenTextTracker, OpenAILLMService):
     """Sarvam 105B on the OpenAI compatible v2 chat endpoint."""
 
+    records_speech = False  # the spoken guard does, further down the pipeline
+
     def __init__(
         self, *, api_key: str, model: str, base_url: str, session: CallSession, **kwargs
     ):

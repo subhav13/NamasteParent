@@ -1,10 +1,10 @@
 "use client";
 
 import { ArrowLeft, Pencil, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { languageName } from "@/lib/languages";
 import { DEFAULT_TIME_ZONE } from "@/lib/schedule";
-import type { Parent } from "@/lib/types";
+import type { CallLog, Parent } from "@/lib/types";
 import { useCallLogs } from "@/lib/useCallLogs";
 import { HealthStatusHero } from "../HealthStatusHero";
 import { HealthTrends } from "../HealthTrends";
@@ -21,6 +21,9 @@ interface Props {
   onEdit: () => void;
   onDelete: () => void;
   onCallSettled: () => void;
+  onDocumentsChanged: () => void;
+  /** The newest call of this history, for the parent's card. */
+  onLatestCall: (parentId: string, log: CallLog) => void;
 }
 
 const TABS = [
@@ -29,10 +32,17 @@ const TABS = [
   { id: "medicines", label: "Medicines" },
 ] as const;
 
-export function DetailPane({ parent, readingLanguage, refreshKey, onBack, onEdit, onDelete, onCallSettled }: Props) {
+export function DetailPane(props: Props) {
+  const { parent, readingLanguage, refreshKey, onBack, onEdit, onDelete, onCallSettled } = props;
+  const { onDocumentsChanged, onLatestCall } = props;
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("history");
-  const { logs, error, reload } = useCallLogs(parent.id, refreshKey, onCallSettled);
+  const { logs, error, reload, addTranslation } = useCallLogs(parent.id, readingLanguage, refreshKey, onCallSettled);
   const zone = parent.timezone || DEFAULT_TIME_ZONE;
+  const latest = logs?.[0];
+
+  useEffect(() => {
+    if (latest) onLatestCall(parent.id, latest);
+  }, [latest, parent.id, onLatestCall]);
 
   return (
     <section aria-label={`Details for ${parent.name}`} className="space-y-4">
@@ -69,10 +79,28 @@ export function DetailPane({ parent, readingLanguage, refreshKey, onBack, onEdit
       </div>
 
       {tab === "history" && (
-        <CallHistory parentId={parent.id} timeZone={zone} readingLanguage={readingLanguage} logs={logs} error={error} reload={reload} />
+        <CallHistory
+          parentId={parent.id}
+          timeZone={zone}
+          readingLanguage={readingLanguage}
+          logs={logs}
+          error={error}
+          reload={reload}
+          onTranslated={addTranslation}
+        />
       )}
-      {tab === "trends" && <HealthTrends parentId={parent.id} takesMedicines={parent.takes_medications} />}
-      {tab === "medicines" && <Medicines parentId={parent.id} parentName={parent.name} timeZone={zone} />}
+      {tab === "trends" && <HealthTrends parentId={parent.id} takesMedicines={parent.takes_medications || parent.medicines_confirmed} />}
+      {tab === "medicines" && (
+        <Medicines
+          parentId={parent.id}
+          parentName={parent.name}
+          timeZone={zone}
+          onChanged={() => {
+            reload();
+            onDocumentsChanged();
+          }}
+        />
+      )}
     </section>
   );
 }

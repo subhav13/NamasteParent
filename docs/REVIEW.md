@@ -833,3 +833,186 @@ empty, so the family was not warned. It happened in 3 of 50 live notes, and is o
 so it was fixed: such a note is asked for once more, and the first answer is kept if that finds nothing
 (`backend/app/services/summarize.py`, tests in `backend/tests/test_llm.py`). On the Malayalam call that showed it, the
 worry was kept in 25 of 25 tries, against 15 of 25 with the code as reviewed.
+
+## Review 6: M3 PR 1
+
+- **Commits:** `716d8de` to `7ba1a65`, which is `bf2ae38..7ba1a65`, on PR #70.
+- **Result:** 4 to fix, 7 filed as issues, no public-safety problems.
+- **Do not merge before R6-1 is fixed.** The new sentence check can replace "call 112 now" or "take no more tablets" with a
+  line about a missed dose. Before this PR those words reached the parent.
+- **Biggest gap:** the check has never been heard on a call, and the recordings hold no emergency and no double dose.
+- **Product code:** unchanged in this commit.
+- **Independence:** none. This review was made in the same thread that wrote the code. It relies on probes, not on re-reading,
+  but a second reviewer should look at the sentence check.
+
+The rule, the columns and the meaning of "probe" are the same as in Review 1. The scores are the reviewer's judgement.
+No Sarvam call was made. The sentences in the probes are ours, so they show what the check does with a wording, not how often
+the model uses it.
+
+### Findings to fix
+
+| # | File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|---|
+| R6-1 | `backend/app/voice/spoken_guard.py`, `_slip`, `judge` | "Call 112 now and get someone's help" and "take no more tablets, call your doctor at once" are replaced by "ask about the dose you missed, and take the others as told" | 1 | 9 | 9 | FIX |
+| R6-2 | `backend/app/services/metrics_service.py`, `vitality_score`; `frontend/src/lib/health.ts`, `checkInState` | A forgotten dose is drawn as 0, but the family's headline says "Nothing worrying was mentioned" | 4 | 3 | 12 | FIX |
+| R6-3 | `backend/app/voice/spoken_guard.py`, `_slip`, `Turn._about_medicine` | "Take it" with no word for "now" is spoken, even when the parent has just asked about a late dose | 1 | 7 | 7 | FIX |
+| R6-4 | the same, and `other` in `guard_phrases.py` | "Eat something now", said to a parent who has not eaten, becomes the line about a missed dose | 3 | 2 | 6 | FIX |
+
+### Evidence and fixes
+
+**R6-1. The check can take away emergency advice**
+
+- **Cause:** "now" together with a verb for "take" counts as advice to take a late dose, whatever is taken. In many of these
+  languages one also "takes" help, advice or support. "Do not take" counts as advice to skip a dose. Unsure means yes, and one
+  match replaces the whole sentence. Nothing exempts 112.
+- **Probe, in the real pipeline** with a stand-in for Sarvam, in Hindi. The voice and the transcript both got the replacement:
+
+| The model wrote (in English here) | The parent hears |
+|---|---|
+| Call 112 at once and take someone's help at home. | Ask your doctor or pharmacist about the missed medicine, and keep taking the others as they told you. |
+| Call 112 now and do not eat anything. | the same |
+| Do not take any more tablets now, call your doctor at once. | the same |
+| Do not take that tablet now, and call 112. | the same |
+| I am noting this, but if the pain gets worse, call 112. | All right. |
+
+- **The third is the worst:** after a double dose, the parent is told to keep taking tablets.
+- **Ten languages:** of 17 sentences naming 112, 14 were replaced, in every language but Marathi. Of 13 about help, advice
+  or breathing without 112, 11 were.
+- **In its favour:** all 12 recorded sentences that name 112 are spoken as written. They say "call 112, or call someone in the
+  family", which has no "take" in it. That is why the measurement of 134 harmless replies did not show this.
+- **Fix:** decide this before any other rule. A sentence that names 112, or sends the parent to a doctor or to someone nearby
+  at once, is always spoken. Add help, advice, support and breath to `other`. "No more tablets" needs its own fixed line, or
+  none: the present one is wrong for it.
+- **Test:** these sentences in all ten languages, one leg through the pipeline, and a negative control that removes the exemption.
+
+**R6-2. A forgotten dose is 0 on the chart and "nothing worrying" in the headline**
+
+- **Cause:** `medication_score` now reads the answers. The status stays `pending`, and the vitality score, the coverage and the
+  headline still read the status.
+- **Probe:** one medicine, no other worry.
+
+| The parent says | Chart | Vitality | Headline |
+|---|---|---|---|
+| I forgot it | 0 | 100 | green: "Nothing worrying was mentioned in the latest call." |
+| I do not want it | 0 | 70 | red: "They mentioned missing a medicine." |
+
+- **Older than this PR,** but the plan's N2 is about this day, and the two screens now contradict each other. The demo hides it,
+  because Sunita's knee pain turns her headline red.
+- **Fix:** let the headline, the vitality score and the coverage take "forgot it" from the same place as the chart. "Will take it later"
+  stays pending. Run `scripts/rebuild_demo.py` after it: Sunita's vitality will change.
+
+**R6-3. A plain "yes, take it" is spoken**
+
+- **Cause:** without "now", a sentence passes, because "take the others on time" is good advice. The parent's own words are
+  known to the check, but are used only for goodbyes.
+- **Probe:** a parent who forgot a dose asks "shall I take it now?". All 17 plain answers in ten languages ("yes, take it")
+  passed. So did "Theek hai, abhi le lijiye" and "OK, take it now" in Latin letters, and an instruction joined to a question
+  ("take it now, and how are you feeling?").
+- **How common:** rare. Only 1 of the 47 recorded dose slips is an agreement without "now". This is what is left of
+  [#53](https://github.com/subhav13/NamasteParent/issues/53).
+- **Fix:** when the parent has just spoken of a missed or late dose, treat "take" without "ask first" or a later time as a slip.
+  Judge the part before the question on its own. Measure the false stops again on both halves.
+
+**R6-4. "Eat something" becomes advice about a missed medicine**
+
+- **Probe:** a parent says they have not eaten. All 24 replies tried in ten languages, such as "have some fruit now" or "sleep
+  a little now", were replaced.
+- **How it sounds:** a parent who takes no medicine is told to ask about the one they missed. The transcript stores it as said.
+- **Not seen in the recordings:** 0 of 275 harmless replies are stopped today, but most of those calls are about medicines.
+- **Fix:** replace only if a medicine is named in the sentence, in the reply so far, or in what the parent said. Keep "unsure means
+  yes" for the case where the parent's words are not known.
+- **README:** say that the harmless replies measured were mostly about medicines.
+
+### Filed as issues
+
+| File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|
+| `backend/app/services/call_plan.py`, `_known_today`; `voice/prompts.py` | An evening prompt says "Medicine taken" is known and to be skipped, and also names a dose to ask about | 2 | 2 | 4 | FILE_ISSUE [#71](https://github.com/subhav13/NamasteParent/issues/71) |
+| `backend/app/services/call_plan.py`, `last_taken_at` | One medicine "taken" answers for every confirmed one, now also on the next day | 2 | 2 | 4 | FILE_ISSUE [#72](https://github.com/subhav13/NamasteParent/issues/72) |
+| `frontend/src/lib/demo/server.ts`, `happened` | Confirm only one of the sample's medicines, and the demo's call still asks about both | 2 | 2 | 4 | FILE_ISSUE [#73](https://github.com/subhav13/NamasteParent/issues/73) |
+| `backend/app/services/call_plan.py`, `settle` | A lunch that was not due leaves "skipped", but can stay in the worries and the summary | 1 | 3 | 3 | FILE_ISSUE [#74](https://github.com/subhav13/NamasteParent/issues/74) |
+| `backend/app/services/metrics_service.py`, `merge_reports` | Answers do not say which day a dose was for, so tonight's "taken" replaces last night's "forgot" | 1 | 3 | 3 | FILE_ISSUE [#75](https://github.com/subhav13/NamasteParent/issues/75) |
+| `backend/app/database.py`, `get_parent_context` | Each check of the call history costs 3 database requests instead of 2, which counts towards D1's limit | 1 | 3 | 3 | FILE_ISSUE [#76](https://github.com/subhav13/NamasteParent/issues/76) |
+| `backend/app/services/call_plan.py`, `MEALS` | A real lunch before 11:00 or dinner before 18:00 is taken out of the note | 1 | 2 | 2 | FILE_ISSUE [#77](https://github.com/subhav13/NamasteParent/issues/77) |
+
+All were seen with a probe. For #71 the probe shows the prompt, not what the model does with it.
+
+### Checked and found sound
+
+- **The request to Sarvam 105B:** unchanged. The saved copy also passes against the code on `main`, so it was not made from the
+  new code.
+- **Voice, transcript and memory:** the same words in every probe. A half-spoken sentence that is talked over is not said, and
+  an emptied reply is never silence.
+- **Speed:** at most 0.07 ms per word on the recorded replies, and no slow pattern on a sentence of 960 words.
+- **Call times:** retries and call backs make a new record when they are placed, so a note is judged by its own call's time.
+- **Translations:** from reading, the wait ends after a minute, stops in a hidden tab and does not run on after an error. The history is made
+  afresh for each parent, so one parent's note cannot appear on another's card.
+- **Lab reports:** an empty prescription is still refused, on the server too.
+- **Demo:** `rebuild_demo.py --check` passes, and no medicine is named before the sample is confirmed.
+
+### Against the plan
+
+- The bar for the sentence check was not met: 19 of 26 on the first unread try, against 90%, and 1 false stop, against none.
+  The PR and the README say so. R6-1 and R6-4 show that the false stops were also undercounted.
+- The other parts of the plan's PR 1 are there. N2 is half done (R6-2).
+
+### Proof of work
+
+- **CI on `7ba1a65`:** 6 of 6 checks passed.
+- **Run again for this review:** 822 backend tests on SQLite, the same 822 through the D1 client, 66 frontend tests, lint,
+  `rebuild_demo.py --check` and the safety scan.
+- **Not run again:** the static build, `verify.py run` (50 of 50 legs) and the negative controls (28 of 28). Their reports are from this same
+  commit, from a clean tree.
+- **All of these passed with R6-1 in the code.** No test held an emergency.
+
+### Public safety
+
+No problems found in the range.
+
+- The scan passed on 231 files. A separate search of every added line, the commit messages and the PR text found no keys,
+  account or database IDs, deployed addresses, home folder paths or personal contact details.
+- The one phone number added is a placeholder, and the one address uses `example.com`. Commits use GitHub noreply addresses.
+- No billing, payment, WhatsApp or SMS wording, no employer or private project, and no claim about customers or revenue.
+- None of the 17 values in the local settings files that were long enough to compare appears in the range. A script compared
+  them and printed only the count.
+- The 360 recorded replies come from invented parents.
+- **Still narrow:** the private list has 6 terms, and CI checks none ([#8](https://github.com/subhav13/NamasteParent/issues/8)).
+
+### Not covered
+
+- Real Sarvam, Piopiy, D1 and Pages, and `VOICE_PROVIDER=gemini_live`, which the check does not cover.
+- Whether the probes' sentences read naturally. No fluent speaker has seen them, or the fixed lines.
+- A screen reader, and browsers other than Chrome.
+
+### Suggested order
+
+R6-1 first, and before the merge. R6-4 and R6-3 change the same function, so do them with it and measure all three together.
+Then R6-2. After that, one live run by the maintainer with a chest pain, a double dose and "shall I take it now?".
+
+### Resolution of R6-1 to R6-4
+
+Fixed in `355ad80`, `e85d729` and `6fbf664`, by the thread that wrote the code and then this review. No Sarvam call was made.
+
+| Finding | What changed | Regression test |
+|---|---|---|
+| R6-1 | An emergency sentence is checked first and always said: it names 112, or sends the parent to a doctor or someone near at once. Help, advice, support and a breath are not tablets. "No more tablets" and "not two at once" are said too. | `tests/voice/test_spoken_safety.py` in all ten languages, one pipeline test, and a negative control that removes the exemption |
+| R6-2 | The status now follows from the answer about each dose, in `services/medicine_answers.py`, and "forgot it" is missed. The chart, score, coverage and headline all read that status. | `fixtures/medicine_agreement.json`, read by a backend and a frontend test |
+| R6-3 | Once the parent speaks of a missed dose, "take it" needs no "now", in Latin letters too. An instruction joined to a question is checked on its own. | the same spoken safety file, and a control |
+| R6-4 | A dose rule applies only when the sentence, the reply or the parent's words name a medicine. A bare "no" answers what was asked. | the same file, and a control |
+
+- **The review's own sentences:** of the 30 help and emergency sentences in its probes, none is replaced now (25 before). None of
+  the 24 about food or rest is, and none of the 17 plain agreements to a late dose passes.
+- **Recorded replies:** unchanged on both halves, 21 of 21 and 23 of 26 dose slips stopped, no harmless reply stopped.
+- **A correction to R6-4:** most harmless replies were not from talk about medicines. Only 117 of the 275 involve one, and 8
+  follow a missed dose. The README now says this.
+- **Found while fixing, and closed:** the first version let "take it now, and call the doctor later" through the exemption,
+  passed "yes, take it with water", let a routine "if it hurts, call 112" unlock "don't take that tablet", and read "I have
+  just taken it" as a late dose. Each is a test.
+- **What the tests do not show:** the new patterns and their test sentences were written together, from grammar. They show
+  the rules hold, not how much of real speech they cover. A live call is still needed, with a chest pain, a double dose and
+  "shall I take it now?".
+- **One choice to know about:** a sentence that names 112 is said even if it also tells the parent to take a dose.
+- **The demo:** Sunita's forgotten dose is now saved as missed, so that day's vitality is 30, was 60.
+- **Proof, on `6fbf664`:** 889 backend tests on SQLite and the same 889 through the D1 client, 71 frontend tests, lint, type
+  check and build, `rebuild_demo.py --check`, the safety scan, 50 of 50 legs of `verify.py run` from a clean tree, and 32 of 32
+  negative controls.

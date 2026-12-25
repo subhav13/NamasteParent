@@ -1,6 +1,6 @@
 import { callKind, callOutcome, parseTranscript, type CallOutcome } from "@/lib/callStatus";
 import { formatWhen } from "@/lib/schedule";
-import type { CallLog } from "@/lib/types";
+import type { CallLog, NoteTranslation } from "@/lib/types";
 import { styles } from "../ui/styles";
 import { CallNote } from "./CallNote";
 import { CheckInFacts } from "./CheckInFacts";
@@ -22,9 +22,10 @@ interface Props {
   timeZone: string;
   readingLanguage: string;
   onRecordingDeleted: () => void;
+  onTranslated: (logId: string, translation: NoteTranslation) => void;
 }
 
-export function CallItem({ parentId, log, timeZone, readingLanguage, onRecordingDeleted }: Props) {
+export function CallItem({ parentId, log, timeZone, readingLanguage, onRecordingDeleted, onTranslated }: Props) {
   const outcome = callOutcome(log.status, log.dynamic_reschedule, log.failure_reason);
   const turns = parseTranscript(log.transcript);
   const callbackAt = log.dynamic_reschedule?.scheduled_for;
@@ -40,7 +41,7 @@ export function CallItem({ parentId, log, timeZone, readingLanguage, onRecording
         </p>
       </div>
       {/* Keyed so that a new reading language starts afresh. */}
-      <CallNote key={readingLanguage} parentId={parentId} log={log} readingLanguage={readingLanguage} />
+      <CallNote key={readingLanguage} parentId={parentId} log={log} readingLanguage={readingLanguage} onTranslated={onTranslated} />
       <CheckInFacts log={log} />
       {turns.length > 0 && <Transcript turns={turns} />}
       {log.recording_url && (

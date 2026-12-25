@@ -9,6 +9,8 @@ CALLING_HOURS = range(7, 24)
 _INTERVAL_DAYS = {"daily": 1, "every_2_days": 2, "weekly": 7, "bi_weekly": 14, "monthly": 30}
 
 
+DAY_STARTS_HOUR = 4  # a call before this belongs to the day before
+
 def utc_now() -> datetime:
     return datetime.now(pytz.UTC)
 
@@ -49,7 +51,8 @@ def local_day_start(tz_name: str | None, now: datetime | None = None) -> datetim
 
 def metrics_date(tz_name: str | None, now: datetime | None = None) -> str:
     """Calls before 4 AM count towards the previous day."""
-    return (to_local(now or utc_now(), tz_name) - timedelta(hours=4)).date().isoformat()
+    local = to_local(now or utc_now(), tz_name)
+    return (local - timedelta(hours=DAY_STARTS_HOUR)).date().isoformat()
 
 
 def within_calling_hours(tz_name: str | None, now: datetime | None = None) -> bool:

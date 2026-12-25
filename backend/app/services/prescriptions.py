@@ -261,6 +261,9 @@ async def confirm(parent: dict, prescription_id: str, payload: PrescriptionConfi
         raise HTTPException(status_code=409, detail="This document has not been read yet.")
     if row["kind"] == "lab_report" and payload.medicines:
         raise HTTPException(status_code=422, detail="A lab report has no medicines to ask about.")
+    # A lab report can be kept for its values alone. A prescription with nothing in it cannot.
+    if row["kind"] != "lab_report" and not payload.medicines and not payload.follow_up:
+        raise HTTPException(status_code=422, detail="There is nothing to confirm.")
     today = to_local(utc_now(), parent.get("timezone")).date()
     follow_up = payload.follow_up
     if follow_up and follow_up.date < today:

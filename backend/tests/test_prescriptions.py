@@ -11,6 +11,7 @@ from pypdf import PdfWriter
 
 from app import database
 from app.services import document_ai, prescriptions
+from app.services.call_plan import plan_call, takes_medicines
 from app.services.document_ai import DocumentFailed, Reading
 from app.utils.scheduling import to_local, utc_now
 from config import settings
@@ -155,6 +156,48 @@ def test_nothing_is_a_reminder_until_it_is_confirmed(client, sarvam, parent):
     assert [r["title"] for r in reminders(parent)] == ["Metformin", "sugar test"]
     # The strength is for the family: it is not even read for a call.
     assert "strength" not in reminders(parent)[0]
+
+
+def family(client) -> dict:
+    return client.get("/api/parents").json()[0]
+
+
+def test_a_confirmed_medicine_counts_everywhere_until_it_ends_or_goes(client, sarvam, parent):
+    """Though the family never ticked "takes medicines"."""
+    assert family(client)["medicines_confirmed"] is False
+    shown = read(client, parent)
+    assert family(client)["medicines_confirmed"] is False  # read, not yet agreed to
+
+    confirm(client, parent, shown, medicines=[MEDICINE])
+    listed = family(client)
+    assert (listed["medicines_confirmed"], listed["takes_medications"]) == (True, False)
+    context = asyncio.run(database.get_parent_context(parent["id"]))
+    assert takes_medicines(context) and "medicines" in plan_call(context, noon()).topics
+    renamed = client.put(f"/api/parents/{parent['id']}", json={"child_name": "Ravi"})
+    assert renamed.json()["medicines_confirmed"] is True
+
+    day = str(to_local(utc_now(), None).date() - timedelta(days=40))
+    run_out = database.table("care_reminders").update({"ends_on": day})
+    asyncio.run(database.execute(run_out.eq("parent_id", parent["id"])))
+    assert family(client)["medicines_confirmed"] is False
+
+    confirm(client, parent, shown, medicines=[MEDICINE])
+    assert client.delete(url(parent, f"/{shown['id']}")).status_code == 204
+    assert family(client)["medicines_confirmed"] is False
+
+
+def noon():
+    return to_local(utc_now(), None).replace(hour=12, minute=0)
+
+
+def test_a_lab_report_can_be_kept_with_nothing_to_remind_about(client, sarvam, parent):
+    row = {"name": "HbA1c", "value": "7.4", "unit": "%", "range": "4.0 - 5.6", "flag": "H"}
+    sarvam.reading = Reading("done", result={"tests": [row]}, annotations={})
+    shown = read(client, parent, kind="lab_report")
+    kept = confirm(client, parent, shown, medicines=[])
+    assert kept.status_code == 200, kept.text
+    assert (kept.json()["status"], kept.json()["reminders"]) == ("confirmed", [])
+    assert reminders(parent) == [] and family(client)["medicines_confirmed"] is False
 
 
 def test_confirming_again_replaces_and_deleting_removes(client, sarvam, parent):

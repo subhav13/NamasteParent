@@ -5,11 +5,11 @@ from datetime import datetime
 from app import database
 from app.logger import logger
 from app.schemas import HealthReport
+from app.services import medicine_answers
+from app.services.call_plan import MEALS, not_yet_due, takes_medicines
 from app.utils.scheduling import metrics_date, to_local, utc_now
 
-_MEALS = ("breakfast", "lunch", "dinner")
-# Local hour from which a topic can reasonably be expected to be known.
-_DUE_HOUR = {"breakfast": 10.0, "lunch": 14.5, "dinner": 21.0, "medicines": 10.0}
+_MEALS = tuple(meal.name for meal in MEALS)
 _HIGH_RISK = ("fall", "dizziness", "breathing", "chest", "severe", "missed critical medicine")
 _MERGED_LISTS = (
     "breakfast_items",
@@ -25,11 +25,6 @@ _MERGED_LISTS = (
 _EMPTY = (None, 0, "", "Unknown")
 
 
-def not_yet_due(now_local: datetime) -> set[str]:
-    hour = now_local.hour + now_local.minute / 60
-    return {topic for topic, due in _DUE_HOUR.items() if hour < due}
-
-
 def nutrition_score(report: HealthReport) -> int | None:
     skipped = {m.lower() for m in report.skipped_meals}
     eaten = [bool(getattr(report, f"{m}_items")) and m not in skipped for m in _MEALS]
@@ -37,8 +32,9 @@ def nutrition_score(report: HealthReport) -> int | None:
     return sum(eaten) if discussed else None
 
 
-def medication_score(status: str) -> float | None:
-    return {"taken": 1.0, "partial": 0.5, "missed": 0.0}.get(status)
+def medication_score(report: HealthReport) -> float | None:
+    """1 for taken, 0 for not, 0.5 for some of each, None while it is not known."""
+    return {"taken": 1.0, "partial": 0.5, "missed": 0.0}.get(report.medicine_status)
 
 
 def vitality_score(report: HealthReport) -> int:
@@ -139,19 +135,20 @@ def merge_reports(old: dict, new: HealthReport) -> HealthReport:
         earlier = old.get(key) or []
         merged[key] = earlier + [x for x in merged[key] if x not in earlier]
 
-    # The newer call wins: taken clears an earlier pending, and forgotten an earlier taken.
-    for key, other in (("medicines_pending", "medicines_taken"), ("medicines_taken", "medicines_pending")):
-        newer = {m.lower().strip() for m in getattr(new, other)}
-        merged[key] = [
-            m for m in merged[key] if m in getattr(new, key) or m.lower().strip() not in newer
-        ]
-    if merged["medicines_taken"]:
-        merged["medicine_status"] = "partial" if merged["medicines_pending"] else "taken"
-    elif merged["medicines_pending"]:
-        # A call where one dose was taken and another forgotten stays "partial".
-        merged["medicine_status"] = "partial" if new.medicine_status == "partial" else "pending"
+    # The newer call wins about a dose, and the medicine fields follow from what is left.
+    after = new.model_dump()
+    status, taken, pending = medicine_answers.tally(
+        medicine_answers.newer_wins(
+            medicine_answers.answers_of(old), medicine_answers.answers_of(after)
+        )
+    )
+    if status != "unknown":
+        merged.update(medicine_status=status, medicines_taken=taken, medicines_pending=pending)
     elif merged["medicine_status"] == "unknown":
         merged["medicine_status"] = old.get("medicine_status") or "unknown"
+    merged["medicine_answers"] = medicine_answers.newer_wins(
+        old.get("medicine_answers") or [], after["medicine_answers"]
+    )
 
     for key in (
         "mood",
@@ -167,10 +164,12 @@ def merge_reports(old: dict, new: HealthReport) -> HealthReport:
     return HealthReport(**merged)
 
 
-async def process_call_report(parent: dict, report: HealthReport) -> None:
-    """Upsert today's metrics row. Failures are logged, never raised."""
+async def process_call_report(
+    parent: dict, report: HealthReport, called_at: datetime | None = None
+) -> None:
+    """Upsert the metrics row of the day of the call. Failures are logged, never raised."""
     try:
-        now = utc_now()
+        now = called_at or utc_now()
         tz_name = parent.get("timezone")
         day = metrics_date(tz_name, now)
         existing = await database.execute(
@@ -185,7 +184,7 @@ async def process_call_report(parent: dict, report: HealthReport) -> None:
 
         coverage = build_coverage(
             report,
-            takes_medications=bool(parent.get("takes_medications")),
+            takes_medications=takes_medicines(parent),
             not_due=not_yet_due(to_local(now, tz_name)),
         )
         summary = assess(coverage)
@@ -196,7 +195,7 @@ async def process_call_report(parent: dict, report: HealthReport) -> None:
                     "date": day,
                     "mood_score": report.mood_score or None,
                     "nutrition_score": nutrition_score(report),
-                    "medication_score": medication_score(report.medicine_status),
+                    "medication_score": medication_score(report),
                     "sleep_score": report.sleep_score or None,
                     "concerns_count": len(report.concerns),
                     "vitality_score": report.vitality_score,

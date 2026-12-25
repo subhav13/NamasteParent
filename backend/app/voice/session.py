@@ -74,6 +74,7 @@ class CallSession:
     # Within one model turn: answers still being recorded, and whether a reply must follow them.
     open_tools: int = 0
     reply_due: bool = False
+    reply_emptied: bool = False  # the spoken guard dropped all the model wrote
     # Wired up by the call lifecycle.
     hang_up: Callable[[], Awaitable[object]] = _noop
     stop: Callable[[], Awaitable[object]] = _noop
@@ -134,14 +135,16 @@ class BotSpeechTap(FrameProcessor):
 
 
 class SpokenTextTracker:
-    """LLM service mixin: knows what the current model turn has said.
+    """LLM service mixin: knows what the current model turn has written.
 
     Tool handlers run right after the text is emitted, so reading it here avoids racing
-    the rest of the pipeline.
+    the rest of the pipeline. Where the model's words go straight to the parent, this is also
+    what was said.
     """
 
     session: CallSession
     turn_text: str = ""
+    records_speech: bool = True  # False where a spoken guard follows: it knows what was said
 
     async def push_frame(self, frame: Frame, direction: FrameDirection = FrameDirection.DOWNSTREAM):
         if isinstance(frame, LLMFullResponseStartFrame):
@@ -151,6 +154,6 @@ class SpokenTextTracker:
             and direction == FrameDirection.DOWNSTREAM
         ):
             self.turn_text += frame.text
-            if self.turn_text.strip():
+            if self.records_speech and self.turn_text.strip():
                 self.session.last_assistant_text = self.turn_text.strip()
         await super().push_frame(frame, direction)

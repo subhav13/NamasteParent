@@ -23,7 +23,8 @@ cd frontend && npm ci && npm run dev      # then http://localhost:3000/demo
 
 You can listen to whole calls in Hindi, Tamil and Odia, read each note in another language, and check a
 prescription that Sarvam read. The three people are invented. The calls, notes and translations are unedited
-Sarvam output, mistakes included.
+Sarvam output, mistakes included. What the app makes of them (which meals count, the scores on the charts) is
+worked out by the app's own rules, and one forgotten dose is added by hand from its call and labelled so.
 
 ![A prescription as Sarvam read it, waiting for the family to check and confirm it](docs/images/prescription.png)
 
@@ -88,7 +89,8 @@ published lists.
 
 On 25 December 2026, against the real Sarvam services. These are whole calls through the app's own voice
 pipeline, with two stand-ins: the phone line, so no telephone delay is included, and the parent, who was a
-synthetic voice.
+synthetic voice. The check on each sentence and the newest prompt rules came after these runs and have not been
+tried on a live call.
 
 | What | Result | How to repeat it |
 | --- | --- | --- |
@@ -114,6 +116,7 @@ handwriting font was read without a mistake, which says little about a real one.
 - **Medicines:** photograph a prescription. You check what was read, and the calls ask about those medicines by
   name, at the times you confirmed. Nothing you have not confirmed can reach a call. The companion is told
   only to ask, never to say how much or what it is for, and to send anyone who missed one to their doctor.
+- A lab report is kept with its values as printed, with or without a next visit.
 - Pick a daily time, pause for a trip, or ask the companion to check in right now.
 
 **What it handles**
@@ -124,6 +127,14 @@ handwriting font was read without a mistake, which says little about a real one.
 - "I'm busy, call me in half an hour" becomes a real call back.
 - Voicemail and network announcements (in Hindi and English) are recognised and hung up on.
 - It introduces itself as an AI, gives no medical advice, and points to 112 in an emergency.
+- Every sentence the model writes is checked before it is spoken. Emergency advice goes through untouched: a
+  sentence that names 112, or sends the parent to a doctor or to someone near at once. Otherwise, telling a
+  parent to take a missed dose, to skip it or to hold the next one is replaced by a fixed line: ask your doctor
+  or pharmacist. "No more tablets" is left alone, and so is advice to eat, drink or rest when no medicine is in
+  question. "I am noting that" is dropped. The voice, the transcript and the model's own memory get the same words.
+- A dose the parent says they forgot counts as missed on the chart, in the score and in the family's headline.
+- It asks only about meals and doses that have had time to happen, and a note cannot report a lunch as skipped
+  at half past ten.
 - One switch (`GLOBAL_COMMUNICATIONS_STOP`) stops all outgoing calls.
 
 ## Run it
@@ -273,7 +284,8 @@ CI runs all of this on every pull request.
 ## Known limits
 
 - CI never places a real phone call or contacts Sarvam or Piopiy, so test with your own keys first.
-- No fluent speaker has checked the greetings, fixed lines or voices in any of the ten languages. Sarvam lists
+- No fluent speaker has checked the greetings, fixed lines, voices or the sentence check's phrases in any of the
+  ten languages. Sarvam lists
   no female Punjabi voice, so Punjabi uses the Hindi companion voice Roopa.
 - Translation is by machine and can be wrong, including names. The English note is one click away. In live tries
   English into the other languages mostly worked, though short worries were sometimes garbled. Out of an Indian
@@ -282,10 +294,20 @@ CI runs all of this on every pull request.
 - Reading a prescription can be wrong, and sometimes the wrong field is not marked as unsure. Compare every line
   with the paper. Lab values are shown as printed and never explained.
 - Sarvam may keep a document it has read for up to 45 days. This app does not keep it at all.
-- In about a third of live calls the companion says aloud that it is "noting" an answer, though it is told not to.
-- In 213 live replies about a missed dose, the companion named the doctor in 205. When the parent said they would
-  take it now, it agreed first in 12 of 108 tries. The demo's first call also has it say to ask the doctor before
-  the next dose, which none of 120 later tries did.
+- The check on each sentence is a list of phrases for each language, not understanding, and it fell short of the
+  bar we set: at least 90% of dose instructions stopped and no harmless sentence. It was measured on recorded
+  replies, on the half the phrases were not written from. First try, in Hindi, Tamil and Odia: 19 of 26 dose
+  instructions stopped (73%), and 1 harmless reply of 134. After fixing the grammar this showed: 23 of 26 (88%)
+  and none, but by then that half had been read, so this figure is not a blind one. The three still missed only
+  agree with a parent who says they will take the dose. The other seven languages are tried only on examples we
+  wrote. `backend/tests/voice/test_spoken_guard.py` prints these numbers.
+- Those recordings are a narrow test of harm done. Only 117 of the 275 harmless replies involve a medicine at
+  all, only 8 follow a parent who missed one, and none holds an emergency or a double dose. The rules for those
+  were written from grammar and are tried only on our own sentences (`test_spoken_safety.py`), never on a call.
+- The check does not cover `VOICE_PROVIDER=gemini_live`, where the model makes the sound itself.
+- The demo's calls were recorded before the check and the meal rules, and their words are as spoken then. In
+  one, the companion tells Sunita not to take last night's tablet and to ask before the next: the check now
+  replaces both sentences. In another it asks about lunch at half past ten, which it is now told not to.
 - "Too short to count" goes by the number of words, which some languages need fewer of.
 - With `VOICE_PROVIDER=gemini_live`, Punjabi and Odia calls use Hindi speech settings; the voice SDK lists only
   the other eight.

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { READING_LANGUAGES, languageLabel, languageName } from "@/lib/languages";
 import { htmlLang, noteView } from "@/lib/translation";
@@ -14,10 +14,12 @@ interface Props {
   parentId: string;
   log: CallLog;
   readingLanguage: string;
+  /** Puts a translation made here into the list the rest of the screen reads. */
+  onTranslated: (logId: string, translation: NoteTranslation) => void;
 }
 
 /** A call's summary and worries, as written or translated. */
-export function CallNote({ parentId, log, readingLanguage }: Props) {
+export function CallNote({ parentId, log, readingLanguage, onTranslated }: Props) {
   const { state, run } = useAttempt<NoteTranslation>();
   const [showOriginal, setShowOriginal] = useState(false);
   const [language, setLanguage] = useState(readingLanguage === "en-IN" ? "hi-IN" : readingLanguage);
@@ -29,6 +31,10 @@ export function CallNote({ parentId, log, readingLanguage }: Props) {
   const lang = view.translatedInto ? htmlLang(view.translatedInto) : undefined;
   const missing = !translation && readingLanguage !== "en-IN";
   const loading = state.status === "loading";
+
+  useEffect(() => {
+    if (state.status === "done") onTranslated(log.id, state.result);
+  }, [state, log.id, onTranslated]);
 
   function translate(into: string) {
     setAsked(into);

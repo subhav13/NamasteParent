@@ -38,7 +38,8 @@ export function ReviewForm({ parentId, parentName, document, today, onConfirmed,
   const addButton = useRef<HTMLButtonElement>(null);
   const { draft } = document;
   const isLabReport = document.kind === "lab_report";
-  const problem = reviewProblem(form, today);
+  const problem = reviewProblem(form, today, document.kind);
+  const nothingToRemind = isLabReport && !form.followUpDate;
 
   const change = (key: number, changes: Partial<MedicineForm>) =>
     setForm((current) => ({
@@ -137,7 +138,7 @@ export function ReviewForm({ parentId, parentName, document, today, onConfirmed,
       {problem && <p className="text-sm font-medium text-slate-600">{problem}</p>}
       <div className="flex flex-wrap gap-2">
         <button type="submit" className={styles.primary} disabled={busy || Boolean(problem)}>
-          {busy ? "Saving…" : "This is right, confirm"}
+          {busy ? "Saving…" : nothingToRemind ? "Keep this report" : "This is right, confirm"}
         </button>
         {onCancel && (
           <button type="button" className={styles.secondary} onClick={onCancel}>
@@ -236,7 +237,7 @@ function MedicineFields({ number, medicine, onChange, onRemove }: MedicineFields
   );
 }
 
-function TestTable({ tests }: { tests: NonNullable<NonNullable<CareDocument["draft"]>["tests"]> }) {
+export function TestTable({ tests }: { tests: NonNullable<NonNullable<CareDocument["draft"]>["tests"]> }) {
   return (
     <div className="overflow-x-auto rounded-2xl border border-slate-200 p-4">
       <table className="w-full text-left text-sm">

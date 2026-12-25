@@ -35,6 +35,8 @@ export interface Parent {
   child_name?: string | null;
   medical_context?: string | null;
   takes_medications: boolean;
+  /** A medicine confirmed from a prescription is running. Worked out by the server. */
+  medicines_confirmed: boolean;
   daily_call_time: string;
   timezone?: string | null;
   language: string;
@@ -69,6 +71,8 @@ export interface CallLog {
   vitality_score?: number | null;
   dynamic_reschedule?: DynamicReschedule | null;
   translation?: NoteTranslation | null;
+  /** Only the demo sends this: why an answer in the recording was added by hand. */
+  marked_by_hand?: string | null;
 }
 
 export interface TrendPoint {

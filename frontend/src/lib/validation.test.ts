@@ -16,6 +16,7 @@ const parent: Parent = {
   child_name: "Ravi",
   medical_context: "Likes gardening.",
   takes_medications: false,
+  medicines_confirmed: false,
   daily_call_time: "09:00:00",
   timezone: "Asia/Kolkata",
   language: "ta-IN",

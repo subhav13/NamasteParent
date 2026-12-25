@@ -82,7 +82,7 @@ export function HealthTrends({ parentId, takesMedicines }: { parentId: string; t
     <div className="space-y-4">
       <Chart title="Mood and sleep" description="From 1 (poor) to 5 (very good), as mentioned in calls." data={data} domain={[1, 5]} lines series={[{ key: "mood_score", name: "Mood", color: "#002045" }, { key: "sleep_score", name: "Sleep", color: "#b8792d" }]} />
       <Chart title="Meals" description="Meals they said they had, out of 3." data={data} domain={[0, 3]} series={[{ key: "nutrition_score", name: "Meals", color: "#047857" }]} />
-      {takesMedicines && (
+      {(takesMedicines || data.some((point) => point.medication_score !== null)) && (
         <Chart title="Medicines" description="1 means taken, 0.5 partly, 0 missed." data={data} domain={[0, 1]} series={[{ key: "medication_score", name: "Medicines", color: "#1d4ed8" }]} />
       )}
       <Chart title="Concerns" description="Worries or symptoms mentioned." data={data} domain={[0, "auto"]} series={[{ key: "concerns_count", name: "Concerns", color: "#c2410c" }]} />

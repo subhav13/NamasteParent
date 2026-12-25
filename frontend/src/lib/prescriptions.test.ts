@@ -54,7 +54,7 @@ const reminder = (changes: Partial<Reminder> = {}): Reminder => ({
 describe("checking a prescription", () => {
   it("starts from what was read, and sends what the family left", () => {
     const form = reviewForm(document(), TODAY);
-    assert.equal(reviewProblem(form, TODAY), undefined);
+    assert.equal(reviewProblem(form, TODAY, "prescription"), undefined);
     form.medicines[0].slots = ["after_dinner", "before_breakfast"];
     form.medicines[0].name = "  Metformin SR ";
     assert.deepEqual(confirmation(form), {
@@ -89,13 +89,15 @@ describe("checking a prescription", () => {
   it("says what is missing", () => {
     const form = reviewForm(document(), TODAY);
     const [first] = form.medicines;
-    const problem = (changes: object) => reviewProblem({ ...form, ...changes }, TODAY) ?? "";
+    const problem = (changes: object, kind: CareDocument["kind"] = "prescription") =>
+      reviewProblem({ ...form, ...changes }, TODAY, kind) ?? "";
     assert.match(problem({ medicines: [{ ...first, name: " " }] }), /needs a name/);
     for (const days of ["0", "366", "2.5", "ten"]) assert.match(problem({ medicines: [{ ...first, days }] }), /whole number/);
     assert.match(problem({ medicines: Array(13).fill(first) }), /At most 12/);
     assert.match(problem({ followUpDate: "2026-10-04" }), /already passed/);
     assert.match(problem({ medicines: [], followUpDate: "" }), /nothing to confirm/);
     assert.equal(problem({ medicines: [] }), "", "a follow-up alone is enough");
+    assert.equal(problem({ medicines: [], followUpDate: "" }, "lab_report"), "", "a lab report can just be kept");
   });
 
   it("explains a medicine without a time", () => {

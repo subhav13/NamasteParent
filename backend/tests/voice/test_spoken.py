@@ -38,6 +38,8 @@ LINES = (
     "retry",
     "line_trouble",
     "goodbye",
+    "ask_about_missed",
+    "all_right",
 )
 
 

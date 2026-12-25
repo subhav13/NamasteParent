@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Run the app's own rules again over the demo's recorded answers. No model and no network.
+
+    backend/.venv/bin/python scripts/rebuild_demo.py           # rewrite the demo's data
+    backend/.venv/bin/python scripts/rebuild_demo.py --check   # fail if the data is out of date
+
+The demo's calls were recorded from real ones (check_calls_live.py). What was said stays as it
+was said. What the app makes of it (which meals count, the scores on the charts) is worked out
+here by the same functions a live call goes through, so the demo cannot show a result the app
+would not give. `pytest` runs the check.
+
+A recording made before the app kept the answer about each dose can have it added by hand:
+`medicine_answers` with `marked_by_hand` saying why. The dashboard labels such a call.
+"""
+
+import json
+import sys
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "backend"))
+
+from app.schemas import HealthReport  # noqa: E402
+from app.services import call_plan, medicine_answers, reminders  # noqa: E402
+from app.services.metrics_service import (  # noqa: E402
+    medication_score,
+    nutrition_score,
+    vitality_score,
+)
+
+DATA = ROOT / "frontend" / "src" / "lib" / "demo" / "data.json"
+DAY = date(2027, 1, 4)  # any day: only the time of a call matters to the rules
+# The parts of a note that the clock can take out.
+SETTLED = ("breakfast_items", "lunch_items", "dinner_items", "skipped_meals")
+# What follows from the answer about each dose, where a call has them.
+FROM_ANSWERS = ("medicine_status", "medicines_taken", "medicines_pending")
+
+
+def _clock(call: dict, days_ago: int = 0) -> datetime:
+    return datetime.combine(DAY - timedelta(days=days_ago), time.fromisoformat(call["at"]))
+
+
+def rebuild(call: dict) -> None:
+    """Recompute, in place, what the app makes of one recorded call."""
+    log, trend = call["log"], call["trend"]
+    if not trend:
+        return
+    said = {k: v for k, v in log.items() if k in HealthReport.model_fields and v is not None}
+    said |= {score: trend[score] or 0 for score in ("mood_score", "sleep_score")}
+    report = HealthReport(**said, medicine_answers=call.get("medicine_answers", []))
+    report = call_plan.settle(report, _clock(call))
+    if answers := call.get("medicine_answers"):
+        report = report.model_copy(
+            update=dict(zip(FROM_ANSWERS, medicine_answers.tally(answers)))
+        )
+
+    log.update({key: getattr(report, key) for key in (*SETTLED, *FROM_ANSWERS)})
+    log["vitality_score"] = vitality_score(report)
+    trend.update(
+        nutrition_score=nutrition_score(report),
+        medication_score=medication_score(report),
+        concerns_count=len(report.concerns),
+    )
+
+
+def _said_by_the_companion(call: dict) -> str:
+    return " ".join(t for t in call["transcript"].split("\n") if t.startswith("Assistant:"))
+
+
+def story_problems(person: dict) -> list[str]:
+    """A call may name a medicine only once the document it came from has been confirmed."""
+    document = person.get("document")
+    waiting = [c for c in person["calls"] if c.get("needs")]
+    if not document:
+        return [f"{c['key']} needs a document {person['name']} does not have" for c in waiting]
+
+    medicines = document["draft"]["medicines"]
+    before = [c for c in person["calls"] if not c.get("needs")]
+    problems = [
+        f"{call['key']} names {m['name']} before the prescription is confirmed"
+        for call in before
+        for m in medicines
+        if m["name"] in _said_by_the_companion(call)
+    ]
+    if not waiting or not before:
+        return problems + [f"{person['name']} needs a call before and after confirming"]
+
+    # Confirmed as the form fills it in, and dated to the day of the newest call shown before.
+    confirmed_on = DAY - timedelta(days=before[0]["days_ago"])
+    confirmed = [
+        {
+            "kind": "medicine",
+            "title": m["name"],
+            "slots": m["slots"],
+            "starts_on": confirmed_on.isoformat(),
+            "ends_on": None,
+        }
+        for m in medicines
+    ]
+    for call in waiting:
+        due = reminders.medicines_due(confirmed, _clock(call, call["days_ago"]))
+        names = [entry.partition(" (")[0] for entry in due]
+        if not names:
+            problems.append(f"{call['key']}: the app would ask about no medicine")
+        problems += [
+            f"{call['key']}: the app would ask about {name}, but the call does not"
+            for name in names
+            if name not in _said_by_the_companion(call)
+        ]
+        problems += [
+            f"{call['key']} asks about {m['name']}, which the app would not"
+            for m in medicines
+            if m["name"] not in names and m["name"] in _said_by_the_companion(call)
+        ]
+    return problems
+
+
+def main(check: bool) -> int:
+    recorded = DATA.read_text(encoding="utf-8")
+    data = json.loads(recorded)
+    for person in data["people"]:
+        for call in person["calls"]:
+            rebuild(call)
+    rebuilt = json.dumps(data, ensure_ascii=False, indent=1) + "\n"
+    problems = [p for person in data["people"] for p in story_problems(person)]
+
+    if check and rebuilt != recorded:
+        problems.append(f"{DATA.name} is not what the app's rules give: run scripts/rebuild_demo.py")
+    elif not check and rebuilt != recorded:
+        DATA.write_text(rebuilt, encoding="utf-8")
+        print(f"Rewrote {DATA.name}.")
+    for problem in problems:
+        print(problem, file=sys.stderr)
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main("--check" in sys.argv[1:]))

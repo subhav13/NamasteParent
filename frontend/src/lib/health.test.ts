@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, it } from "node:test";
 import { callPrompt, conversationStarters, statusCard } from "./health";
 import type { CallLog } from "./types";
@@ -79,4 +81,18 @@ describe("the status card", () => {
       assert.equal(callPrompt([log({ status: "failed", failure_reason: reason })]).note, null, reason);
     }
   });
+});
+
+// What the server saves for each thing a parent can say about a tablet. Its tests read the same rows.
+const agreement = JSON.parse(
+  readFileSync(path.join(import.meta.dirname, "../../../backend/tests/fixtures/medicine_agreement.json"), "utf8"),
+) as { cases: { said: string[]; status: string; pending: string[]; vitality: number; headline: string }[] };
+
+describe("the headline about a dose agrees with the chart", () => {
+  for (const { said, status, pending, vitality, headline } of agreement.cases) {
+    it(`${said.join(" then ")}: ${headline}`, () => {
+      const saved = log({ medicine_status: status, medicines_pending: pending, vitality_score: vitality });
+      assert.equal(statusCard([saved], "Asia/Kolkata", Date.parse(saved.created_at))?.level, headline);
+    });
+  }
 });

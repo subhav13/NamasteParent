@@ -37,6 +37,16 @@ export function attempts<T>(onState: (state: Attempt<T>) => void) {
   };
 }
 
+/** How long to keep asking for the translation the server makes just after a call. */
+export const TRANSLATION_WAIT_MS = 60_000;
+
+/** The newest call's id while its note is not yet in the reading language. */
+export function awaitingTranslation(logs: CallLog[], readingLanguage: string): string | undefined {
+  const [newest] = logs;
+  if (readingLanguage === "en-IN" || newest?.status !== "completed") return undefined;
+  return newest.summary && !newest.translation ? newest.id : undefined;
+}
+
 export function canTranslate(text: string, from: string, to: string): boolean {
   return text.trim().length > 0 && from !== to;
 }

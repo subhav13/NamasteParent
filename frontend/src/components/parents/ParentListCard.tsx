@@ -1,25 +1,26 @@
 import { CalendarClock } from "lucide-react";
-import { callOutcome } from "@/lib/callStatus";
+import { callOutcome, cardCall } from "@/lib/callStatus";
 import { moodEmoji } from "@/lib/health";
 import { languageName } from "@/lib/languages";
 import { DEFAULT_TIME_ZONE, formatWhen, isPaused, upcomingCall } from "@/lib/schedule";
 import { htmlLang, noteView } from "@/lib/translation";
-import type { Parent } from "@/lib/types";
+import type { CallLog, Parent } from "@/lib/types";
 import { styles } from "../ui/styles";
 import { CallNowButton } from "./CallNowButton";
 
 interface Props {
   parent: Parent;
+  openCall?: CallLog;
   selected: boolean;
   onSelect: () => void;
   onSchedule: () => void;
   onCallPlaced: () => void;
 }
 
-export function ParentListCard({ parent, selected, onSelect, onSchedule, onCallPlaced }: Props) {
+export function ParentListCard({ parent, openCall, selected, onSelect, onSchedule, onCallPlaced }: Props) {
   const zone = parent.timezone || DEFAULT_TIME_ZONE;
   const next = formatWhen(upcomingCall(parent), zone);
-  const latest = parent.call_logs?.[0];
+  const latest = cardCall(parent.call_logs?.[0], openCall);
   const mood = latest?.extracted_data?.mood;
   const note = latest && noteView(latest, latest.translation);
 

@@ -8,10 +8,16 @@ A photo or PDF becomes fields, the family corrects and confirms them, and the ne
 - Reading by Sarvam Document AI, as a job the dashboard asks about until it is done.
 - Times of day worked out by our own code from what is printed.
 - Confirming, changing and removing. Only confirmed medicines become reminders.
-- The companion is told of confirmed doses that came due in the last 24 hours, and of a visit within three days.
+- The companion is told of confirmed doses that came due in the last 24 hours and since the last call that found
+  them taken, and of a visit within three days.
+- A confirmed medicine counts like the "takes medicines" box: in the prompt, the scores and the chart.
+- A forgotten dose is saved as missed, so the chart, the score, the coverage and the headline agree.
+  "Will take it later" stays pending.
+- A lab report can be kept with nothing to remind about.
+- A call asks only about meals that are due, and its note cannot report one the clock has not reached.
 
 Code: `backend/app/services/prescriptions.py`, `document_ai.py`, `dose_times.py`, `reminders.py`,
-`routers/prescriptions.py`, `voice/prompts.py`; `frontend/src/components/prescriptions/`, `lib/prescriptions.ts`.
+`routers/prescriptions.py`, `services/call_plan.py`, `voice/prompts.py`; `frontend/src/components/prescriptions/`, `lib/prescriptions.ts`.
 
 ## How to get to it (user POV)
 
@@ -27,7 +33,8 @@ python $V drive prescriptions-and-reminders   # the api and ui legs, and the voi
 | --- | --- |
 | `api-prescriptions` | Refusals, upload with a lost database answer, reading, confirming, ownership, outage, daily limit, removal |
 | `voice-medicine-reminders` | From database rows to what the model is told: only confirmed, due medicines, and no strength |
-| `ui-prescription` | Notice, wrong file, reading, unsure name, correction and confirming by keyboard, change, failures, a phone |
+| `voice-call-plan` | By the parent's clock: a meal not yet due, a dose due after the last "taken", and what the saved note may say |
+| `ui-prescription` | Notice, wrong file, reading, unsure name, correction and confirming by keyboard, the chart it brings, change, failures, a phone, a lab report kept |
 | `api-older-database-upgrade` | (languages) also adds these tables to an older database |
 
 ## Gotchas

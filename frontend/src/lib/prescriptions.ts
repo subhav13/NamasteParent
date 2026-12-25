@@ -84,13 +84,19 @@ export function reviewForm({ draft, reminders, status }: CareDocument, today: st
 }
 
 /** Why the form cannot be confirmed yet. */
-export function reviewProblem({ medicines, followUpDate }: ReviewForm, today: string): string | undefined {
+export function reviewProblem(
+  { medicines, followUpDate }: ReviewForm,
+  today: string,
+  kind: CareDocument["kind"],
+): string | undefined {
   if (medicines.some(({ name }) => !name.trim())) return "Every medicine needs a name. Remove the ones you do not want.";
   if (medicines.some(({ days }) => days && !(Number.isInteger(Number(days)) && Number(days) >= 1 && Number(days) <= 365)))
     return "Days must be a whole number from 1 to 365, or empty.";
   if (medicines.length > MAX_MEDICINES) return `At most ${MAX_MEDICINES} medicines can be confirmed. Please remove some.`;
   if (followUpDate && followUpDate < today) return "The follow-up date has already passed.";
-  if (medicines.length === 0 && !followUpDate) return "There is nothing to confirm yet. Add a medicine or a follow-up date.";
+  // A lab report can be kept for its values alone.
+  if (kind !== "lab_report" && medicines.length === 0 && !followUpDate)
+    return "There is nothing to confirm yet. Add a medicine or a follow-up date.";
   return undefined;
 }
 
