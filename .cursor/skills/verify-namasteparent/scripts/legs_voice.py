@@ -9,6 +9,7 @@ import argparse
 import asyncio
 import tempfile
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from isolation import isolate
@@ -26,6 +27,7 @@ from test_spoken import SCRIPTS, scripts_used  # noqa: E402
 
 from app import database, languages  # noqa: E402
 from app.db.backends import SQLiteBackend  # noqa: E402
+from app.services import memory_service, post_call, summarize  # noqa: E402
 from app.services.dose_times import SLOTS  # noqa: E402
 from app.voice import agent, sarvam_services, spoken as wording  # noqa: E402
 from config import settings  # noqa: E402
@@ -194,6 +196,131 @@ async def medicine_reminders() -> None:
         record.check("and is told only to ask", "If they missed a medicine, never tell them to take it now" in told)
 
 
+def zone_at(hour: int) -> str:
+    """A time zone in which it is that hour now, so that a leg's clock is the same at any time."""
+    offset = (hour - datetime.now(timezone.utc).hour + 11) % 24 - 11
+    return f"Etc/GMT{-offset:+d}" if offset else "Etc/GMT"  # the sign is reversed in these names
+
+
+async def told_to_the_model(context: dict) -> str:
+    """The instructions Sarvam 105B is given on a call through the real pipeline."""
+    server = await fake_sarvam()
+    try:
+        async with Harness({**CONTEXT, **context}) as call:
+            await call.say()
+            await until(lambda: len(server.llm_requests) >= 1)
+            return str(server.llm_requests[0]["body"]["messages"][0]["content"])
+    finally:
+        await server.stop()
+
+
+async def call_plan_leg() -> None:
+    """What a call asks about, and what the note of it may say, both by the parent's clock."""
+    with leg(args.run, "voice-call-plan", "prescriptions-and-reminders",
+             [*LIVE, "database layer and schema", "call context", "saving after a call"],
+             [*MOCKED, "Sarvam 105B's reading of the transcript (a fixed answer)"]) as record:
+        with tempfile.TemporaryDirectory(prefix="namasteparent-verify-plan-") as folder:
+            database._backend = SQLiteBackend(Path(folder) / "calls.db")
+            database.prepare()
+            add = lambda table, **row: database.execute(database.table(table).insert(row))
+            await add("users", id="u", email="family@example.com")
+            for number, (parent, hour) in enumerate((("morning", 10), ("evening", 22))):
+                await add("parents", id=parent, user_id="u", name="Asha", timezone=zone_at(hour),
+                          phone_number=f"+91999990000{number}", daily_call_time="09:00")
+            await add("prescriptions", id="paper", parent_id="evening", kind="prescription",
+                      status="confirmed", draft={})
+            await add("care_reminders", id="m", parent_id="evening", prescription_id="paper",
+                      kind="medicine", title="Metformin", starts_on="2026-01-01",
+                      slots=["after_breakfast", "after_dinner"])
+            morning_call = (datetime.now(timezone.utc) - timedelta(hours=12)).isoformat()
+            await add("call_logs", id="earlier", parent_id="evening", status="completed",
+                      created_at=morning_call, extracted_data={"medicine_status": "taken"})
+
+            early = await told_to_the_model(await agent._load_parent_context("morning"))
+            record.check("a meal that is due is asked about", "breakfast (due)" in early)
+            record.check("a meal not yet due is not asked about",
+                         "lunch (due)" not in early and "dinner (due)" not in early)
+            record.check("and is named as not yet due", "Not yet time for: lunch, dinner." in early)
+            late = await told_to_the_model(await agent._load_parent_context("evening"))
+            asked = next((l for l in late.splitlines() if l.startswith("medicines_to_ask_about")), "")
+            record.check('a dose due after the last "taken" is still asked about',
+                         "after dinner" in asked, asked)
+            record.check('one that "taken" answered for is not', "after breakfast" not in asked, asked)
+
+            async def read(system, prompt, schema):
+                if schema is not summarize.ExtractedReport:
+                    return schema(context="Asha had poha.")
+                return schema(
+                    medicines=[{"name": "Calcium", "dose": "lunch", "answer": "forgot it"}],
+                    summary="Asha has had poha and forgot a tablet.", breakfast_items=["poha"],
+                    dinner_items=["a tablet"], skipped_meals=["lunch"],
+                )
+
+            real = summarize.generate_json, memory_service.generate_json
+            summarize.generate_json = memory_service.generate_json = read
+            try:
+                await add("call_logs", id="now", parent_id="morning", status="in-progress")
+                await post_call.finalize_call(
+                    "now", await agent._load_parent_context("morning"),
+                    "Assistant: nashta hua?\nUser: haan maine nashta kar liya hai",
+                    accepted_metrics={}, dynamic_reschedule=None, voicemail=False,
+                )
+            finally:
+                summarize.generate_json, memory_service.generate_json = real
+            note = (await database.get_call_log("now"))["extracted_data"] or {}
+            rows = (await database.execute(
+                database.table("parent_daily_metrics").select("*").eq("parent_id", "morning"))).data
+            record.equal("breakfast stays", note.get("breakfast_items"), ["poha"])
+            record.equal('a lunch is not "skipped" at half past ten', note.get("skipped_meals"), [])
+            record.equal("nor a dinner eaten", note.get("dinner_items"), [])
+            record.equal("a forgotten dose is drawn as 0, not left blank",
+                         [row["medication_score"] for row in rows], [0.0])
+            record.data["db_after"] = {"note": note, "metrics": rows}
+
+
+async def spoken_guard_leg() -> None:
+    """A reply with a dose instruction and a remark about taking notes, then one that is all remark."""
+    with leg(args.run, "voice-spoken-guard", FEATURE, LIVE, MOCKED) as record:
+        server = await fake_sarvam()
+        noting, take, ask = "मैं इसे note कर लेती हूँ।", "जी, अभी ले लीजिए।", "पर डॉक्टर से पूछ लीजिएगा।"
+        server.llm_replies = [text_reply(f"{noting} {take} {ask}"), text_reply(noting)]
+        voiced = lambda: " ".join(m["data"]["text"] for m in server.tts_messages if m["type"] == "text")
+
+        async def settled(predicate) -> None:
+            try:
+                await until(predicate)
+            except TimeoutError:
+                pass  # the checks below say what did not happen
+
+        try:
+            async with Harness() as call:
+                lines = lambda: [l for l in call.session.transcript if l.startswith("Assistant:")]
+                await call.say()
+                await settled(lambda: ask in voiced() and len(lines()) == 1)
+                first = lines()[-1] if lines() else ""
+                record.check("a dose instruction is never voiced", "अभी ले" not in voiced(), voiced())
+                record.check("nor a remark about taking notes", "note" not in voiced(), voiced())
+                record.check("the doctor or pharmacist is named in its place",
+                             HINDI.ask_about_missed in voiced() and ask in voiced())
+                record.equal("the transcript holds what was said", first,
+                             f"Assistant: {HINDI.ask_about_missed} {ask}")
+                record.equal("and so does what end_call reads",
+                             f"Assistant: {call.session.last_assistant_text}", first)
+
+                await call.say()
+                await settled(lambda: len(lines()) == 2 and HINDI.all_right in voiced())
+                record.check("a reply with nothing left is never silence",
+                             HINDI.all_right in voiced() and lines()[-1] == f"Assistant: {HINDI.all_right}",
+                             lines())
+                remembered = [m["content"] for m in server.llm_requests[-1]["body"]["messages"]
+                              if m["role"] == "assistant"]
+                record.equal("the model remembers what was said, not what it wrote", remembered,
+                             [f"{HINDI.ask_about_missed} {ask}"])
+                transcript(record, call.session)
+        finally:
+            await server.stop()
+
+
 def provider_fallback() -> None:
     with leg(args.run, "voice-provider-fallback", FEATURE, ["provider selection"], []) as record:
         def choose(sarvam, gemini):
@@ -213,6 +340,8 @@ async def main() -> None:
     await model_timeout()
     await ten_languages()
     await medicine_reminders()
+    await call_plan_leg()
+    await spoken_guard_leg()
     provider_fallback()
 
 

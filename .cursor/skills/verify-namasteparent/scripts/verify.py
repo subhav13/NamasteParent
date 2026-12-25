@@ -288,7 +288,8 @@ def drive(names: list[str]) -> bool:
 
     known = {n for pair in (*api_names.values(), *ui_names.values()) for n in pair}
     known |= {"sarvam-voice-pipeline", "voice-round-trip", "voice-model-timeout-fallback",
-              "voice-provider-fallback", "voice-ten-languages", "voice-medicine-reminders"}
+              "voice-provider-fallback", "voice-ten-languages", "voice-medicine-reminders",
+              "voice-call-plan", "voice-spoken-guard"}
     if unknown := sorted(set(names) - known):
         sys.exit(f"Unknown: {', '.join(unknown)}. Choose from: {', '.join(sorted(known))}")
 
