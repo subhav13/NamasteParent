@@ -210,8 +210,8 @@ python scripts/public_safety_scan.py
 
 `python scripts/check_languages_live.py` tries the ten languages against the real Sarvam service with your own
 key: it translates a sentence, speaks each greeting to an audio file and sends that back to Saaras. It costs a
-few rupees and never dials anyone. **It has not been run yet**, so no part of the new languages or translation
-has been tried against the real service.
+few rupees and never dials anyone. All ten passed on 25 December 2026. That shows the service accepts the
+languages and voices and understands its own speech, not that a parent would find a voice or a wording natural.
 
 The tests need no keys. They run the real pipeline against local servers that imitate Sarvam's published API.
 CI runs all of this on every pull request.
@@ -221,7 +221,9 @@ CI runs all of this on every pull request.
 - CI never places a real phone call or contacts Sarvam or Piopiy, so test with your own keys first.
 - No fluent speaker has checked the greetings, fixed lines or voices in any of the ten languages. Sarvam lists
   no female Punjabi voice, so Punjabi uses the Hindi companion voice Roopa.
-- Translation is by machine and can be wrong, including names. The English note is one click away.
+- Translation is by machine and can be wrong, including names. The English note is one click away. In live tries
+  English into the other languages mostly worked, though short worries were sometimes garbled. Out of an Indian
+  language it was uneven, and sometimes came back as Hindi in Latin letters.
 - The dashboard's own labels, suggested questions and status messages are in English.
 - "Too short to count" goes by the number of words, which some languages need fewer of.
 - With `VOICE_PROVIDER=gemini_live`, Punjabi and Odia calls use Hindi speech settings; the voice SDK lists only
