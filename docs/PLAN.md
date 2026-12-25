@@ -8,7 +8,7 @@ This repository is a fresh, sanitized port. It carries no git history from any e
 
 ## M2.4: Ten Indian languages and Sarvam Translate
 
-**Status: planned, nothing built.** Branch `feat/m2.4-multilang-translate`, PR #2. Older milestones follow below.
+**Status: planned, nothing built.** Branch `feat/m2.4-multilang-translate`, PR #34. Older milestones follow below.
 
 **Goal:** a parent is called in their own language, the family reads the check-in in theirs, and a judge can
 try translation in all ten languages without placing a call.
