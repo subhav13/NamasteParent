@@ -11,6 +11,7 @@ from app.voice import spoken
 from app.voice.gemini_live_bot import GeminiLiveService, build_gemini_pipeline
 from app.voice.prompts import build_greeting, build_system_prompt
 from app.voice.session import CallSession
+from app.voice.tools import TOOLS
 from config import settings
 
 SCRIPTS = {
@@ -111,3 +112,13 @@ def test_the_gemini_fallback_is_told_the_language(monkeypatch, code, gemini_code
     llm = next(p for p in processors if isinstance(p, GeminiLiveService))
     assert llm._settings["language"] == gemini_code
     assert spoken.SPOKEN[code].style in llm._system_instruction_from_init
+
+
+def test_live_answers_are_asked_for_in_english():
+    described = {
+        (tool.name, name): spec.get("description", "")
+        for tool in TOOLS.standard_tools
+        for name, spec in tool.properties.items()
+    }
+    for field in (("report_health_metric", "details"), ("schedule_busy_callback", "reason")):
+        assert "English" in described[field]

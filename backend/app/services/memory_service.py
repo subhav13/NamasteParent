@@ -9,8 +9,8 @@ from app.services.llm_json import generate_json
 MAX_MEMORY_CHARS = 500
 
 SYSTEM_PROMPT = """You maintain a short note that helps a caller follow up on an elderly
-parent. Merge the previous note with today's summary into at most two sentences of natural
-Hinglish. Keep only temporary things: pain, fever, weakness, mood, plans. Leave out long-term
+parent. Merge the previous note with today's summary into at most two sentences of plain
+English, translating anything in the previous note that is not. Keep only temporary things: pain, fever, weakness, mood, plans. Leave out long-term
 conditions and regular medicines. Do not use relative time words such as today, aaj,
 yesterday or kal. Drop anything that is no longer relevant."""
 

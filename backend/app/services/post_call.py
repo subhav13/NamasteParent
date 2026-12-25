@@ -137,6 +137,7 @@ async def _save_completed(
             child_name=parent.get("child_name", ""),
             medical_context=parent.get("medical_context", ""),
             accepted_metrics=accepted_metrics,
+            language=parent.get("language"),
         )
         summarised = True
     except Exception as e:

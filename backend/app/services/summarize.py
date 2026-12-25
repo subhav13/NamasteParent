@@ -2,6 +2,7 @@
 
 from pydantic import Field
 
+from app import languages
 from app.schemas import HealthReport
 from app.services.llm_json import generate_json
 
@@ -31,14 +32,18 @@ class HealthSummarySchema(HealthReport):
 
 SYSTEM_PROMPT = """You extract a health check-in report from a phone call transcript.
 "Assistant" is the AI caller. "User" is the parent being checked on. The conversation is
-usually Hindi or Hinglish. Record only what the parent actually said; never guess.
+usually in the call language named below, mixed with English words. Record only what the
+parent actually said; never guess.
 
 Rules:
+- Write every field in English, whatever language was spoken: the family's trends and
+  warnings read these words. Write names of people, foods and medicines in Latin letters.
 - summary: two factual, warm sentences about the parent, written for their child. Refer to
   the parent by name, never address the child as "you", no filler.
 - Medicines and supplements both count as medicines. Confirmations such as "haan li thi",
   "le li" or "done" mean taken; "bhool gaya", "baad mein lunga" or "raat ko lunga" mean
-  pending. If the assistant names a medicine and the parent agrees, record that name.
+  pending. Read the same meanings in whichever language the parent speaks. If the assistant
+  names a medicine and the parent agrees, record that name.
 - medicine_status: taken (all discussed were taken), pending (something is forgotten or for
   later), partial (some taken, some pending), missed (refused or skipped), unknown (not
   discussed).
@@ -99,8 +104,11 @@ async def summarize_transcript(
     child_name: str,
     medical_context: str,
     accepted_metrics: dict[str, dict],
+    language: str | None = None,
 ) -> HealthSummarySchema:
+    spoken_in = languages.CALL_LANGUAGES[languages.call_language(language)].name
     prompt = (
+        f"Call language: {spoken_in}\n"
         f"Parent: {parent_name}\nChild: {child_name or 'their child'}\n"
         f"Known medical context: {medical_context or 'none provided'}\n\n"
         f"Transcript:\n{transcript}"
