@@ -1,6 +1,7 @@
 import { CalendarClock } from "lucide-react";
 import { callOutcome } from "@/lib/callStatus";
 import { moodEmoji } from "@/lib/health";
+import { languageName } from "@/lib/languages";
 import { DEFAULT_TIME_ZONE, formatWhen, isPaused, upcomingCall } from "@/lib/schedule";
 import type { Parent } from "@/lib/types";
 import { styles } from "../ui/styles";
@@ -39,6 +40,7 @@ export function ParentListCard({ parent, selected, onSelect, onSchedule, onCallP
           {next} <span className="text-xs font-medium text-slate-500">({zone})</span>
         </span>
       </p>
+      <p className="mt-1 text-xs font-medium text-slate-500">Calls in {languageName(parent.language)}</p>
 
       <div className="mt-3 rounded-2xl bg-slate-50 p-3 text-sm">
         {latest ? (

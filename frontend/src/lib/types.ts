@@ -29,6 +29,7 @@ export interface Parent {
   takes_medications: boolean;
   daily_call_time: string;
   timezone?: string | null;
+  language: string;
   paused_until?: string | null;
   next_call_at?: string | null;
   ad_hoc_calls_remaining?: number | null;
@@ -79,6 +80,7 @@ export interface Profile {
   phone_number: string | null;
   age: number | null;
   gender: Gender | null;
+  reading_language: string;
 }
 
 export interface ProfileUpdate {
@@ -86,6 +88,7 @@ export interface ProfileUpdate {
   phone_number?: string;
   age?: number;
   gender?: Gender;
+  reading_language?: string;
 }
 
 export interface ParentPayload {
@@ -97,6 +100,7 @@ export interface ParentPayload {
   daily_call_time: string;
   call_frequency: "daily";
   timezone: string;
+  language: string;
   consent_confirmed: boolean;
 }
 

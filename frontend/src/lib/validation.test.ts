@@ -18,6 +18,7 @@ const parent: Parent = {
   takes_medications: false,
   daily_call_time: "09:00:00",
   timezone: "Asia/Kolkata",
+  language: "ta-IN",
 };
 
 describe("phone numbers", () => {
@@ -53,6 +54,7 @@ describe("parent form", () => {
     assert.equal(payload.phone_number, "+919999900001");
     assert.equal(payload.timezone, "Asia/Kolkata");
     assert.equal(payload.call_frequency, "daily");
+    assert.equal(payload.language, "hi-IN");
     assert.equal(payload.consent_confirmed, true);
   });
 
@@ -62,6 +64,12 @@ describe("parent form", () => {
     assert.equal(values.callTime, "09:00");
     assert.deepEqual(validateParentForm(values, parent), {});
     assert.deepEqual(toParentUpdate(values, parent), {});
+  });
+
+  it("sends the language only when it changes", () => {
+    const values = initialParentForm(parent);
+    assert.equal(values.language, "ta-IN");
+    assert.deepEqual(toParentUpdate({ ...values, language: "bn-IN" }, parent), { language: "bn-IN" });
   });
 
   it("asks for consent again when the phone changes", () => {

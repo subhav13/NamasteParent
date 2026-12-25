@@ -1,3 +1,4 @@
+import { DEFAULT_CALL_LANGUAGE } from "./languages";
 import { DEFAULT_TIME_ZONE, EARLIEST_CALL_TIME } from "./schedule";
 import type { Parent, ParentPayload, ParentUpdate } from "./types";
 
@@ -7,6 +8,7 @@ export interface ParentFormValues {
   phone: string;
   callTime: string;
   timeZone: string;
+  language: string;
   notes: string;
   takesMedicines: boolean;
   consent: boolean;
@@ -36,6 +38,7 @@ export function initialParentForm(parent?: Parent): ParentFormValues {
     phone: parent?.phone_number ?? "+91",
     callTime: parent?.daily_call_time.slice(0, 5) ?? "09:00",
     timeZone: parent?.timezone || DEFAULT_TIME_ZONE,
+    language: parent?.language ?? DEFAULT_CALL_LANGUAGE,
     notes: parent?.medical_context ?? "",
     takesMedicines: parent?.takes_medications ?? false,
     consent: false,
@@ -74,6 +77,7 @@ export function toParentPayload(values: ParentFormValues): ParentPayload {
     daily_call_time: values.callTime,
     call_frequency: "daily",
     timezone: values.timeZone,
+    language: values.language,
     consent_confirmed: values.consent,
   };
 }
@@ -98,5 +102,6 @@ export function toParentUpdate(values: ParentFormValues, original: Parent): Pare
     update.daily_call_time = after.daily_call_time;
   }
   if (after.timezone !== before.timezone) update.timezone = after.timezone;
+  if (after.language !== before.language) update.language = after.language;
   return update;
 }

@@ -2,6 +2,7 @@
 
 import { ArrowLeft, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { languageName } from "@/lib/languages";
 import { DEFAULT_TIME_ZONE } from "@/lib/schedule";
 import type { Parent } from "@/lib/types";
 import { useCallLogs } from "@/lib/useCallLogs";
@@ -38,7 +39,9 @@ export function DetailPane({ parent, refreshKey, onBack, onEdit, onDelete, onCal
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h2 className="break-words text-2xl font-extrabold text-brand-navy">{parent.name}</h2>
-          <p className="text-sm text-slate-600">{parent.phone_number}</p>
+          <p className="text-sm text-slate-600">
+            {parent.phone_number} · Calls in {languageName(parent.language)}
+          </p>
         </div>
         <div className="flex gap-2">
           <button type="button" className={styles.secondary} onClick={onEdit}>
