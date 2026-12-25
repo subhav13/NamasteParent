@@ -1,11 +1,11 @@
 """Request, response and extraction models."""
 
 import re
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
 import pytz
-from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, field_validator
+from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, field_validator, model_validator
 
 from app import languages
 from app.security import passwords
@@ -246,6 +246,50 @@ class CallLogResponse(BaseModel):
     dynamic_reschedule: dict[str, Any] | None = None
     invalid_conversation_retry_scheduled: bool | None = None
     translation: NoteTranslation | None = None
+
+
+DocumentKind = Literal["prescription", "lab_report"]
+Slot = Literal[
+    "before_breakfast",
+    "after_breakfast",
+    "before_lunch",
+    "after_lunch",
+    "before_dinner",
+    "after_dinner",
+    "bedtime",
+]
+
+
+def _check_named(value: str) -> str:
+    value = _check_text(value)
+    if not value:
+        raise ValueError("Every medicine needs a name")
+    return value
+
+
+class ConfirmedMedicine(BaseModel):
+    name: Annotated[str, Field(max_length=100), AfterValidator(_check_named)]
+    strength: Annotated[str, Field(max_length=60), AfterValidator(_check_text)] = ""
+    slots: Annotated[list[Slot], Field(max_length=7)]  # none: never asked about
+    days: Annotated[int, Field(ge=1, le=365)] | None = None  # None: until removed
+
+
+class ConfirmedFollowUp(BaseModel):
+    date: date
+    note: Annotated[str, Field(max_length=120), AfterValidator(_check_text)] = ""
+
+
+class PrescriptionConfirm(BaseModel):
+    """What the family says is right. Nothing else ever reaches a call."""
+
+    medicines: Annotated[list[ConfirmedMedicine], Field(max_length=12)] = []
+    follow_up: ConfirmedFollowUp | None = None
+
+    @model_validator(mode="after")
+    def _not_empty(self):
+        if not self.medicines and not self.follow_up:
+            raise ValueError("There is nothing to confirm")
+        return self
 
 
 class TranslateRequest(BaseModel):

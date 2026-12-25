@@ -60,6 +60,11 @@ async def execute(query):
     return await asyncio.to_thread(query.execute)
 
 
+async def execute_all(statements: list[Statement]) -> None:
+    """Several writes that must all happen, or none of them."""
+    await asyncio.to_thread(backend().batch, statements)
+
+
 async def with_retries(operation: Callable[[], Awaitable[T]], *, patience: float = 0) -> T:
     """Run a critical read or idempotent write, trying a few times.
 
@@ -100,6 +105,8 @@ async def check_connection() -> None:
         await execute(table("parents").select("language").limit(1))
         await execute(table("translation_usage").select("day").limit(1))
         await execute(table("call_translations").select("language").limit(1))
+        await execute(table("care_reminders").select("slots").limit(1))
+        await execute(table("document_usage").select("day").limit(1))
         logger.info(f"[Database] {settings.DB_BACKEND} database is ready.")
     except Exception as e:
         logger.error(
@@ -220,16 +227,37 @@ async def get_translations(user_id: str, call_ids: list[str]) -> dict[str, dict[
 
 
 async def take_translation_allowance(user_id: str, characters: int, limit: int) -> bool:
-    """Count characters against the account's day (UTC). False, and nothing counted, if that
-    would pass the limit. One statement, so requests made at once cannot both slip under it."""
-    count, most = str(characters), str(limit)
-    rows = await _sql(
-        "translation_usage",
+    return await _take_allowance("translation_usage", "characters", user_id, characters, limit)
+
+
+async def take_document_allowance(user_id: str, pages: int, limit: int) -> bool:
+    return await _take_allowance("document_usage", "pages", user_id, pages, limit)
+
+
+async def return_document_allowance(user_id: str, pages: int) -> None:
+    """For pages that were counted and then never read."""
+    await _sql(
+        "document_usage",
         "rpc",
-        "INSERT INTO translation_usage (user_id, day, characters) "
+        "UPDATE document_usage SET pages = max(0, pages - CAST(? AS INTEGER)) "
+        "WHERE user_id = ? AND day = ?",
+        str(pages),
+        user_id,
+        utc_now().date().isoformat(),
+    )
+
+
+async def _take_allowance(name: str, unit: str, user_id: str, amount: int, limit: int) -> bool:
+    """Count an amount against the account's day (UTC). False, and nothing counted, if that
+    would pass the limit. One statement, so requests made at once cannot both slip under it."""
+    count, most = str(amount), str(limit)
+    rows = await _sql(
+        name,
+        "rpc",
+        f"INSERT INTO {name} (user_id, day, {unit}) "
         "SELECT ?, ?, CAST(? AS INTEGER) WHERE CAST(? AS INTEGER) <= CAST(? AS INTEGER) "
-        "ON CONFLICT (user_id, day) DO UPDATE SET characters = characters + excluded.characters "
-        "WHERE characters + excluded.characters <= CAST(? AS INTEGER) RETURNING characters",
+        f"ON CONFLICT (user_id, day) DO UPDATE SET {unit} = {unit} + excluded.{unit} "
+        f"WHERE {unit} + excluded.{unit} <= CAST(? AS INTEGER) RETURNING {unit}",
         user_id,
         utc_now().date().isoformat(),
         count,
@@ -238,6 +266,18 @@ async def take_translation_allowance(user_id: str, characters: int, limit: int) 
         most,
     )
     return bool(rows)
+
+
+async def get_confirmed_reminders(parent_id: str) -> list[dict[str, Any]]:
+    """What a call may bring up: only from documents a family member has confirmed."""
+    return await _sql(
+        "care_reminders",
+        "select",
+        "SELECT r.kind, r.title, r.slots, r.starts_on, r.ends_on FROM care_reminders AS r "
+        "JOIN prescriptions AS p ON p.id = r.prescription_id "
+        "WHERE r.parent_id = ? AND p.status = 'confirmed' ORDER BY p.created_at DESC, r.id",
+        parent_id,
+    )
 
 
 async def soft_delete_parents(column: str, value: str, deleted_by: str) -> None:
