@@ -1,10 +1,192 @@
-# NamasteParent: Day 1 and early Day 2 plan
+# NamasteParent: implementation plan
 
 **Track:** Resolution 06, "Call Family More".
 **Goal:** a judge can clone this repo, add their own keys, and have a Hinglish voice agent call a
 parent on schedule, retry when nobody answers, and show the family a short check-in report.
 
 This repository is a fresh, sanitized port. It carries no git history from any earlier codebase.
+
+## M2.4: Ten Indian languages and Sarvam Translate
+
+**Status: planned, nothing built.** Branch `feat/m2.4-multilang-translate`, PR #2. Older milestones follow below.
+
+**Goal:** a parent is called in their own language, the family reads the check-in in theirs, and a judge can
+try translation in all ten languages without placing a call.
+
+**Why now:** the [hackathon page](https://sarvam.ai/year-end-hackathon) gives 2 points for each Indian language "that
+works in your app", up to 10, and 5 for a fourth product "a feature in your code really uses". Submissions close on 30 December.
+
+### What Sarvam's documentation says
+
+Checked on 25 December 2026. Nothing here has been tried with a real key.
+
+| Fact | What it means for us |
+| --- | --- |
+| [Odia is `or-IN` on realtime speech to text and `od-IN` on the other products we use](https://docs.sarvam.ai/api/getting-started/supported-languages); the wrong one is rejected. | We store `od-IN` and convert it only for Saaras. Passing one code to every product would end every Odia call at once. |
+| Saaras `codemix` writes English words in Latin script and Indian words in their own script. | It stays the mode for all ten languages. |
+| [Bulbul v4 Flash](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/how-to/set-the-language) accepts any voice with any of the ten, and sounds most natural with one built for the language. | One voice per language, below. |
+| Sarvam 105B takes no language setting. It answers in the language of the prompt. | The prompt names the language and its script. |
+| [`POST /translate`](https://docs.sarvam.ai/api-reference/text/translate-text) with `mayura:v1`: these ten plus English, at most 1,000 characters, casual or formal tone. `sarvam-translate:v1`: 2,000 characters, formal only. | `mayura:v1` with `mode: modern-colloquial` for family notes. `SARVAM_TRANSLATE_MODEL` can select the other, which is sent `formal`. |
+| ₹2 per 1,000 characters, 60 requests a minute on the basic plan. | Translate on request, save the result, and limit each account. |
+
+### Languages and voices
+
+`backend/app/languages.py` is the only list in the backend. `frontend/src/lib/languages.ts` repeats code and label, and a
+test compares the two.
+
+| Code | Label in the picker | Respectful "you" | Bulbul v4 Flash voice | Female? |
+| --- | --- | --- | --- | --- |
+| `hi-IN` | हिन्दी (Hindi) | आप | `ishita_enhi_companion` (as today) | yes |
+| `bn-IN` | বাংলা (Bengali) | আপনি | `roopa_bn_conversational` | yes |
+| `ta-IN` | தமிழ் (Tamil) | நீங்கள் | `nila_ta_customer` | by name only |
+| `te-IN` | తెలుగు (Telugu) | మీరు | `sravani_te_companion` | by name only |
+| `mr-IN` | मराठी (Marathi) | तुम्ही | `ishita_mr_conversational` | yes |
+| `gu-IN` | ગુજરાતી (Gujarati) | તમે | `pooja_gu_conversational` | yes |
+| `kn-IN` | ಕನ್ನಡ (Kannada) | ನೀವು | `chaitra_kn_conversation` | by name only |
+| `ml-IN` | മലയാളം (Malayalam) | നിങ്ങൾ | `anagha_ml_companion` | by name only |
+| `pa-IN` | ਪੰਜਾਬੀ (Punjabi) | ਤੁਸੀਂ | `roopa_hi_companion` | yes |
+| `od-IN` | ଓଡ଼ିଆ (Odia) | ଆପଣ | `rashmita_or_companion` | by name only |
+
+- Every ID is in Sarvam's published list. "Yes" means Sarvam lists that speaker as female; the rest must be heard first.
+- **Punjabi** has three speakers of its own, and Sarvam labels none of them female. The companion speaks as a woman, and Sarvam
+  recommended Roopa for Punjabi on Bulbul v3, so we use Roopa's companion voice. `harpreet_pa_narration` is the one to compare.
+- `SARVAM_LANGUAGE` stays the default for a parent with no language, and `SARVAM_TTS_VOICE` now sets the voice of that
+  language only. An `.env` copied from `.env.example` names a Hindi voice, which would otherwise be used for all ten.
+- English is offered for reading, not for calls.
+
+### How it behaves
+
+**The call.** Each parent has a language. It selects the Saaras code, the Bulbul code and voice, the language and script in
+the prompt, and the fixed spoken lines: greeting, recording notice, "your child", and the two apology lines. Hindi keeps
+today's wording. Verbs for the companion herself are feminine where the language marks it (Hindi, Marathi, Gujarati, Punjabi).
+
+**The note.** Sarvam 105B writes every field in English, whatever language was spoken, and so do the live answers and the
+memory note. Scores, the mood emoji and the "chest", "fall" and "breathing" warnings look for English words, so a worry noted in
+Tamil would not be flagged.
+
+**Reading it.** Each family member picks a reading language in Settings; unset means English. After a call is saved, the
+summary and worries are translated into it and stored. Medicine names stay visible in the original facts underneath, the English is
+one click away, and the text is marked as machine translated.
+
+**Talking back.** A "Say it in their language" card on the dashboard turns what the family wants to ask into the parent's
+language, for their own call. It works with no parent and no calls, so it is also the judge's test page.
+
+### Storage
+
+- `parents.language` and `users.reading_language`: new `TEXT` columns that may be empty. The API always returns a real code.
+- `call_translations`: call, language, summary, worries, time; one row per call and language, deleted with the call.
+- **Existing databases** need a real upgrade: `CREATE TABLE IF NOT EXISTS` skips a table that exists (#16). `apply_schema` will
+  read `PRAGMA table_info` and run `ALTER TABLE ... ADD COLUMN` for what is missing. A SQLite file is upgraded at
+  startup; D1 with `python -m app.migrate`, **before** the new version starts. The old version still works on the new schema.
+
+### API
+
+All need a sign-in. Languages are checked against the list, and anything else is 422.
+
+| Endpoint | Behaviour |
+| --- | --- |
+| `POST`, `PUT /api/parents` | Accept `language`. Changing it is not a schedule change and uses none of the weekly allowance. |
+| `GET`, `PATCH /api/user/profile` | Include `reading_language` |
+| `POST /api/translate` | `text` (1 to 1,000 characters), `source_language`, `target_language`: returns `translated_text`. Stores nothing. |
+| `POST /api/parents/{id}/logs/{log_id}/translation` | `language`: returns the saved translation, or makes and saves it. Same ownership rule as recordings; 404 without a summary. |
+| `GET /api/parents`, `GET .../logs` | Each call includes its saved translation in the reader's language, if there is one |
+
+`backend/app/services/sarvam_translate.py` makes the request with `httpx` and the `api-subscription-key` header.
+
+| Problem | Answer |
+| --- | --- |
+| No `SARVAM_API_KEY` | 503, "Translation is not set up on this server." Nothing is sent. |
+| Timeout (10 s), no connection, 429, 5xx, empty or unreadable answer | 503, "Translation is busy. Please try again in a minute." No automatic retry. |
+| 400, 402, 403, 422 from Sarvam | 503, "Translation is not available right now." The status is logged, never the text. |
+| Over `MAX_DAILY_TRANSLATED_CHARS_PER_USER` (default 20,000, about ₹40) | 429. Saved translations stay free, and translation after a call is not counted. |
+| Same source and target | The text comes back unchanged. Nothing is sent. |
+
+Sarvam's 403 is never passed on, and nothing here returns 401, which signs the dashboard out. A failed translation after a call
+changes nothing else: the call is already saved, and the English note is shown with a button to try again.
+
+### Problems found while planning
+
+Scored with the review rule at the end of this file.
+
+| Problem | Often × bad | Action |
+| --- | --- | --- |
+| Existing databases do not gain new columns, so adding a parent fails | 10 × 8 | Commit 1 |
+| Odia sent to Saaras as `od-IN` | 10 × 8 on Odia calls | Commit 2 |
+| Worries written in another language miss the warning words | 5 × 7 | Commit 3 |
+| The voice in an existing `.env` replaces all ten | 9 × 3 | Commit 2 |
+| **Affects Hindi today:** the voice SDK does not see `।` as the end of a sentence. In Hindi, Bengali, Punjabi and Odia, speech starts only when the whole reply is written. The other six are fine. Seen by running the SDK's own splitter; the delay is not measured. | 9 × 1 | Commit 2 |
+| "Do not record" is recognised only in Hindi and English. The model also checks, and recording is off by default. | 1 × 7 | Commit 2 |
+| Network announcements are recognised only in Hindi and English | 2 × 2 | Filed as #32 |
+| "Too short" counts words, and some languages say much in one or two | 1 × 3 | Filed as #33 |
+
+### Commits
+
+Each passes the backend tests on SQLite and the D1 stand-in, the frontend checks and the safety scan, and leaves the app working.
+
+1. **`feat: store a language for each parent and reader`**: `languages.py`, schema, upgrade step, column lists, startup check, parent and
+   profile API.
+   *Check:* a database made from the M2.3 schema gains the columns, keeps its rows, and matches a new one; running it twice is harmless;
+   an unknown code is 422; an empty language follows `SARVAM_LANGUAGE`.
+2. **`feat: speak the parent's language on calls`**: prompt, fixed lines, `sarvam_bot.py`, `sarvam_services.py`, the Gemini fallback's language,
+   sentence ends, "do not record" phrases.
+   *Check:* one full pipeline test per language against a stand-in that refuses any code or voice missing from a saved copy of
+   Sarvam's list. Odia goes out as `or-IN` to Saaras and `od-IN` to Bulbul. Fixed lines are in the right script, with the name filled in. The first
+   sentence is spoken before the reply ends in all ten. Hindi wording is unchanged.
+3. **`feat: write check-in notes in English`**: prompts in `summarize.py` and `memory_service.py`, and the tool descriptions.
+   *Check:* the requests name the call's language and ask for English; existing score tests pass unchanged.
+4. **`feat: add Sarvam Translate`**: `sarvam_translate.py`, its router, settings, daily limit.
+   *Check:* exact request for both models; every row of the problem table; no text or key in the logs; no request for the same language.
+5. **`feat: translate check-in notes for the family`**: `call_translations`, the step after a call, the call endpoint, call lists.
+   *Check:* a second read sends nothing; another user gets 403; a failed translation leaves the call completed; deleting the account
+   removes the rows.
+6. **`feat: choose languages on the dashboard`**: picker in the parent form, label on the parent, reading language in Settings.
+   *Check:* unit tests for labels, payload and "only what changed"; the list matches the backend's.
+7. **`feat: translate on the dashboard`**: the "Say it in their language" card, translated notes with "Show original", "Read in…" on a call.
+   *Check:* unit tests for the states (loading, failed, not set up); translated text carries its `lang`; works by keyboard and on a phone.
+8. **`docs: ten languages and four Sarvam products`**: README, privacy page, landing page, `.env.example`.
+   *Check:* the README opens with "10 Indian languages" and "4 Sarvam AI products", with a table of each: all ten names and codes, and Saaras,
+   Sarvam 105B, Bulbul and **Mayura / Sarvam Translate** with model, file and feature. The D1 upgrade order is explained.
+9. **`test: verify languages and translation`**: new feature page and legs in the verification skill, and the live check below.
+   *Check:* a full `verify.py run` and `negative_controls.py`. This also covers the run still owed for the last two M2.3 fixes.
+
+| New leg | Proves |
+| --- | --- |
+| `voice-ten-languages` | A call in each language, with the right codes, voice and script |
+| `api-older-database-upgrade` | An M2.3 database starts, keeps its data and accepts a language |
+| `api-languages` | Set, change and refuse a language; reading language; ownership |
+| `api-translate` | Real app, stand-in Sarvam: success, saved result, daily limit, no key, outage, no sign-in |
+| `ui-languages-and-translate` | Add a Tamil-speaking parent, translate a sentence, read a note in Bengali, see a clear message when it fails |
+
+Negative controls, each of which must make its leg fail: Odia sent unconverted; no upgrade step; no ownership check on a call's
+translation; no daily limit.
+
+**Live check (opt-in):** `python scripts/check_languages_live.py` uses the maintainer's own key. For each language it translates one sentence,
+speaks the greeting to an audio file outside Git, sends that audio to Saaras and prints what it heard. It costs a few rupees, never dials
+anyone and never runs in CI. If it is not run, the README says so.
+
+If time runs short, commits 1, 2, 4, 6, 7 (the card alone) and 8 carry both goals. Do not cut 3 while 2 is in.
+
+### Done when
+
+- A parent can be saved, shown and called in each of the ten languages, proved leg by leg against the stand-in.
+- A judge with only a Sarvam key can sign up and translate between any two of the ten on the dashboard. Without a key they see why not.
+- An M2.3 database upgrades without losing a row, on SQLite and on the D1 stand-in.
+- CI passes with no keys, the safety scan is clean, and `verify.py run` passes on the clean commit.
+- The live check has been run, or is reported as not run.
+- Then: a fourth code review, appended to `docs/REVIEW.md`.
+
+### Decisions for the maintainer
+
+Work can start on the defaults.
+
+1. **Who checks the wording and voices?** The greeting tells a parent they are talking to an AI, so it must be right. *Default: ship the
+   drafts, and have the README name the languages a fluent speaker has checked.* The voices can be heard on
+   [Sarvam's page](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/voices) without a key.
+2. **Translate the family's notes before the companion reads them?** *Default: no.* Sarvam 105B reads them as typed, and a mistranslated
+   medicine name would be spoken to the parent.
+3. **Is 20,000 characters a day per account right?** *Default: yes*, because anyone with an account spends the host's credit.
+
+**Not in this milestone:** translating whole transcripts, a dashboard whose own labels are translated, and changing language during a call.
 
 ## Architecture
 
