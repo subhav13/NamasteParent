@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     SARVAM_EXTRACTION_MODEL: str = "sarvam-105b"
     SARVAM_TTS_MODEL: str = "bulbul:v4-flash"
     SARVAM_TTS_VOICE: str = "ishita_enhi_companion"
+    SARVAM_TRANSLATE_MODEL: Literal["mayura:v1", "sarvam-translate:v1"] = "mayura:v1"
+    SARVAM_TRANSLATE_URL: str = "https://api.sarvam.ai/translate"
+    # Characters each account may have translated on request in a day: each one is billed.
+    MAX_DAILY_TRANSLATED_CHARS_PER_USER: int = 20000
 
     GEMINI_API_KEY: Optional[str] = None
     GEMINI_VOICE_MODEL: str = "models/gemini-3.1-flash-live-preview"

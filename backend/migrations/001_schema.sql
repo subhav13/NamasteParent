@@ -110,6 +110,14 @@ CREATE TABLE IF NOT EXISTS parent_daily_metrics (
     UNIQUE (parent_id, date)
 ) STRICT;
 
+-- Characters each account has had translated on request, by UTC day: the daily limit.
+CREATE TABLE IF NOT EXISTS translation_usage (
+    user_id    TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    day        TEXT NOT NULL CHECK (day GLOB '????-??-??'),
+    characters INTEGER NOT NULL,
+    PRIMARY KEY (user_id, day)
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS system_controls (
     id                     TEXT PRIMARY KEY NOT NULL CHECK (id = 'communications'),
     communications_stopped INTEGER NOT NULL DEFAULT 0 CHECK (communications_stopped IN (0, 1)),

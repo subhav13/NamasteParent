@@ -44,6 +44,13 @@ def _check_reading_language(value: str) -> str:
     return value
 
 
+def _check_not_blank(value: str) -> str:
+    value = _check_text(value)
+    if not value:
+        raise ValueError("There is nothing to translate")
+    return value
+
+
 CallLanguage = Annotated[str, AfterValidator(_check_call_language)]
 ReadingLanguage = Annotated[str, AfterValidator(_check_reading_language)]
 Phone = Annotated[str, Field(pattern=r"^\+[1-9]\d{7,14}$")]
@@ -226,3 +233,13 @@ class CallLogResponse(BaseModel):
     social_isolation_check: str | None = None
     dynamic_reschedule: dict[str, Any] | None = None
     invalid_conversation_retry_scheduled: bool | None = None
+
+
+class TranslateRequest(BaseModel):
+    text: Annotated[str, Field(min_length=1, max_length=1000), AfterValidator(_check_not_blank)]
+    source_language: ReadingLanguage
+    target_language: ReadingLanguage
+
+
+class Translation(BaseModel):
+    translated_text: str

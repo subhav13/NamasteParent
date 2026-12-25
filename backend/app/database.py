@@ -97,6 +97,7 @@ async def check_connection() -> None:
         await execute(table("user_credentials").select("token_version").limit(1))
         await execute(table("users").select("reading_language").limit(1))
         await execute(table("parents").select("language").limit(1))
+        await execute(table("translation_usage").select("day").limit(1))
         logger.info(f"[Database] {settings.DB_BACKEND} database is ready.")
     except Exception as e:
         logger.error(
@@ -193,6 +194,27 @@ async def increment_parent_call_count(parent_id: str, context: str) -> None:
         encode("last_call_at", utc_now()),
         parent_id,
     )
+
+
+async def take_translation_allowance(user_id: str, characters: int, limit: int) -> bool:
+    """Count characters against the account's day (UTC). False, and nothing counted, if that
+    would pass the limit. One statement, so requests made at once cannot both slip under it."""
+    count, most = str(characters), str(limit)
+    rows = await _sql(
+        "translation_usage",
+        "rpc",
+        "INSERT INTO translation_usage (user_id, day, characters) "
+        "SELECT ?, ?, CAST(? AS INTEGER) WHERE CAST(? AS INTEGER) <= CAST(? AS INTEGER) "
+        "ON CONFLICT (user_id, day) DO UPDATE SET characters = characters + excluded.characters "
+        "WHERE characters + excluded.characters <= CAST(? AS INTEGER) RETURNING characters",
+        user_id,
+        utc_now().date().isoformat(),
+        count,
+        count,
+        most,
+        most,
+    )
+    return bool(rows)
 
 
 async def soft_delete_parents(column: str, value: str, deleted_by: str) -> None:

@@ -39,6 +39,7 @@ COLUMNS = {
         "coverage_score", "report_state",
     ),
     "system_controls": ("id", "communications_stopped", "reason", "updated_at", "updated_by"),
+    "translation_usage": ("user_id", "day", "characters"),
 }
 TIMESTAMPS = frozenset({
     "deleted_at", "consent_confirmed_at", "reschedule_window_start", "next_call_at",
