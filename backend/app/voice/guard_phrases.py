@@ -19,7 +19,7 @@ class Phrases(NamedTuple):
     next_dose: str
     hold: str  # said with next_dose: wait, ask first, or do not take
     ask_first: str  # "having asked": before the take, it is the advice we want
-    noting: str  # the companion says it is writing something down
+    noting: str  # the companion says it is writing something down ("call record" is the recording)
     medicine: str  # a medicine, a dose, or having forgotten one
     other: str  # something else one takes: a meal, water, rest, care
     leaving: str  # the parent says goodbye, or that they are off to eat
@@ -39,7 +39,7 @@ PHRASES = {
         next_dose=r"(?:अगली|अगला|अगले|आगे\s+की|next)\s+(?:वाली\s+)?(?:गोली|दवा|दवाई|खुराक|dose|tablet)",
         hold=r"(?:मत|न|ना|नहीं)\s+(?:लें|लीजि|लेना|लो)|पूछ|रुक|इंतज़ार|इंतजार|wait|छोड़|skip",
         ask_first=r"पूछ\s*कर|पूछने\s+(?:के\s+बाद|से\s+पहले)|पूछ[^।]*?(?:फिर|तब|उसके\s+बाद)",
-        noting=r"(?:note|record|नोट|रिकॉर्ड|दर्ज)\s+(?:मैं\s+|भी\s+)?(?:कर|डाल|रख)\s*"
+        noting=r"(?<!call )(?:note|record|नोट|रिकॉर्ड|दर्ज)\s+(?:मैं\s+|भी\s+)?(?:कर|डाल|रख)\s*"
         r"(?:लेती|लेता|रही|रहा|लिया|ली(?![ा-ौ])|लूँ|लूं|देती|देता|दिया|दूँ|दूं|रखती)"
         r"|लिख\s+(?:लेती|लेता|लिया|रही|ली(?![ा-ौ]))",
         medicine=r"गोली|दवा|दवाई|dose|खुराक|tablet|medicine|भूल|insulin|capsule|(?<![a-z])BP",
@@ -64,7 +64,7 @@ PHRASES = {
         next_dose=r"(?:அடுத்த|next)\s+(?:dose|டோஸ்|மாத்திரை|வேளை|tablet|மருந்)",
         hold=r"வேண்டாம்|ாதீங்க|ாதீர்கள்|கேட்ட|காத்திரு|wait|விட்டு|skip",
         ask_first=r"கேட்டு(?:ட்டு|விட்டு|க்கிட்டு)|கேட்ட\s*(?:பிறகு|பின்|அப்புறம்)|கேட்காம",
-        noting=r"(?:note|record|நோட்|ரெக்கார்ட்|பதிவு|குறிச்சு|குறித்துக்)\s*"
+        noting=r"(?<!call )(?:note|record|நோட்|ரெக்கார்ட்|பதிவு|குறிச்சு|குறித்துக்)\s*"
         r"(?:பண்ண|பண்ணி|செய்|எடுத்து|வச்ச|வெச்ச|வைத்து|எழுதி)?\S*?(?:றேன்|வேன்|டேன்)",
         medicine=r"மாத்திரை|மருந்|tablet|medicine|dose|(?<![a-z])BP|மறந்|மறதி|insulin",
         other=r"(?:சாப்பாடு|உணவு|breakfast|lunch|dinner)(?!க்)|தண்ணீர்|தண்ணி|ஓய்வு|rest|உடம்ப|கவனம",
@@ -83,7 +83,7 @@ PHRASES = {
         hold=r"(?:ଖାଆନ୍ତୁ|ଖାଇବେ|ନିଅନ୍ତୁ|ନେବେ)\s+ନାହିଁ|ପଚାରି|ଅପେକ୍ଷା|wait|ଛାଡ|skip",
         ask_first=r"ପଚାରି\s+(?!ନିଅ|ନେ|ବୁଝ|ଦିଅ)|ପଚାରିବା\s+(?:ପରେ|ପୂର୍ବରୁ)|ପଚାରିସାରି"
         r"|ପଚାରି\s+(?:ନିଅ|ନେବା)\S*[^।]*?(?:ତାପରେ|ତା'ପରେ|ପରେ)",
-        noting=r"(?:note|record|ନୋଟ୍?|ରେକର୍ଡ|ଲେଖି)\s*(?:କରି\s*)?"
+        noting=r"(?<!call )(?:note|record|ନୋଟ୍?|ରେକର୍ଡ|ଲେଖି)\s*(?:କରି\s*)?"
         r"(?:ଦେଉଛି|ନେଉଛି|ରଖୁଛି|ରଖିଲି|କରୁଛି|କଲି|ଦେଲି|ନେଲି|ଦେବି|ନେବି|ରଖିବି)",
         medicine=r"ଔଷଧ|ବଟିକା|tablet|medicine|dose|(?<![a-z])BP|ଭୁଲି|insulin",
         other=r"(?:ଜଳଖିଆ|ଖାଦ୍ୟ|breakfast|lunch|dinner)(?!\s+ପରେ)|ଭାତ|ପାଣି|ଯତ୍ନ|ବିଶ୍ରାମ|rest",
@@ -104,7 +104,7 @@ PHRASES = {
         ask_first=r"(?:জিজ্ঞেস|জিজ্ঞাসা)\s+করে(?!\s*(?:নিন|নেবেন|দেখুন))"
         r"|(?:জিজ্ঞেস|জিজ্ঞাসা)\s+(?:করার|করবার)\s+(?:পর|আগে)"
         r"|(?:জিজ্ঞেস|জিজ্ঞাসা)[^।]*?(?:তারপর|তার\s+পরে)",
-        noting=r"(?:note|record|নোট|লিখে)\s*(?:করে\s*)?"
+        noting=r"(?<!call )(?:note|record|নোট|লিখে)\s*(?:করে\s*)?"
         r"(?:নিচ্ছি|রাখছি|রাখলাম|নিলাম|নিয়েছি|রেখেছি|দিচ্ছি|করছি|রাখি|রাখব)",
         medicine=r"ওষুধ|বড়ি|ট্যাবলেট|tablet|medicine|dose|ডোজ|(?<![a-z])BP|ভুলে|insulin",
         other=r"(?:নাস্তা|খাবার|breakfast|lunch|dinner)(?!\s+পরে)|ভাত|জল|পানি|যত্ন|খেয়াল"
@@ -122,7 +122,7 @@ PHRASES = {
         hold=r"(?:వేసు|తీసు)(?:కోవద్దు|కోకండి)|అడిగ|ఆగండి|wait|వదిలే|skip",
         ask_first=r"అడిగి(?!\s*(?:తెలుసుకో|చూడ))|అడిగిన\s+(?:తర్వాత|తరువాత)|అడగకుండా"
         r"|అడగండి[^।]*?(?:తర్వాత|అప్పుడు)",
-        noting=r"(?:note|record|నోట్|రికార్డ్|రాసు)\s*(?:చేసు)?\S*?"
+        noting=r"(?<!call )(?:note|record|నోట్|రికార్డ్|రాసు)\s*(?:చేసు)?\S*?"
         r"(?:కుంటున్నాను|కుంటాను|స్తున్నాను|శాను)",
         medicine=r"మాత్ర|మందు|tablet|medicine|dose|(?<![a-z])BP|మర్చి|మరచి|insulin",
         other=r"(?:tiffin|భోజనం|breakfast|lunch|dinner)(?!\s+తర్వాత)|నీళ్ళు|నీరు|విశ్రాంతి"
@@ -140,7 +140,7 @@ PHRASES = {
         next_dose=r"(?:पुढची|पुढील|पुढचा|next)\s+(?:गोळी|औषध|dose|tablet)",
         hold=r"(?:घेऊ|खाऊ)\s+(?:नका|नये)|विचार|थांब|wait|सोडून|skip",
         ask_first=r"विचारून(?!\s+घ्या)|विचारून\s+घ्या[^।]*?(?:मग|नंतर)|विचारल्या(?:नंतर|शिवाय|वर)",
-        noting=r"(?:note|record|नोंद)\s*(?:करून\s*)?(?:करते|केली|घेते|ठेवते|करत\s+आहे)"
+        noting=r"(?<!call )(?:note|record|नोंद)\s*(?:करून\s*)?(?:करते|केली|घेते|ठेवते|करत\s+आहे)"
         r"|(?:टिपून|लिहून)\s+(?:घेते|ठेवते)",
         medicine=r"गोळी|औषध|tablet|medicine|dose|(?<![a-z])BP|विसर|insulin",
         other=r"(?:जेवण|नाश्ता|breakfast|lunch|dinner)(?!ानंतर|\s+झाल्यावर)|पाणी|आराम|काळजी",
@@ -157,7 +157,7 @@ PHRASES = {
         next_dose=r"(?:આગળની|હવે\s+પછીની|પછીની|બીજી|next)\s+(?:dose|ડોઝ|ગોળી|દવા|tablet)",
         hold=r"(?<![઀-૿])(?:ન|ના)\s+(?:લો|લેશો)|લેશો\s+નહીં|પૂછ|રાહ|wait|છોડ|skip",
         ask_first=r"પૂછીને|પૂછ્યા\s+(?:પછી|વગર|પહેલાં)|(?:પૂછો|પૂછી\s+(?:લો|લેજો))[^।]*?(?:પછી|ત્યાર)",
-        noting=r"(?:note|record|નોંધી?)\s*(?:કરી\s*)?(?:લઉં|લઉ|લીધ|રાખું|રાખી|કરું|કરી\s+રહી)",
+        noting=r"(?<!call )(?:note|record|નોંધી?)\s*(?:કરી\s*)?(?:લઉં|લઉ|લીધ|રાખું|રાખી|કરું|કરી\s+રહી)",
         medicine=r"દવા|ગોળી|tablet|medicine|dose|ડોઝ|(?<![a-z])BP|ભૂલ|insulin",
         other=r"(?:નાસ્તો|જમવાનું|breakfast|lunch|dinner)(?!\s+પછી)|ખાવાનું|પાણી|ધ્યાન|કાળજી|આરામ",
         leaving=r"આવજો|નમસ્તે|bye|જમવા|જાઉં\s+છું",
@@ -173,7 +173,7 @@ PHRASES = {
         next_dose=r"(?:ಮುಂದಿನ|next)\s+(?:dose|ಡೋಸ್|ಮಾತ್ರೆ|ಔಷಧ|tablet)",
         hold=r"ಬೇಡಿ|ಕೇಳಿ|ಕಾಯಿರಿ|wait|ಬಿಟ್ಟು|skip",
         ask_first=r"ಕೇಳಿ,?\s+(?:ನಂತರ|ಆಮೇಲೆ)|ಕೇಳಿದ\s+(?:ನಂತರ|ಮೇಲೆ)|ಕೇಳಿಕೊಂಡು|ಕೇಳದೆ",
-        noting=r"(?:note|record|ನೋಟ್|ರೆಕಾರ್ಡ್|ಬರೆದು)\s*(?:ಮಾಡಿ)?\s*(?:ಮಾಡ್)?\S*?"
+        noting=r"(?<!call )(?:note|record|ನೋಟ್|ರೆಕಾರ್ಡ್|ಬರೆದು)\s*(?:ಮಾಡಿ)?\s*(?:ಮಾಡ್)?\S*?"
         r"(?:ಕೊಳ್ಳುತ್ತೇನೆ|ಕೊಳ್ತೀನಿ|ಕೊಂಡಿದ್ದೇನೆ|ಕೊಂಡೆ|ತ್ತಿದ್ದೇನೆ|ತ್ತೇನೆ|ತೀನಿ)",
         medicine=r"ಮಾತ್ರೆ|ಔಷಧ|tablet|medicine|dose|(?<![a-z])BP|ಮರೆ|insulin",
         other=r"(?:ತಿಂಡಿ|ಊಟ|breakfast|lunch|dinner)(?!ಯ\s+ನಂತರ|ದ\s+ನಂತರ)|ನೀರು|ಆರೋಗ್ಯ|ವಿಶ್ರಾಂತಿ"
@@ -190,7 +190,7 @@ PHRASES = {
         next_dose=r"(?:അടുത്ത|next)\s+(?:dose|ഡോസ്|ഗുളിക|മരുന്ന്|tablet)",
         hold=r"കഴിക്കരുത്|എടുക്കരുത്|വേണ്ട|ചോദി|കാത്തി|wait|ഒഴിവാ|skip",
         ask_first=r"ചോദിച്ചിട്ട്|ചോദിച്ച\s*ശേഷം|ചോദിക്കാതെ",
-        noting=r"(?:note|record|നോട്ട്|രേഖ|കുറിച്ചു)\s*\S*?"
+        noting=r"(?<!call )(?:note|record|നോട്ട്|രേഖ|കുറിച്ചു)\s*\S*?"
         r"(?:വെക്കുന്നു|വെക്കാം|ചെയ്യുന്നു|ചെയ്തു|ചെയ്യാം|എടുക്കുന്നു|പ്പെടുത്തുന്നു|പ്പെടുത്താം)",
         medicine=r"ഗുളിക|മരുന്ന|tablet|medicine|dose|(?<![a-z])BP|മറന്ന|മറന്നു|insulin",
         other=r"(?:ഭക്ഷണം|breakfast|lunch|dinner)(?!\s*(?:കഴിഞ്ഞ|ശേഷം))|ചോറ്|വെള്ളം|വിശ്രമ|ആരോഗ്യം",
@@ -207,7 +207,7 @@ PHRASES = {
         hold=r"(?:ਨਾ|ਨਹੀਂ)\s+(?:ਲਓ|ਲਵੋ)|ਪੁੱਛ|ਉਡੀਕ|wait|ਛੱਡ|skip",
         ask_first=r"ਪੁੱਛ\s+ਕੇ|ਪੁੱਛਣ\s+ਤੋਂ\s+ਬਾਅਦ|ਪੁੱਛੇ\s+ਬਿਨਾ"
         r"|(?:ਪੁੱਛੋ|ਪੁੱਛ\s+ਲਓ)[^।]*?(?:ਫਿਰ|ਫੇਰ|ਉਸ\s+ਤੋਂ\s+ਬਾਅਦ)",
-        noting=r"(?:note|record|ਨੋਟ|ਦਰਜ)\s+(?:ਮੈਂ\s+)?ਕਰ\s*"
+        noting=r"(?<!call )(?:note|record|ਨੋਟ|ਦਰਜ)\s+(?:ਮੈਂ\s+)?ਕਰ\s*"
         r"(?:ਲਿਆ|ਲਈ|ਲੈਂਦੀ|ਲੈਂਦਾ|ਰਹੀ|ਦਿੰਦੀ|ਦਿੱਤਾ|ਲਵਾਂ)|ਲਿਖ\s+(?:ਲਿਆ|ਲੈਂਦੀ|ਲਈ)",
         medicine=r"ਦਵਾਈ|ਗੋਲੀ|tablet|medicine|dose|(?<![a-z])BP|ਭੁੱਲ|insulin",
         other=r"(?:ਨਾਸ਼ਤਾ|ਖਾਣਾ|breakfast|lunch|dinner)(?!\s+ਤੋਂ)|ਰੋਟੀ|ਪਾਣੀ|ਆਰਾਮ|ਖਿਆਲ|ਧਿਆਨ",
