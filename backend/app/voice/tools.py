@@ -41,8 +41,9 @@ TOOLS = ToolsSchema(
         FunctionSchema(
             name="schedule_busy_callback",
             description=(
-                "Schedule a call back when the parent is busy or asks to talk later. "
-                "If they gave no time, ask when to call first."
+                "Schedule a call back, only when the parent asks to be called later or cannot "
+                "talk now. If they gave no time, ask when to call first. "
+                "Not for a parent who has talked and is saying goodbye."
             ),
             properties={
                 "delay_minutes": {"type": "integer", "description": "Minutes from now, 5 to 120."},

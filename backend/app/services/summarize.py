@@ -1,8 +1,9 @@
 """Turn a call transcript into the family's check-in report."""
 
-from typing import Literal
+import re
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, create_model
+from pydantic import AfterValidator, BaseModel, Field, create_model
 
 from app import languages
 from app.schemas import HealthReport
@@ -27,9 +28,26 @@ _ALIASES = {
 }
 
 
+# At least one is in any two English sentences about a person, and none is a word of Hindi or
+# another Indian language written in Latin letters ("the", "is" and "to" all are).
+_ENGLISH_WORDS = frozenset(
+    "and she he's they has had her his was were with for from of not did does feels feeling "
+    "felt said says mentioned reported took slept ate well".split()
+)
+
+
+def _check_english(text: str) -> str:
+    """Now and then the model answers in the call's language, which the family may not read."""
+    letters = [c for c in text if c.isalpha()]
+    foreign = sum(c.isascii() for c in letters) < len(letters) / 2
+    if foreign or _ENGLISH_WORDS.isdisjoint(re.findall(r"[a-z']+", text.lower())):
+        raise ValueError("The summary must be in English.")
+    return text
+
+
 class HealthSummarySchema(HealthReport):
-    # An empty summary is a failed attempt, so it is tried again.
-    summary: str = Field(
+    # An empty summary, or one in another script, is a failed attempt, so it is tried again.
+    summary: Annotated[str, AfterValidator(_check_english)] = Field(
         min_length=20, description="Two factual sentences about the parent, for the family"
     )
     explicit_recording_refusal: bool = Field(
@@ -44,11 +62,19 @@ class MedicineAnswer(BaseModel):
     )
 
 
+# Asked for a number, the model nearly always left it at 0, and once gave 7 out of 5.
+_GRADES = {"very poor": 1, "poor": 2, "okay": 3, "good": 4, "very good": 5, "not mentioned": 0}
+Grade = Literal["very poor", "poor", "okay", "good", "very good", "not mentioned"]
+_GRADED = {
+    "mood_score": ("mood_grade", "How the parent's mood was, from what they said"),
+    "sleep_score": ("sleep_grade", "How well the parent slept, from what they said"),
+}
 _MEDICINE_FIELDS = ("medicine_status", "medicines_taken", "medicines_pending")
 
 
 def _extraction_fields() -> dict:
-    """The report's fields, with one answer per medicine in place of the three medicine fields.
+    """The report's fields, with words for the two scores, and one answer per medicine in place
+    of the three medicine fields.
 
     Asked for those three directly, the model often called a medicine that was taken pending.
     The order matters: with `medicines` first or last, live replies lost the medicines, and
@@ -59,6 +85,9 @@ def _extraction_fields() -> dict:
         if name == _MEDICINE_FIELDS[0]:
             description = "Every medicine or supplement the parent was asked about and answered"
             fields["medicines"] = (list[MedicineAnswer], Field(description=description))
+        elif name in _GRADED:
+            grade, description = _GRADED[name]
+            fields[grade] = (Grade, Field("not mentioned", description=description))
         elif name not in _MEDICINE_FIELDS:
             fields[name] = (field.annotation, field)
     return fields
@@ -70,9 +99,12 @@ ExtractedReport = create_model("HealthSummarySchema", **_extraction_fields())
 
 def to_report(extracted: BaseModel) -> HealthSummarySchema:
     found = extracted.model_dump()
-    medicines = found.pop("medicines")
-    taken = [m["name"] for m in medicines if m["answer"] == "took it"]
-    pending = [m["name"] for m in medicines if m["answer"] in ("forgot it", "will take it later")]
+    for score, (grade, _) in _GRADED.items():
+        found[score] = _GRADES[found.pop(grade)]
+    # The last answer about a medicine is the one that counts.
+    medicines = {m["name"]: m["answer"] for m in found.pop("medicines")}
+    taken = [name for name, answer in medicines.items() if answer == "took it"]
+    pending = [n for n, answer in medicines.items() if answer in ("forgot it", "will take it later")]
     if taken:
         status = "taken" if len(taken) == len(medicines) else "partial"
     elif pending:

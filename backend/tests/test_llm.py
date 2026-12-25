@@ -95,7 +95,8 @@ async def test_sarvam_request_shape(sarvam):
 async def test_the_report_may_not_leave_anything_out(sarvam):
     """Left optional, live replies skipped the parent's pain or the whole summary."""
     requests, replies = sarvam
-    empty, full = {"summary": "", "medicines": []}, {"summary": NOTE, "medicines": []}
+    empty = {"summary": "", "medicines": []}
+    full = {**empty, "summary": NOTE}
     replies.extend([(200, json.dumps(empty)), (200, json.dumps(full))])
     report = await summarize_transcript(
         "User: knee pain",
@@ -109,6 +110,59 @@ async def test_the_report_may_not_leave_anything_out(sarvam):
     assert schema["required"] == list(ExtractedReport.model_fields)
     assert "concerns" in schema["required"] and schema["properties"]["summary"]["minLength"] == 20
     assert '"default"' not in json.dumps(schema)
+    assert {"mood_grade", "sleep_grade"} <= set(schema["required"])
+
+
+GRADES = {"mood_grade": "good", "sleep_grade": "not mentioned"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "foreign",
+    [
+        "Sunita जी ठीक आहेत आणि रात्री चांगली झोप घेतली.",
+        "Sunita ji aaj bahut khush hain aur subah apni poti se phone par baat ki.",
+    ],
+)
+async def test_a_note_in_the_call_language_is_tried_again(sarvam, foreign):
+    """Seen in live calls: the family may not read it, and it is then translated as if it were
+    English."""
+    requests, replies = sarvam
+    english = "Sunita जी slept well. No pain."
+    replies += [
+        (200, json.dumps({"summary": s, "medicines": [], **GRADES})) for s in (foreign, english)
+    ]
+    report = await summarize_transcript(
+        "User: ठीक आहे",
+        parent_name="Sunita",
+        child_name="",
+        medical_context="",
+        accepted_metrics={},
+        language="mr-IN",
+    )
+    assert report.summary == english and len(requests) == 2
+
+
+def test_scores_come_from_words():
+    """Asked for numbers, live replies left both at 0 in 6 calls of 7, and once said 7 of 5."""
+    assert not {"mood_score", "sleep_score"} & set(ExtractedReport.model_fields)
+    found = ExtractedReport(
+        summary=NOTE, medicines=[], mood_grade="very good", sleep_grade="very poor"
+    )
+    report = to_report(found)
+    assert (report.mood_score, report.sleep_score) == (5, 1)
+    report = to_report(ExtractedReport(summary=NOTE, medicines=[], **GRADES))
+    assert (report.mood_score, report.sleep_score) == (4, 0)
+
+
+def test_a_medicine_mentioned_twice_is_counted_once():
+    medicines = [
+        {"name": "BP tablet", "answer": "will take it later"},
+        {"name": "BP tablet", "answer": "took it"},
+    ]
+    report = to_report(ExtractedReport(summary=NOTE, medicines=medicines, **GRADES))
+    assert (report.medicines_taken, report.medicines_pending) == (["BP tablet"], [])
+    assert report.medicine_status == "taken"
 
 
 @pytest.mark.parametrize(
