@@ -99,7 +99,7 @@ async def test_the_clock_of_the_call_is_applied_to_the_saved_note(
 @pytest.mark.parametrize(
     "given, status, score",
     [
-        ((("Calcium", "lunch", "forgot it"),), "pending", 0.0),
+        ((("Calcium", "lunch", "forgot it"),), "missed", 0.0),
         (
             (("Calcium", "lunch", "forgot it"), ("Metformin", "dinner", "took it")),
             "partial",
@@ -134,6 +134,27 @@ def test_two_calls_keep_one_answer_for_each_dose():
         ("Calcium", "lunch", "forgot it"), ("metformin", "breakfast", "took it")
     )
     assert medication_score(merged) == 0.5
+
+
+@pytest.mark.parametrize(
+    "morning,evening,status,score",
+    [
+        # Taken after all: the same dose, or a call that did not say which one it meant.
+        (("dinner", "forgot it"), ("dinner", "took it"), "taken", 1.0),
+        (("dinner", "forgot it"), ("not said", "took it"), "taken", 1.0),
+        (("not said", "took it"), ("dinner", "forgot it"), "missed", 0.0),
+        # Two doses: taking one does not take back having forgotten the other.
+        (("breakfast", "forgot it"), ("dinner", "took it"), "partial", 0.5),
+        (("breakfast", "took it"), ("dinner", "forgot it"), "partial", 0.5),
+    ],
+)
+def test_two_calls_agree_about_the_status_and_the_chart(morning, evening, status, score):
+    def heard(dose, answer):
+        given = answers(("Metformin", dose, answer))
+        return to_report(ExtractedReport(medicines=given, summary="Asha was asked about it."))
+
+    merged = merge_reports(heard(*morning).model_dump(mode="json"), heard(*evening))
+    assert (merged.medicine_status, medication_score(merged)) == (status, score)
 
 
 async def test_a_call_learns_when_the_medicines_were_last_taken(db, add_parent, add_log):

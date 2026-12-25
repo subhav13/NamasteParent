@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
 from app.schemas import HealthReport  # noqa: E402
-from app.services import call_plan, reminders  # noqa: E402
+from app.services import call_plan, medicine_answers, reminders  # noqa: E402
 from app.services.metrics_service import (  # noqa: E402
     medication_score,
     nutrition_score,
@@ -33,6 +33,8 @@ DATA = ROOT / "frontend" / "src" / "lib" / "demo" / "data.json"
 DAY = date(2027, 1, 4)  # any day: only the time of a call matters to the rules
 # The parts of a note that the clock can take out.
 SETTLED = ("breakfast_items", "lunch_items", "dinner_items", "skipped_meals")
+# What follows from the answer about each dose, where a call has them.
+FROM_ANSWERS = ("medicine_status", "medicines_taken", "medicines_pending")
 
 
 def _clock(call: dict, days_ago: int = 0) -> datetime:
@@ -48,8 +50,12 @@ def rebuild(call: dict) -> None:
     said |= {score: trend[score] or 0 for score in ("mood_score", "sleep_score")}
     report = HealthReport(**said, medicine_answers=call.get("medicine_answers", []))
     report = call_plan.settle(report, _clock(call))
+    if answers := call.get("medicine_answers"):
+        report = report.model_copy(
+            update=dict(zip(FROM_ANSWERS, medicine_answers.tally(answers)))
+        )
 
-    log.update({key: getattr(report, key) for key in SETTLED})
+    log.update({key: getattr(report, key) for key in (*SETTLED, *FROM_ANSWERS)})
     log["vitality_score"] = vitality_score(report)
     trend.update(
         nutrition_score=nutrition_score(report),

@@ -5,6 +5,7 @@ from datetime import datetime
 from app import database
 from app.logger import logger
 from app.schemas import HealthReport
+from app.services import medicine_answers
 from app.services.call_plan import MEALS, not_yet_due, takes_medicines
 from app.utils.scheduling import metrics_date, to_local, utc_now
 
@@ -32,13 +33,7 @@ def nutrition_score(report: HealthReport) -> int | None:
 
 
 def medication_score(report: HealthReport) -> float | None:
-    """1 for taken, 0 for not, 0.5 for some of each, None while it is not known.
-
-    A dose the parent says they forgot is known: it is not left blank as "pending".
-    """
-    answers = {given.answer for given in report.medicine_answers}
-    if "forgot it" in answers:
-        return 0.5 if "took it" in answers or report.medicines_taken else 0.0
+    """1 for taken, 0 for not, 0.5 for some of each, None while it is not known."""
     return {"taken": 1.0, "partial": 0.5, "missed": 0.0}.get(report.medicine_status)
 
 
@@ -140,27 +135,20 @@ def merge_reports(old: dict, new: HealthReport) -> HealthReport:
         earlier = old.get(key) or []
         merged[key] = earlier + [x for x in merged[key] if x not in earlier]
 
-    # The newer call wins: taken clears an earlier pending, and forgotten an earlier taken.
-    for key, other in (("medicines_pending", "medicines_taken"), ("medicines_taken", "medicines_pending")):
-        newer = {m.lower().strip() for m in getattr(new, other)}
-        merged[key] = [
-            m for m in merged[key] if m in getattr(new, key) or m.lower().strip() not in newer
-        ]
-    if merged["medicines_taken"]:
-        merged["medicine_status"] = "partial" if merged["medicines_pending"] else "taken"
-    elif merged["medicines_pending"]:
-        # A call where one dose was taken and another forgotten stays "partial".
-        merged["medicine_status"] = "partial" if new.medicine_status == "partial" else "pending"
+    # The newer call wins about a dose, and the medicine fields follow from what is left.
+    after = new.model_dump()
+    status, taken, pending = medicine_answers.tally(
+        medicine_answers.newer_wins(
+            medicine_answers.answers_of(old), medicine_answers.answers_of(after)
+        )
+    )
+    if status != "unknown":
+        merged.update(medicine_status=status, medicines_taken=taken, medicines_pending=pending)
     elif merged["medicine_status"] == "unknown":
         merged["medicine_status"] = old.get("medicine_status") or "unknown"
-
-    # One answer per medicine and dose: the newer one wins.
-    answered = {(a["name"].casefold(), a["dose"]) for a in merged["medicine_answers"]}
-    merged["medicine_answers"] = [
-        a
-        for a in old.get("medicine_answers") or []
-        if (a["name"].casefold(), a["dose"]) not in answered
-    ] + merged["medicine_answers"]
+    merged["medicine_answers"] = medicine_answers.newer_wins(
+        old.get("medicine_answers") or [], after["medicine_answers"]
+    )
 
     for key in (
         "mood",

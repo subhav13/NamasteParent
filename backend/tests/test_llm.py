@@ -225,7 +225,9 @@ def test_the_newer_call_wins_about_a_medicine():
         (["took it", "took it"], "taken", ["m0", "m1"], []),
         (["took it", "forgot it"], "partial", ["m0"], ["m1"]),
         (["took it", "refused it"], "partial", ["m0"], []),
-        (["forgot it", "will take it later"], "pending", [], ["m0", "m1"]),
+        (["forgot it", "will take it later"], "missed", [], ["m0", "m1"]),
+        (["forgot it"], "missed", [], ["m0"]),
+        (["will take it later"], "pending", [], ["m0"]),
         (["refused it"], "missed", [], []),
     ],
 )

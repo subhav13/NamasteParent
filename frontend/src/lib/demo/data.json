@@ -23,7 +23,7 @@
       "summary": "Sunita mentions right knee pain since yesterday and difficulty climbing stairs. She forgot her blood pressure tablet last night after dinner but plans to be careful tonight.",
       "failure_reason": null,
       "mood": "She is doing okay overall but is bothered by knee pain.",
-      "medicine_status": "pending",
+      "medicine_status": "missed",
       "medicines_taken": [],
       "medicines_pending": [
        "BP tablet"
@@ -41,7 +41,7 @@
        "right knee pain since yesterday",
        "difficulty climbing stairs"
       ],
-      "vitality_score": 60,
+      "vitality_score": 30,
       "mobility_issues": [
        "difficulty climbing stairs"
       ],

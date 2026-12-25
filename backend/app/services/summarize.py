@@ -7,6 +7,7 @@ from pydantic import AfterValidator, BaseModel, Field, create_model
 
 from app import languages
 from app.schemas import HealthReport, MedicineAnswer
+from app.services import medicine_answers
 from app.services.llm_json import LLMUnavailable, generate_json
 
 _MEALS = ("breakfast", "lunch", "dinner", "snacks")
@@ -100,24 +101,12 @@ def to_report(extracted: BaseModel) -> HealthSummarySchema:
     found = extracted.model_dump()
     for score, (grade, _) in _GRADED.items():
         found[score] = _GRADES[found.pop(grade)]
-    # The last answer about a dose is the one that counts. A medicine with two doses is taken
-    # only if both were: a forgotten one must not be hidden by the other.
-    doses: dict[str, dict[str, str]] = {}
-    for m in found.pop("medicines"):
-        doses.setdefault(m["name"], {})[m["dose"]] = m["answer"]
-    taken = [n for n, answers in doses.items() if set(answers.values()) == {"took it"}]
-    pending = [
-        n for n, answers in doses.items()
-        if {"forgot it", "will take it later"} & set(answers.values())
+    # The last answer about a dose is the one that counts.
+    doses = {(m["name"], m["dose"]): m["answer"] for m in found.pop("medicines")}
+    answers = [
+        {"name": name, "dose": dose, "answer": answer} for (name, dose), answer in doses.items()
     ]
-    if doses and len(taken) == len(doses):
-        status = "taken"
-    elif any("took it" in answers.values() for answers in doses.values()):
-        status = "partial"
-    elif pending:
-        status = "pending"
-    else:
-        status = "missed" if doses else "unknown"
+    status, taken, pending = medicine_answers.tally(answers)
     # Made to write every field, the model leaves some blank: those keep their defaults.
     found = {k: v for k, v in found.items() if str(v).strip().lower() not in _BLANK}
     return HealthSummarySchema(
@@ -125,11 +114,7 @@ def to_report(extracted: BaseModel) -> HealthSummarySchema:
         medicine_status=status,
         medicines_taken=taken,
         medicines_pending=pending,
-        medicine_answers=[
-            {"name": name, "dose": dose, "answer": answer}
-            for name, answers in doses.items()
-            for dose, answer in answers.items()
-        ],
+        medicine_answers=answers,
     )
 
 
