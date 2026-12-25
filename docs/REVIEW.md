@@ -359,3 +359,134 @@ No problems found in the new commits or in the whole repository.
 
 The new tests were run against the code as reviewed: 12 backend and 5 frontend tests failed there. All 295
 backend and 33 frontend tests pass now. Issues #13 to #22 are unchanged.
+
+---
+
+## Review 3: M2.3
+
+- **Commits:** `0c6805b` to `34e4135`
+- **Result:** 2 to fix, 10 filed as issues, no public-safety problems.
+- **Scope of the two fixes:** both apply only with `DB_BACKEND=d1`. Nothing scored 5 or more for the default
+  SQLite setup.
+- **Most urgent:** R3-1, because a good conversation is lost and the parent is rung again.
+- **Product code:** unchanged in this commit.
+
+The rule, the columns and the meaning of "probe" are the same as in Review 1. The scores are still the
+reviewer's judgement, with no live-call data behind them.
+
+### Findings to fix
+
+Both are known issues. The M2.3 plan asked for them to be scored again, because D1 is reached over the internet
+and a SQLite file is not. With SQLite they stay at 4 and 3.
+
+| # | File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|---|
+| R3-1 | `backend/app/services/post_call.py`, `finalize_call`; `backend/app/database.py`, `with_retries` | With D1, an outage of more than about 3 seconds at the end of a call loses the call ([#14](https://github.com/subhav13/NamasteParent/issues/14)) | 2 | 4 | 8 | FIX |
+| R3-2 | `backend/app/services/call_manager.py`, `fail_call_once` | With D1, a lost response skips the retry or the refund ([#18](https://github.com/subhav13/NamasteParent/issues/18)) | 2 | 3 | 6 | FIX |
+
+### Evidence and fixes
+
+**R3-1. An outage at the end of a call loses the call**
+
+- **Cause:** saving is tried six times over about 3 seconds when each try fails at once, then dropped.
+- **Why D1 is worse:** the backend is meant to run on the maintainer's own machine. If its internet connection
+  drops, the call ends and D1 is out of reach at the same moment. This link was reasoned from the code, not tried
+  on a live call.
+- **Probe:** a 2-second outage was survived. With a 10-second one, saving gave up after 3 seconds and the call
+  stayed "in-progress" with no transcript. The sweep that runs after 30 minutes then marked it `call_dropped` and
+  queued another call to the parent.
+- **Fix:** nobody is waiting on the line, so keep trying the first save for several minutes with a growing delay.
+  Finish well before the 30-minute sweep.
+
+**R3-2. A lost response skips the retry or the refund**
+
+- **Cause:** the write lands but its answer is lost. The second try finds the call already "failed" and concludes
+  that something else closed it, so nobody follows up. Cloudflare documents that a write may be committed even
+  when the caller times out.
+- **Probe:** with one lost response, an unanswered scheduled call got no retry, and a manual call got no refund.
+  Without the loss, the same scheduled call got its retry.
+- **Same cause, smaller effect:** if the answer to creating a manual call's record is lost, the user sees an error.
+  A second press then says a call is in progress, until the sweep closes the record after 3 minutes.
+- **Fix:** write a unique marker with the update, and treat a row carrying it as our own. Checking only for the
+  status "failed" is not enough: two callers could then both refund.
+
+### Filed as issues
+
+| File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|
+| `backend/app/services/call_manager.py`, `calls_in_last_day` | The daily call limit is per account, so open sign-up has no overall limit | 1 | 4 | 4 | FILE_ISSUE [#23](https://github.com/subhav13/NamasteParent/issues/23) |
+| `frontend/src/lib/api.ts`; `frontend/next.config.ts` | The dashboard builds without an API address and then cannot reach the API | 2 | 2 | 4 | FILE_ISSUE [#24](https://github.com/subhav13/NamasteParent/issues/24) |
+| `backend/app/db/backends.py`, `apply_schema`; `backend/app/database.py`, `check_connection` | The startup error recommends `app.migrate`, which cannot add a column to an existing table. Matters from the next schema change. | 1 | 4 | 4 | FILE_ISSUE [#16](https://github.com/subhav13/NamasteParent/issues/16) |
+| `backend/app/services/auth_service.py`, `LoginLimiter` | Anyone who knows an email address can block its owner from signing in | 1 | 3 | 3 | FILE_ISSUE [#25](https://github.com/subhav13/NamasteParent/issues/25) |
+| `backend/app/security/passwords.py`, `_pool` | A burst of sign-in attempts makes everyone wait: 8.9 seconds behind 100 others | 1 | 3 | 3 | FILE_ISSUE [#26](https://github.com/subhav13/NamasteParent/issues/26) |
+| `frontend/src/lib/api.ts`, `signOut`; `backend/app/security/tokens.py` | Signing out does not end the token, which works for up to 7 days | 1 | 3 | 3 | FILE_ISSUE [#27](https://github.com/subhav13/NamasteParent/issues/27) |
+| `backend/app/security/tokens.py`, `LIFETIME` | Sign-in ends after 7 days without a word, even for a daily user | 3 | 1 | 3 | FILE_ISSUE [#28](https://github.com/subhav13/NamasteParent/issues/28) |
+| `frontend/src/app/login/page.tsx` | A new account is offered when sign-up is closed | 3 | 1 | 3 | FILE_ISSUE [#29](https://github.com/subhav13/NamasteParent/issues/29) |
+| `backend/main.py`; `frontend/src/lib/apiClient.ts` | An unexpected server error is shown as "Cannot reach the server" | 2 | 1 | 2 | FILE_ISSUE [#30](https://github.com/subhav13/NamasteParent/issues/30) |
+| Request validation | Malformed Unicode gets a 500 instead of a 422 | 1 | 1 | 1 | FILE_ISSUE [#31](https://github.com/subhav13/NamasteParent/issues/31) |
+
+Each was reproduced with a probe, except #27, #28 and #29, which come from reading the code. For #24 the probe
+showed the wrong request address. It was not tried on Cloudflare Pages.
+
+### Issues M2.3 was meant to close
+
+- **[#12](https://github.com/subhav13/NamasteParent/issues/12), partly failed account deletion:** resolved. One
+  statement now removes the account and everything under it, or nothing.
+- **[#16](https://github.com/subhav13/NamasteParent/issues/16), schema not run again:** partly resolved. The error is
+  now logged at startup, but the advice in it would not work.
+
+### Proof of work
+
+The latest run, `20261225T073008Z-e8b75e8`, was made from a clean tree at `e8b75e8`. The only file that differs in
+`34e4135` is `backend/tests/test_scheduler.py`, so the proof covers the current product code.
+
+- **Legs:** 31 of 31 passed, 11 of them also through the D1 client. The report, the step log and the leg files agree.
+- **Negative controls:** 10 of 10 rules, when broken on purpose, were caught by the check named for them.
+- **Restore:** only the harness's own account and the stop-switch row were left. The database files were then
+  deleted, the processes stopped and the ports freed. No leftovers were found on this machine.
+- **Honesty:** the report says that Cloudflare, Sarvam and Piopiy were not contacted. The screenshots opened show
+  only made-up people and placeholder numbers.
+
+### Public safety
+
+No problems found in the tracked files or the branch history.
+
+- The scan passed on 161 files. No secrets, Cloudflare account IDs, D1 database IDs, deployed addresses or personal
+  contact details were found. The one UUID is an obvious test placeholder.
+- None of the private values in the local settings files appears anywhere in the history.
+- No billing, payment, WhatsApp or SMS code. The words appear only in the scan's rules and in documents saying they
+  are absent. The employer and private project names given for this review do not appear.
+- All commits use GitHub noreply addresses. `npm audit --omit=dev` reported 0 vulnerabilities.
+- **Narrower than before:** the private list on this machine now has 6 terms. Reviews 1 and 2 used 69. CI still
+  checks none ([#8](https://github.com/subhav13/NamasteParent/issues/8)).
+
+### Checked and found sound
+
+- **CI:** 6 of 6 checks passed on `34e4135`, with 359 backend tests on SQLite and again through the D1 client, and
+  36 frontend tests.
+- **Cloudflare's engine:** the schema and the main queries also ran on `workerd`, the open-source runtime behind D1.
+  Triggers, error codes, all-or-nothing batches, the four-parent limit under 12 simultaneous inserts and cascading
+  deletes all worked.
+- **SQL safety:** values are always bound, and table and column names come from a fixed list.
+- **Isolation:** a second user was refused on all 12 routes tried, including playing and deleting a recording through
+  their own parent's address. Nothing changed.
+- **Sign-up:** open in development, closed in production, and an explicit setting wins either way.
+- **Passwords and tokens:** salted scrypt, compared in constant time. A wrong password and an unknown email took
+  about the same time. Expired, altered, unsigned and outdated tokens are refused. An outage gives 503, not 401.
+- **Refresh and logout:** neither exists on the server. That is a documented choice; see #27 and #28.
+- **Dashboard:** all pages are static. No Supabase code, setting or package is left.
+- **Fresh clone:** the README steps with two generated secrets led to an account and a parent. The database file was
+  readable only by its owner.
+
+### Not covered
+
+- The real D1 service and a real Pages deployment. `verify.py run --live-d1` exists but has not been run. Run it
+  before relying on D1.
+- No live Sarvam conversation and no real phone call.
+- **Local limits:** late in the review this machine ran out of free network ports. The tests that open sockets on the
+  D1 run, and a rebuild of the dashboard, could not finish here. For those, this review relies on CI.
+
+### Suggested order
+
+R3-1 and R3-2 together, because both change how a call is closed when the database misbehaves. If D1 is not going to
+be used yet, they can wait without affecting a SQLite setup.
