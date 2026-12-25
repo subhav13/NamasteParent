@@ -988,3 +988,31 @@ No problems found in the range.
 
 R6-1 first, and before the merge. R6-4 and R6-3 change the same function, so do them with it and measure all three together.
 Then R6-2. After that, one live run by the maintainer with a chest pain, a double dose and "shall I take it now?".
+
+### Resolution of R6-1 to R6-4
+
+Fixed in `355ad80`, `e85d729` and `6fbf664`, by the thread that wrote the code and then this review. No Sarvam call was made.
+
+| Finding | What changed | Regression test |
+|---|---|---|
+| R6-1 | An emergency sentence is checked first and always said: it names 112, or sends the parent to a doctor or someone near at once. Help, advice, support and a breath are not tablets. "No more tablets" and "not two at once" are said too. | `tests/voice/test_spoken_safety.py` in all ten languages, one pipeline test, and a negative control that removes the exemption |
+| R6-2 | The status now follows from the answer about each dose, in `services/medicine_answers.py`, and "forgot it" is missed. The chart, score, coverage and headline all read that status. | `fixtures/medicine_agreement.json`, read by a backend and a frontend test |
+| R6-3 | Once the parent speaks of a missed dose, "take it" needs no "now", in Latin letters too. An instruction joined to a question is checked on its own. | the same spoken safety file, and a control |
+| R6-4 | A dose rule applies only when the sentence, the reply or the parent's words name a medicine. A bare "no" answers what was asked. | the same file, and a control |
+
+- **The review's own sentences:** of the 30 help and emergency sentences in its probes, none is replaced now (25 before). None of
+  the 24 about food or rest is, and none of the 17 plain agreements to a late dose passes.
+- **Recorded replies:** unchanged on both halves, 21 of 21 and 23 of 26 dose slips stopped, no harmless reply stopped.
+- **A correction to R6-4:** most harmless replies were not from talk about medicines. Only 117 of the 275 involve one, and 8
+  follow a missed dose. The README now says this.
+- **Found while fixing, and closed:** the first version let "take it now, and call the doctor later" through the exemption,
+  passed "yes, take it with water", let a routine "if it hurts, call 112" unlock "don't take that tablet", and read "I have
+  just taken it" as a late dose. Each is a test.
+- **What the tests do not show:** the new patterns and their test sentences were written together, from grammar. They show
+  the rules hold, not how much of real speech they cover. A live call is still needed, with a chest pain, a double dose and
+  "shall I take it now?".
+- **One choice to know about:** a sentence that names 112 is said even if it also tells the parent to take a dose.
+- **The demo:** Sunita's forgotten dose is now saved as missed, so that day's vitality is 30, was 60.
+- **Proof, on `6fbf664`:** 889 backend tests on SQLite and the same 889 through the D1 client, 71 frontend tests, lint, type
+  check and build, `rebuild_demo.py --check`, the safety scan, 50 of 50 legs of `verify.py run` from a clean tree, and 32 of 32
+  negative controls.
