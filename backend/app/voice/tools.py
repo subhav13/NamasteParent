@@ -25,7 +25,10 @@ TOOLS = ToolsSchema(
             properties={
                 "metric_type": {"type": "string", "enum": list(METRIC_TYPES)},
                 "status": {"type": "string", "enum": list(METRIC_STATUSES)},
-                "details": {"type": "string", "description": "Short note in the parent's words."},
+                "details": {
+                    "type": "string",
+                    "description": "Short note of what the parent said, written in English.",
+                },
             },
             required=["metric_type", "status"],
         ),
@@ -37,7 +40,7 @@ TOOLS = ToolsSchema(
             ),
             properties={
                 "delay_minutes": {"type": "integer", "description": "Minutes from now, 5 to 120."},
-                "reason": {"type": "string"},
+                "reason": {"type": "string", "description": "Why, written in English."},
             },
             required=["delay_minutes", "reason"],
         ),

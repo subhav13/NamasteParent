@@ -7,6 +7,13 @@ export interface DynamicReschedule {
   reason?: string;
 }
 
+/** A check-in's summary and worries in another language. */
+export interface NoteTranslation {
+  language: string;
+  summary: string;
+  concerns: string[];
+}
+
 /** The latest call row embedded in each parent from GET /api/parents. */
 export interface LatestCall {
   id: string;
@@ -18,6 +25,7 @@ export interface LatestCall {
     mood?: string | null;
     dynamic_reschedule?: DynamicReschedule | null;
   } | null;
+  translation?: NoteTranslation | null;
 }
 
 export interface Parent {
@@ -29,6 +37,7 @@ export interface Parent {
   takes_medications: boolean;
   daily_call_time: string;
   timezone?: string | null;
+  language: string;
   paused_until?: string | null;
   next_call_at?: string | null;
   ad_hoc_calls_remaining?: number | null;
@@ -59,6 +68,7 @@ export interface CallLog {
   mobility_issues?: string[];
   vitality_score?: number | null;
   dynamic_reschedule?: DynamicReschedule | null;
+  translation?: NoteTranslation | null;
 }
 
 export interface TrendPoint {
@@ -79,6 +89,7 @@ export interface Profile {
   phone_number: string | null;
   age: number | null;
   gender: Gender | null;
+  reading_language: string;
 }
 
 export interface ProfileUpdate {
@@ -86,6 +97,7 @@ export interface ProfileUpdate {
   phone_number?: string;
   age?: number;
   gender?: Gender;
+  reading_language?: string;
 }
 
 export interface ParentPayload {
@@ -97,6 +109,7 @@ export interface ParentPayload {
   daily_call_time: string;
   call_frequency: "daily";
   timezone: string;
+  language: string;
   consent_confirmed: boolean;
 }
 

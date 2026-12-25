@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import { CALL_LANGUAGES, languageLabel } from "@/lib/languages";
 import { EARLIEST_CALL_TIME, timeZoneOptions } from "@/lib/schedule";
 import type { ParentFormErrors, ParentFormValues } from "@/lib/validation";
 import { Field } from "../ui/Field";
@@ -31,6 +32,17 @@ export function ParentFormFields({ values, errors, editing, needsConsent, onChan
       <Field label="Their phone number" error={errors.phone} hint="With country code, for example +91.">
         {(control) => (
           <input {...control} type="tel" inputMode="tel" className={styles.input} value={values.phone} autoComplete="off" required onChange={(event) => onChange({ phone: event.target.value })} />
+        )}
+      </Field>
+      <Field label="Language they speak" hint="The companion calls them in this language.">
+        {(control) => (
+          <select {...control} className={styles.input} value={values.language} onChange={(event) => onChange({ language: event.target.value })}>
+            {CALL_LANGUAGES.map((language) => (
+              <option key={language.code} value={language.code}>
+                {languageLabel(language)}
+              </option>
+            ))}
+          </select>
         )}
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">

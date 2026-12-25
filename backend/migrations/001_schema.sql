@@ -11,7 +11,9 @@ CREATE TABLE IF NOT EXISTS users (
     age          INTEGER,
     gender       TEXT,
     deleted_at   TEXT CHECK (deleted_at GLOB '????-??-??T??:??:??.??????+00:00'),
-    deleted_by   TEXT
+    deleted_by   TEXT,
+    -- Columns added after a table was first released go last, and into ADDED_COLUMNS in backends.py.
+    reading_language TEXT
 ) STRICT;
 
 -- Kept apart from `users`, so that reading a user can never return a password hash.
@@ -50,7 +52,9 @@ CREATE TABLE IF NOT EXISTS parents (
     deleted_by                 TEXT,
     created_at                 TEXT NOT NULL
                                DEFAULT (strftime('%Y-%m-%dT%H:%M:%f000+00:00', 'now'))
-                               CHECK (created_at GLOB '????-??-??T??:??:??.??????+00:00')
+                               CHECK (created_at GLOB '????-??-??T??:??:??.??????+00:00'),
+    -- NULL: the server's SARVAM_LANGUAGE.
+    language                   TEXT
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS idx_parents_user_id ON parents (user_id);
@@ -104,6 +108,24 @@ CREATE TABLE IF NOT EXISTS parent_daily_metrics (
     coverage_score   INTEGER,
     report_state     TEXT NOT NULL DEFAULT 'partial',
     UNIQUE (parent_id, date)
+) STRICT;
+
+-- A check-in note in a family's reading language, made once. The English is on the call.
+CREATE TABLE IF NOT EXISTS call_translations (
+    call_log_id TEXT NOT NULL REFERENCES call_logs (id) ON DELETE CASCADE,
+    language    TEXT NOT NULL,
+    summary     TEXT NOT NULL,
+    concerns    TEXT NOT NULL CHECK (json_valid(concerns)),
+    created_at  TEXT NOT NULL CHECK (created_at GLOB '????-??-??T??:??:??.??????+00:00'),
+    PRIMARY KEY (call_log_id, language)
+) STRICT;
+
+-- Characters each account has had translated on request, by UTC day: the daily limit.
+CREATE TABLE IF NOT EXISTS translation_usage (
+    user_id    TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    day        TEXT NOT NULL CHECK (day GLOB '????-??-??'),
+    characters INTEGER NOT NULL,
+    PRIMARY KEY (user_id, day)
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS system_controls (

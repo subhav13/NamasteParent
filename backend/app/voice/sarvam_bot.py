@@ -21,6 +21,8 @@ from piopiy.turns.user_stop.transcription_user_turn_stop_strategy import (
 )
 from piopiy.turns.user_turn_strategies import UserTurnStrategies
 
+from app import languages
+from app.voice import spoken
 from app.voice.pipeline import (
     SAMPLE_RATE_IN,
     SAMPLE_RATE_OUT,
@@ -43,12 +45,29 @@ VAD_STOP_SECONDS = 0.7
 VAD_MIN_VOLUME = 0.12
 
 
+def speech_settings(parent: dict) -> tuple[str, str, str]:
+    """What Saaras listens for, what Bulbul speaks, and in which voice."""
+    own = parent.get("language")
+    language = languages.call_language(own)
+    if own in languages.CALL_LANGUAGES:
+        listen = say = own
+    else:
+        # SARVAM_LANGUAGE as it stands: it may be "auto" for listening, or en-IN.
+        listen = settings.SARVAM_LANGUAGE
+        say = listen if listen in languages.READING_LANGUAGES else language
+    # SARVAM_TTS_VOICE speaks the server's language; the others have their own voices.
+    if language == languages.call_language(None):
+        return listen, say, settings.SARVAM_TTS_VOICE
+    return listen, say, spoken.SPOKEN[language].voice
+
+
 def build_sarvam_pipeline(session: CallSession, transport: BaseTransport) -> VoicePipeline:
+    listen, say, voice = speech_settings(session.parent_context)
     # Speech to text: Saaras, with turn boundaries sent by the local VAD.
     stt = SaarasRealtimeSTTService(
         api_key=settings.SARVAM_API_KEY,
         model=settings.SARVAM_STT_MODEL,  # saaras:v4
-        language_code=settings.SARVAM_LANGUAGE,
+        language_code=listen,
         mode=settings.SARVAM_STT_MODE,
     )
     # Conversation and tool calls: Sarvam 105B.
@@ -62,10 +81,8 @@ def build_sarvam_pipeline(session: CallSession, transport: BaseTransport) -> Voi
     tts = BulbulTTSService(
         api_key=settings.SARVAM_API_KEY,
         model=settings.SARVAM_TTS_MODEL,  # bulbul:v4-flash
-        voice=settings.SARVAM_TTS_VOICE,
-        language_code="hi-IN"
-        if settings.SARVAM_LANGUAGE in ("auto", "unknown")
-        else settings.SARVAM_LANGUAGE,
+        voice=voice,
+        language_code=say,
     )
 
     register_tools(llm, session)

@@ -1,0 +1,83 @@
+"use client";
+
+import { useState } from "react";
+import { api } from "@/lib/api";
+import { READING_LANGUAGES, languageLabel, languageName } from "@/lib/languages";
+import { htmlLang, noteView } from "@/lib/translation";
+import type { CallLog, NoteTranslation } from "@/lib/types";
+import { useAttempt } from "@/lib/useAttempt";
+import { ErrorNote } from "../ui/Feedback";
+import { Field } from "../ui/Field";
+import { styles } from "../ui/styles";
+
+interface Props {
+  parentId: string;
+  log: CallLog;
+  readingLanguage: string;
+}
+
+/** A call's summary and worries, as written or translated. */
+export function CallNote({ parentId, log, readingLanguage }: Props) {
+  const { state, run } = useAttempt<NoteTranslation>();
+  const [showOriginal, setShowOriginal] = useState(false);
+  const [language, setLanguage] = useState(readingLanguage === "en-IN" ? "hi-IN" : readingLanguage);
+  const [asked, setAsked] = useState(language);
+
+  // What was asked for here wins over the copy saved in your reading language.
+  const translation = state.status === "done" ? state.result : log.translation;
+  const view = noteView(log, translation, showOriginal);
+  const lang = view.translatedInto ? htmlLang(view.translatedInto) : undefined;
+  const missing = !translation && readingLanguage !== "en-IN";
+  const loading = state.status === "loading";
+
+  function translate(into: string) {
+    setAsked(into);
+    setShowOriginal(false);
+    void run(() => api.translateNote(parentId, log.id, into));
+  }
+
+  if (!log.summary) return null;
+  return (
+    <div className="space-y-2">
+      <p lang={lang} className="break-words text-sm text-slate-700">{view.summary}</p>
+      {view.concerns.length > 0 && (
+        <p className="break-words rounded-xl border border-orange-200 bg-orange-50 p-3 text-sm font-semibold text-orange-900">
+          Please check: <span lang={lang}>{view.concerns.join(", ")}</span>
+        </p>
+      )}
+      {translation && translation.language !== "en-IN" && (
+        <p className="flex flex-wrap items-center gap-x-2 text-xs font-medium text-slate-500">
+          {showOriginal ? "Written in English." : `Machine translated into ${languageName(translation.language)}.`}
+          <button type="button" className={styles.quiet} onClick={() => setShowOriginal(!showOriginal)}>
+            {showOriginal ? "Show translation" : "Show original"}
+          </button>
+        </p>
+      )}
+      {missing && state.status !== "failed" && (
+        <button type="button" className={styles.secondary} disabled={loading} onClick={() => translate(readingLanguage)}>
+          {loading ? "Translating…" : `Translate into ${languageName(readingLanguage)}`}
+        </button>
+      )}
+      {state.status === "failed" && <ErrorNote message={state.message} onRetry={state.canRetry ? () => translate(asked) : undefined} />}
+      <details>
+        <summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold text-brand-navy">Read in…</summary>
+        <div className="flex flex-wrap items-end gap-2">
+          <Field label="Language">
+            {(control) => (
+              <select {...control} className={styles.input} value={language} onChange={(event) => setLanguage(event.target.value)}>
+                {READING_LANGUAGES.map((option) => (
+                  <option key={option.code} value={option.code}>
+                    {languageLabel(option)}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+          <button type="button" className={styles.secondary} disabled={loading} onClick={() => translate(language)}>
+            {loading ? "Translating…" : "Translate"}
+          </button>
+        </div>
+      </details>
+    </div>
+  );
+}

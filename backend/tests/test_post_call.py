@@ -52,6 +52,34 @@ async def test_completed_call(backend, queue, llm, add_parent, add_log):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("language, name", [("ta-IN", "Tamil"), (None, "Hindi")])
+async def test_notes_are_asked_for_in_english(
+    backend, llm, add_parent, add_log, monkeypatch, language, name
+):
+    """Scores, moods and warnings look for English words, whatever language was spoken."""
+    asked = {}
+
+    def recording(key, answer):
+        async def generate(system, prompt, schema):
+            asked[key] = (system, prompt)
+            return await answer(system, prompt, schema)
+
+        return generate
+
+    monkeypatch.setattr(summarize, "generate_json", recording("report", summarize.generate_json))
+    monkeypatch.setattr(
+        memory_service, "generate_json", recording("memory", memory_service.generate_json)
+    )
+    parent = add_parent(language=language)
+    await finalize(parent, add_log(parent, status="in-progress"))
+    system, prompt = asked["report"]
+    assert "Write every field in English" in system
+    assert f"Call language: {name}\n" in prompt
+    note_rules = asked["memory"][0]
+    assert "English" in note_rules and "Hinglish" not in note_rules
+
+
+@pytest.mark.asyncio
 async def test_completed_manual_call_keeps_the_schedule(backend, llm, add_parent, add_log):
     parent = add_parent()
     log = add_log(parent, status="in-progress", is_ad_hoc=True)

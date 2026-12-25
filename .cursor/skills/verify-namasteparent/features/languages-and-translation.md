@@ -1,0 +1,43 @@
+# Languages and translation
+
+Ten call languages, check-in notes in the family's reading language, and "Say it in their language".
+
+## Sub-features
+
+- Each parent's language picks the speech to text code, the voice, the script and the fixed lines.
+- A database from the release before languages gains the new columns and tables.
+- Choosing a parent's language and a reading language; calls are not offered in English.
+- Translation on request: saved per call and language, limited per account per day.
+- Translation after a call, without a request.
+
+Code: `backend/app/languages.py`, `voice/spoken.py`, `services/sarvam_translate.py`,
+`services/translation.py`, `services/call_notes.py`; `frontend/src/components/translate/`,
+`components/history/CallNote.tsx`.
+
+## How to get to it (user POV)
+
+Add parent: "Language they speak". Settings: "Read check-ins in". Dashboard: the "Say it in their
+language" card at the bottom, and "Read in…" under any call with a summary.
+
+## Driving it with verify.py
+
+```bash
+python $V drive languages-and-translation   # the api and ui legs, and the voice legs
+```
+
+| Leg | Path |
+| --- | --- |
+| `voice-ten-languages` | A call in each language against the fake Sarvam, which refuses unlisted codes and voices |
+| `api-older-database-upgrade` | New columns and tables are removed, the server restarts, the old rows are used |
+| `api-languages` | Set, change and refuse languages; another account |
+| `api-translate` | Success, saved note, after-call note, ownership, daily limit, outage, no key |
+| `ui-languages-and-translate` | Add a Tamil speaker, translate by keyboard, read a note in Bengali and Odia, a failure, a phone |
+
+## Gotchas
+
+- **Sarvam is not contacted.** The translate stand-in answers with the target language's name in front
+  of the text: it shows where a translation goes, not whether it is any good.
+- Nothing here says how a voice sounds or whether a greeting reads well. `scripts/check_languages_live.py`
+  makes audio with a real key; a fluent speaker has to listen.
+- The older database is made by removing what was added, not by running the old release.
+- Odia is `od-IN` to us and to Bulbul, `or-IN` to realtime speech to text and in the page's `lang`.

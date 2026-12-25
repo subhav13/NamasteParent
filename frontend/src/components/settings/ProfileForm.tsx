@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { api } from "@/lib/api";
+import { READING_LANGUAGES, languageLabel } from "@/lib/languages";
 import type { Gender, Profile, ProfileUpdate } from "@/lib/types";
 import { normalizePhone, phoneError } from "@/lib/validation";
 import { ErrorNote, StatusNote } from "../ui/Feedback";
@@ -20,6 +21,7 @@ export function ProfileForm({ profile }: { profile: Profile }) {
   const [phone, setPhone] = useState(profile.phone_number ?? "");
   const [age, setAge] = useState(profile.age?.toString() ?? "");
   const [gender, setGender] = useState<Gender | "">(profile.gender ?? "");
+  const [readingLanguage, setReadingLanguage] = useState(profile.reading_language);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -28,7 +30,7 @@ export function ProfileForm({ profile }: { profile: Profile }) {
   async function save(event: FormEvent) {
     event.preventDefault();
     if (phoneProblem) return;
-    const update: ProfileUpdate = {};
+    const update: ProfileUpdate = { reading_language: readingLanguage };
     if (name.trim()) update.name = name.trim();
     if (phone) update.phone_number = normalizePhone(phone);
     if (age) update.age = Number(age);
@@ -75,6 +77,17 @@ export function ProfileForm({ profile }: { profile: Profile }) {
           )}
         </Field>
       </div>
+      <Field label="Read check-ins in" hint="Summaries and worries are machine translated. The English stays one click away.">
+        {(control) => (
+          <select {...control} className={styles.input} value={readingLanguage} onChange={(event) => setReadingLanguage(event.target.value)}>
+            {READING_LANGUAGES.map((language) => (
+              <option key={language.code} value={language.code}>
+                {languageLabel(language)}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
       <button type="submit" className={styles.primary} disabled={busy || Boolean(phoneProblem)}>
         {busy ? "Saving…" : "Save profile"}
       </button>

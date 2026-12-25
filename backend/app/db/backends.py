@@ -2,6 +2,7 @@
 
 import os
 import sqlite3
+from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,9 @@ BUSY_SECONDS = 5
 D1_API = "https://api.cloudflare.com/client/v4"
 D1_TIMEOUT_SECONDS = 15
 D1_SETTINGS = ("CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_D1_DATABASE_ID", "CLOUDFLARE_API_TOKEN")
+# `CREATE TABLE IF NOT EXISTS` skips a table that exists, so a database made by an earlier version
+# gains these one at a time. Each is also in the schema file, as the last columns of its table.
+ADDED_COLUMNS = (("users", "reading_language", "TEXT"), ("parents", "language", "TEXT"))
 
 
 def schema_statements() -> list[str]:
@@ -31,6 +35,15 @@ def schema_statements() -> list[str]:
     if pending.strip():
         raise RuntimeError("The schema file ends inside a statement.")
     return statements
+
+
+def column_upgrades(columns_of: Callable[[str], set[str]]) -> list[str]:
+    """The statements that add what an older database lacks."""
+    return [
+        f"ALTER TABLE {table} ADD COLUMN {column} {kind}"
+        for table, column, kind in ADDED_COLUMNS
+        if column not in columns_of(table)
+    ]
 
 
 class SQLiteBackend:
@@ -81,6 +94,12 @@ class SQLiteBackend:
                 connection.execute("BEGIN IMMEDIATE")
                 for statement in schema_statements():
                     connection.execute(statement)
+
+                def columns_of(table: str) -> set[str]:
+                    return {row["name"] for row in connection.execute(f"PRAGMA table_info({table})")}
+
+                for statement in column_upgrades(columns_of):
+                    connection.execute(statement)
                 connection.execute("COMMIT")
         except sqlite3.Error as e:
             raise error_from_message(str(e)) from e
@@ -118,6 +137,12 @@ class D1Backend:
 
     def apply_schema(self) -> None:
         for statement in schema_statements():
+            self._query({"sql": statement})
+
+        def columns_of(table: str) -> set[str]:
+            return {row["name"] for row in self._query({"sql": f"PRAGMA table_info({table})"})[0]}
+
+        for statement in column_upgrades(columns_of):
             self._query({"sql": statement})
 
     def close(self) -> None:

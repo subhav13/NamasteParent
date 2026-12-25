@@ -8,14 +8,14 @@ import sys
 from pathlib import Path
 
 import pytest
-from fakes import REPLY_AUDIO, FakeTransport, text_reply, tool_reply, until
+from fakes import HOLD, REPLY_AUDIO, FakeTransport, text_reply, tool_reply, until
 
+from app import languages
 from app.voice import sarvam_services
+from app.voice import spoken as wording
 from app.voice.prompts import build_greeting
-from app.voice.sarvam_bot import build_sarvam_pipeline, transport_params
+from app.voice.sarvam_bot import build_sarvam_pipeline, speech_settings, transport_params
 from app.voice.sarvam_services import (
-    LLM_GOODBYE_LINE,
-    LLM_RETRY_LINE,
     BulbulTTSService,
     SaarasRealtimeSTTService,
     SarvamLLMService,
@@ -26,11 +26,12 @@ from config import settings
 BACKEND = Path(__file__).parents[2]
 LOUD, QUIET = b"\x10\x27", b"\x00\x00"
 CONTEXT = {"id": "parent-1", "name": "Sunita", "child_name": "Ravi", "timezone": "UTC"}
+HINDI = wording.SPOKEN["hi-IN"]
 
 
 class Harness:
-    def __init__(self):
-        self.session = CallSession("call-1", "log-1", dict(CONTEXT))
+    def __init__(self, context: dict = CONTEXT):
+        self.session = CallSession("call-1", "log-1", dict(context))
         self.transport = FakeTransport()
         self.voice = build_sarvam_pipeline(self.session, self.transport)
         self.session.stop = self.voice.stop
@@ -362,7 +363,8 @@ async def test_noise_during_goodbye_still_hangs_up(sarvam):
 
 
 def spoken(sarvam) -> str:
-    return "".join(m["data"]["text"] for m in sarvam.tts_messages if m["type"] == "text")
+    """What Bulbul was asked to say: one message per sentence."""
+    return " ".join(m["data"]["text"] for m in sarvam.tts_messages if m["type"] == "text")
 
 
 async def test_one_model_failure_is_covered_and_the_call_goes_on(sarvam):
@@ -371,10 +373,10 @@ async def test_one_model_failure_is_covered_and_the_call_goes_on(sarvam):
         for turn in range(1, 4):
             await harness.say()
             await until(lambda: len(harness.session.transcript) == turn * 2)
-        assert harness.session.transcript[1] == f"Assistant: {LLM_RETRY_LINE}"
+        assert harness.session.transcript[1] == f"Assistant: {HINDI.retry}"
         # A reply in between starts the count again, so the second failure is forgiven too.
-        assert harness.session.transcript[5] == f"Assistant: {LLM_RETRY_LINE}"
-        assert LLM_RETRY_LINE in spoken(sarvam)
+        assert harness.session.transcript[5] == f"Assistant: {HINDI.retry}"
+        assert HINDI.retry in spoken(sarvam)
         assert len(sarvam.llm_requests) == 3  # no silent retries while the parent waits
         assert harness.hung_up == 0 and not harness.session.assistant_failed
 
@@ -387,8 +389,8 @@ async def test_repeated_model_failures_end_the_call(sarvam):
         await harness.say()
         await until(lambda: harness.runner.done())
         assert harness.hung_up == 1 and harness.session.assistant_failed
-        assert LLM_GOODBYE_LINE in spoken(sarvam)
-        assert harness.session.transcript[-1] == f"Assistant: {LLM_GOODBYE_LINE}"
+        assert HINDI.goodbye in spoken(sarvam)
+        assert harness.session.transcript[-1] == f"Assistant: {HINDI.goodbye}"
 
 
 async def test_a_slow_model_is_given_up_on(sarvam, monkeypatch):
@@ -396,4 +398,87 @@ async def test_a_slow_model_is_given_up_on(sarvam, monkeypatch):
     sarvam.llm_delay = 1.0
     async with Harness() as harness:
         await harness.say()
-        await until(lambda: LLM_RETRY_LINE in spoken(sarvam), timeout=5)
+        await until(lambda: HINDI.retry in spoken(sarvam), timeout=5)
+
+
+# --- a call in each language ---------------------------------------------
+
+# A first sentence and the rest of the reply, each with the punctuation that language writes.
+REPLIES = {
+    "hi-IN": ("बहुत अच्छा।", "नींद कैसी रही आपकी?"),
+    "bn-IN": ("খুব ভালো।", "ঘুম কেমন হল আপনার?"),
+    "ta-IN": ("மிகவும் நல்லது.", "தூக்கம் எப்படி இருந்தது?"),
+    "te-IN": ("చాలా మంచిది.", "నిద్ర ఎలా పట్టింది మీకు?"),
+    "mr-IN": ("खूप छान.", "झोप कशी झाली तुमची?"),
+    "gu-IN": ("ખૂબ સરસ.", "ઊંઘ કેવી આવી તમને?"),
+    "kn-IN": ("ತುಂಬಾ ಒಳ್ಳೆಯದು.", "ನಿದ್ದೆ ಹೇಗಿತ್ತು ನಿಮಗೆ?"),
+    "ml-IN": ("വളരെ നല്ലത്.", "ഉറക്കം എങ്ങനെ ഉണ്ടായിരുന്നു?"),
+    "pa-IN": ("ਬਹੁਤ ਵਧੀਆ।", "ਨੀਂਦ ਕਿਵੇਂ ਆਈ ਤੁਹਾਨੂੰ?"),
+    "od-IN": ("ବହୁତ ଭଲ।", "ନିଦ କେମିତି ହେଲା ଆପଣଙ୍କର?"),
+}
+
+
+@pytest.mark.parametrize("code", list(languages.CALL_LANGUAGES))
+async def test_a_call_in_each_language(sarvam, code):
+    first, second = REPLIES[code]
+    word, rest = second.split(" ", 1)
+    sarvam.llm_replies = [[{"content": f"{first} {word}"}, HOLD, {"content": f" {rest}"}]]
+    context = {**CONTEXT, "language": code, "allow_audio_recording": True}
+    async with Harness(context) as harness:
+        await harness.voice.greet()
+        await until(lambda: harness.transport.output().audio.startswith(REPLY_AUDIO[:1920]))
+        await harness.say()
+        # The model has not finished, and its first sentence is already being spoken.
+        await until(lambda: first in spoken(sarvam))
+        assert rest not in spoken(sarvam)
+        sarvam.released.set()
+        await until(lambda: len(harness.session.transcript) == 3)
+        assert harness.session.transcript == [
+            f"Assistant: {build_greeting(context)}",
+            f"User: {sarvam.transcript}",
+            f"Assistant: {first} {second}",
+        ]
+        await until(lambda: rest in spoken(sarvam))
+
+    heard = sarvam.stt_connections[0]["query"]["language_code"]
+    assert heard == ("or-IN" if code == "od-IN" else code)  # realtime speech to text's Odia
+    config = sarvam.tts_messages[0]["data"]
+    assert config["language_code"] == code
+    assert config["speaker"] == wording.SPOKEN[code].voice
+    system = sarvam.llm_requests[0]["body"]["messages"][0]["content"]
+    assert wording.SPOKEN[code].style in system and wording.SPOKEN[code].respect in system
+
+
+@pytest.mark.parametrize("code", list(languages.CALL_LANGUAGES))
+async def test_a_failing_model_is_covered_in_the_parents_language(sarvam, code):
+    sarvam.llm_errors = [503, 503]
+    async with Harness({**CONTEXT, "language": code}) as harness:
+        await harness.say()
+        await until(lambda: len(harness.session.transcript) == 2)
+        await harness.say()
+        await until(lambda: harness.runner.done())
+    lines = wording.SPOKEN[code]
+    assert harness.session.transcript[1] == f"Assistant: {lines.retry}"
+    assert harness.session.transcript[-1] == f"Assistant: {lines.goodbye}"
+
+
+@pytest.mark.parametrize(
+    "server_language, parent_language, listens, speaks, voice",
+    [
+        ("hi-IN", None, "hi-IN", "hi-IN", "ishita_enhi_companion"),
+        ("auto", None, "auto", "hi-IN", "ishita_enhi_companion"),
+        ("ta-IN", None, "ta-IN", "ta-IN", "server-voice"),
+        ("hi-IN", "ta-IN", "ta-IN", "ta-IN", "nila_ta_customer"),
+        ("auto", "hi-IN", "hi-IN", "hi-IN", "ishita_enhi_companion"),
+        ("ta-IN", "hi-IN", "hi-IN", "hi-IN", "ishita_enhi_companion"),
+        ("ta-IN", "ta-IN", "ta-IN", "ta-IN", "server-voice"),
+    ],
+)
+def test_which_language_and_voice_a_call_uses(
+    monkeypatch, server_language, parent_language, listens, speaks, voice
+):
+    monkeypatch.setattr(settings, "SARVAM_LANGUAGE", server_language)
+    # SARVAM_TTS_VOICE belongs to the server's language.
+    if server_language == "ta-IN":
+        monkeypatch.setattr(settings, "SARVAM_TTS_VOICE", "server-voice")
+    assert speech_settings({"language": parent_language}) == (listens, speaks, voice)

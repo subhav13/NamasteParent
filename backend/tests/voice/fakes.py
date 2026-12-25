@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import json
+from pathlib import Path
 
 from aiohttp import WSMsgType, web
 from piopiy.audio.vad.vad_analyzer import VADAnalyzer, VADParams
@@ -12,6 +13,9 @@ from piopiy.transports.base_output import BaseOutputTransport
 from piopiy.transports.base_transport import BaseTransport, TransportParams
 
 REPLY_AUDIO = b"\x11\x01" * 2400  # 100 ms at 24 kHz
+# The language codes and voices Sarvam publishes: anything else is refused, as the real one would.
+LISTS = json.loads((Path(__file__).parents[1] / "fixtures" / "sarvam_lists.json").read_text())
+HOLD = {"hold": True}  # in a model reply: stop here until the test sets `released`
 
 
 async def until(predicate, timeout: float = 10.0):
@@ -49,6 +53,8 @@ class FakeSarvam:
         self.stt_ends_every_session = False  # `session.end` on connect, socket left open
         self.stt_after_first_turn = None  # one raw message, socket left open
         self.tts_first_reply = None  # one raw message in place of the first audio
+        self.refused: list[tuple[str, str]] = []
+        self.released = asyncio.Event()
         self._runner = None
 
     async def start(self):
@@ -78,6 +84,11 @@ class FakeSarvam:
 
     async def _stt(self, request):
         ws = await self._socket(request, self.stt_connections)
+        code = request.query.get("language_code")
+        if code not in LISTS["stt_realtime_language_code"]:
+            self.refused.append(("speech to text language", code))
+            await ws.close(code=4000)
+            return ws
         if self.stt_error:
             event, code = self.stt_error
             if event:
@@ -109,7 +120,11 @@ class FakeSarvam:
                 continue
             data = json.loads(message.data)
             self.tts_messages.append(data)
-            if data["type"] == "text" and self.tts_first_reply:
+            if data["type"] == "config" and (refused := self._refused_voice(data["data"])):
+                self.refused += refused
+                await ws.send_json({"type": "error", "data": {"code": 422}})
+                await ws.close()
+            elif data["type"] == "text" and self.tts_first_reply:
                 raw, self.tts_first_reply = self.tts_first_reply, None
                 await ws.send_str(raw)
             elif data["type"] == "text":
@@ -121,6 +136,13 @@ class FakeSarvam:
                 await ws.send_json({"type": "event", "data": {"event_type": "final"}})
         return ws
 
+    def _refused_voice(self, config: dict) -> list[tuple[str, str]]:
+        return [
+            (f"text to speech {key}", config[key])
+            for key, allowed in (("language_code", "tts_language_code"), ("speaker", "tts_speaker"))
+            if config[key] not in LISTS[allowed]
+        ]
+
     async def _chat(self, request):
         self.llm_requests.append({"headers": request.headers, "body": await request.json()})
         await asyncio.sleep(self.llm_delay)
@@ -130,6 +152,9 @@ class FakeSarvam:
         response = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
         await response.prepare(request)
         for delta in deltas:
+            if delta is HOLD:
+                await self.released.wait()
+                continue
             chunk = {
                 "id": "c1",
                 "object": "chat.completion.chunk",

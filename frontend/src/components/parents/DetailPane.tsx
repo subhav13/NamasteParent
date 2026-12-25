@@ -2,6 +2,7 @@
 
 import { ArrowLeft, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { languageName } from "@/lib/languages";
 import { DEFAULT_TIME_ZONE } from "@/lib/schedule";
 import type { Parent } from "@/lib/types";
 import { useCallLogs } from "@/lib/useCallLogs";
@@ -13,6 +14,7 @@ import { styles } from "../ui/styles";
 
 interface Props {
   parent: Parent;
+  readingLanguage: string;
   refreshKey: number;
   onBack: () => void;
   onEdit: () => void;
@@ -25,7 +27,7 @@ const TABS = [
   { id: "trends", label: "Trends" },
 ] as const;
 
-export function DetailPane({ parent, refreshKey, onBack, onEdit, onDelete, onCallSettled }: Props) {
+export function DetailPane({ parent, readingLanguage, refreshKey, onBack, onEdit, onDelete, onCallSettled }: Props) {
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("history");
   const { logs, error, reload } = useCallLogs(parent.id, refreshKey, onCallSettled);
   const zone = parent.timezone || DEFAULT_TIME_ZONE;
@@ -38,7 +40,9 @@ export function DetailPane({ parent, refreshKey, onBack, onEdit, onDelete, onCal
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h2 className="break-words text-2xl font-extrabold text-brand-navy">{parent.name}</h2>
-          <p className="text-sm text-slate-600">{parent.phone_number}</p>
+          <p className="text-sm text-slate-600">
+            {parent.phone_number} · Calls in {languageName(parent.language)}
+          </p>
         </div>
         <div className="flex gap-2">
           <button type="button" className={styles.secondary} onClick={onEdit}>
@@ -63,7 +67,7 @@ export function DetailPane({ parent, refreshKey, onBack, onEdit, onDelete, onCal
       </div>
 
       {tab === "history" ? (
-        <CallHistory parentId={parent.id} timeZone={zone} logs={logs} error={error} reload={reload} />
+        <CallHistory parentId={parent.id} timeZone={zone} readingLanguage={readingLanguage} logs={logs} error={error} reload={reload} />
       ) : (
         <HealthTrends parentId={parent.id} takesMedicines={parent.takes_medications} />
       )}

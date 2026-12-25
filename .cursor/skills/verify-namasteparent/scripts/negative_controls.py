@@ -54,6 +54,17 @@ CONTROLS = [
      "the retry still rings"),
     ("sign-out keeps the token", "ui-register-and-sign-in", "frontend/src/lib/session.ts",
      "      storage()?.removeItem(KEY);\n", "", "and stays signed out"),
+    ("Odia is sent to speech to text unconverted", "voice-ten-languages",
+     f"{BACKEND}/voice/sarvam_services.py", 'REALTIME_STT_CODES = {"od-IN": "or-IN"}',
+     "REALTIME_STT_CODES = {}", "od-IN: Saaras is asked for the right code"),
+    ("an older database is not upgraded", "api-older-database-upgrade", f"{BACKEND}/db/backends.py",
+     'ADDED_COLUMNS = (("users", "reading_language", "TEXT"), ("parents", "language", "TEXT"))',
+     "ADDED_COLUMNS = ()", "the columns were added"),
+    ("a call of another family can be translated", "api-translate", f"{BACKEND}/routers/parents.py",
+     'if not log or log["parent_id"] != parent_id:', "if not log:",
+     "not found through one's own parent"),
+    ("no daily translation limit", "api-translate", f"{BACKEND}/services/translation.py",
+     "if not allowed:", "if False:", "over the daily allowance is refused"),
 ]
 
 
@@ -103,7 +114,8 @@ def run_control(number: int, control: tuple, folder: Path, work: Path) -> dict:
         + ([entry["error"]] if "error" in entry else [])
         for name, entry in legs.items()
     }
-    variants = [leg_name] if web else [leg_name, f"{leg_name}@d1"]
+    # Only the api legs run a second time, on the D1 stand-in.
+    variants = [leg_name, f"{leg_name}@d1"] if leg_name.startswith("api-") else [leg_name]
     ok = bool(launched and driven == 1) and all(
         any(expected in check for check in failed.get(name, [])) for name in variants
     )

@@ -5,7 +5,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from app import database
+from app import database, languages
 from app.logger import logger
 from app.schemas import CallLogResponse, ParentCreate, ParentUpdate
 from app.services.call_manager import mark_active_retry_chain_cancelled, number_allowed
@@ -17,6 +17,12 @@ SCHEDULE_FIELDS = ("daily_call_time", "call_frequency", "timezone")
 
 def recording_path(parent_id: str, log_id: str) -> str:
     return f"/api/parents/{parent_id}/recordings/{log_id}"
+
+
+def _present(parent: dict) -> dict:
+    """The API always names the language a call would use."""
+    parent["language"] = languages.call_language(parent.get("language"))
+    return parent
 
 
 async def owned_parent(parent_id: str, user_id: str) -> dict[str, Any]:
@@ -33,11 +39,14 @@ async def owned_parent(parent_id: str, user_id: str) -> dict[str, Any]:
 
 async def list_parents(user_id: str) -> list[dict[str, Any]]:
     parents = await database.get_family(user_id)
+    latest = [log["id"] for parent in parents for log in parent["call_logs"]]
+    translations = await database.get_translations(user_id, latest)
     for parent in parents:
         for log in parent["call_logs"]:
+            log["translation"] = translations.get(log["id"])
             if log.get("recording_url"):
                 log["recording_url"] = recording_path(parent["id"], log["id"])
-    return parents
+    return [_present(parent) for parent in parents]
 
 
 def _write_error(error: database.DatabaseError) -> HTTPException:
@@ -89,7 +98,7 @@ async def create_parent(payload: ParentCreate, user_id: str) -> dict[str, Any]:
         response = await database.execute(database.table("parents").insert(row))
     except database.DatabaseError as e:
         raise _write_error(e) from e
-    return response.data[0]
+    return _present(response.data[0])
 
 
 async def _reschedule(parent: dict, changes: dict) -> dict[str, Any]:
@@ -155,7 +164,7 @@ async def update_parent(parent_id: str, payload: ParentUpdate, user_id: str) -> 
         changes |= await _reschedule(parent, changes)
     if not changes:
         parent.pop("users", None)
-        return parent
+        return _present(parent)
 
     try:
         response = await database.execute(
@@ -170,7 +179,7 @@ async def update_parent(parent_id: str, payload: ParentUpdate, user_id: str) -> 
             await mark_active_retry_chain_cancelled(parent_id)
         except Exception as e:
             logger.warning(f"[Parents] Could not cancel the retry chain ({type(e).__name__}).")
-    return response.data[0]
+    return _present(response.data[0])
 
 
 async def set_pause(parent_id: str, user_id: str, paused_until: datetime | None) -> None:

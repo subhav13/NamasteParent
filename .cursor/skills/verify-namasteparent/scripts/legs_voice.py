@@ -19,15 +19,18 @@ args = parser.parse_args()
 
 isolate({"VOICE_PROVIDER": "sarvam", "SARVAM_API_KEY": "verify-sarvam-key"})
 
-from fakes import FakeSarvam, text_reply, until  # noqa: E402
-from test_pipeline import Harness  # noqa: E402
+from fakes import HOLD, FakeSarvam, text_reply, until  # noqa: E402
+from test_pipeline import CONTEXT, REPLIES, Harness  # noqa: E402
+from test_spoken import SCRIPTS, scripts_used  # noqa: E402
 
-from app.voice import agent, sarvam_services  # noqa: E402
+from app import languages  # noqa: E402
+from app.voice import agent, sarvam_services, spoken as wording  # noqa: E402
 from config import settings  # noqa: E402
 
 FEATURE = "sarvam-voice-pipeline"
 LIVE = ["Sarvam pipeline code", "STT, LLM and TTS clients over real sockets"]
 MOCKED = ["Sarvam servers", "phone transport", "voice activity detector"]
+HINDI = wording.SPOKEN["hi-IN"]
 
 
 async def fake_sarvam() -> FakeSarvam:
@@ -91,13 +94,13 @@ async def model_timeout() -> None:
                 said = lambda line: any(line in m.get("data", {}).get("text", "")
                                         for m in server.tts_messages)
                 await call.say()
-                await until(lambda: said(sarvam_services.LLM_RETRY_LINE[:10]))
+                await until(lambda: said(HINDI.retry[:10]))
                 record.check("first timeout: asks the parent to repeat", True,
-                             sarvam_services.LLM_RETRY_LINE)
+                             HINDI.retry)
                 await call.say()
                 await until(lambda: call.hung_up >= 1, timeout=30)
                 record.check("second timeout: says goodbye",
-                             any(sarvam_services.LLM_GOODBYE_LINE[-20:] in l
+                             any(HINDI.goodbye[-20:] in l
                                  for l in call.session.transcript), call.session.transcript[-1])
                 record.check("hangs up and marks the call as our failure",
                              call.hung_up >= 1 and call.session.assistant_failed)
@@ -106,6 +109,48 @@ async def model_timeout() -> None:
         finally:
             sarvam_services.LLM_TIMEOUT_SECONDS = timeout
             await server.stop()
+
+
+async def ten_languages() -> None:
+    with leg(args.run, "voice-ten-languages", "languages-and-translation", LIVE, MOCKED) as record:
+        lines = []
+        for code in languages.CALL_LANGUAGES:
+            server = await fake_sarvam()
+            first, second = REPLIES[code]
+            word, rest = second.split(" ", 1)
+            server.llm_replies = [[{"content": f"{first} {word}"}, HOLD, {"content": f" {rest}"}]]
+            said = lambda: " ".join(m["data"]["text"] for m in server.tts_messages
+                                    if m["type"] == "text")
+            problem, early, call = "", False, None
+            try:
+                async with Harness({**CONTEXT, "language": code}) as call:
+                    await call.voice.greet()
+                    await call.say()
+                    await until(lambda: first in said())
+                    early = rest not in said()
+                    server.released.set()
+                    await until(lambda: len(call.session.transcript) == 3)
+            except Exception as error:
+                problem = type(error).__name__
+            finally:
+                await server.stop()
+            heard = [c["query"].get("language_code") for c in server.stt_connections[:1]]
+            voiced = [(m["data"]["language_code"], m["data"]["speaker"])
+                      for m in server.tts_messages[:1] if m["type"] == "config"]
+            record.equal(f"{code}: Saaras is asked for the right code", heard,
+                         ["or-IN" if code == "od-IN" else code])
+            record.equal(f"{code}: Bulbul speaks it in its voice", voiced,
+                         [(code, wording.SPOKEN[code].voice)])
+            record.check(f"{code}: nothing Sarvam would refuse", not server.refused, server.refused)
+            transcript_lines = call.session.transcript if call else []
+            record.check(f"{code}: the greeting is in its script", bool(transcript_lines) and
+                         SCRIPTS[code] in scripts_used(transcript_lines[0]))
+            record.check(f"{code}: speech starts before the reply is finished", early, problem)
+            record.data["sarvam"][code] = {"saaras": heard, "bulbul": voiced}
+            lines += [f"--- {code}", *transcript_lines]
+        path = "transcripts/voice-ten-languages.txt"
+        (args.run / path).write_text("\n".join(lines) + "\n")
+        record.data["artifacts"].append(path)
 
 
 def provider_fallback() -> None:
@@ -125,6 +170,7 @@ def provider_fallback() -> None:
 async def main() -> None:
     await round_trip()
     await model_timeout()
+    await ten_languages()
     provider_fallback()
 
 

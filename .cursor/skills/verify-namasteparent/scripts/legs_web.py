@@ -716,5 +716,253 @@ def register_and_sign_in(run, api, ui):
         record.data["db_after"] = api.state()["tables"]["users"]
 
 
+# --- languages and translation ----------------------------------------------
+
+LANGUAGES = "languages-and-translation"
+TRANSLATE_MOCKED = [*BACKEND_MOCKED, "Sarvam's translate endpoint (a stand-in)"]
+
+
+def translations(api: Api) -> list[dict]:
+    return api.state()["translations"]
+
+
+def ask(api: Api, headers: dict, text: str = "Did you take your medicine?", target: str = "ta-IN"):
+    body = {"text": text, "source_language": "en-IN", "target_language": target}
+    return api.call("POST", "/api/translate", json=body, headers=headers)
+
+
+def outcome(response: httpx.Response) -> tuple[int, str | None]:
+    return response.status_code, response.json().get("detail")
+
+
+def older_database_upgrade(run, api):
+    with api.leg(run, "api-older-database-upgrade", LANGUAGES,
+                 ["schema upgrade", *BACKEND_LIVE],
+                 [*TRANSLATE_MOCKED, "the older database is made by removing what M2.4 added"]
+                 ) as record:
+        _start(api, record)
+        parent = api.parent()
+        call = api.seed("call_logs", parent_id=parent["id"], status="completed",
+                        summary="Slept well.")
+        api.control("older-database")
+        api.control("restart")
+        time.sleep(1)
+        record.check("the server starts on the older database", api.wait_until_up())
+        stored, user = api.rows("parents")[0], api.rows("users")[0]
+        record.check("the columns were added", "language" in stored and "reading_language" in user,
+                     sorted(stored))
+        record.equal("the parent and the call are still there",
+                     (stored["name"], api.rows("call_logs")[0]["summary"]), ("Asha", "Slept well."))
+        auth = api.signed_in()
+        listed = api.call("GET", "/api/parents", headers=auth).json()
+        record.equal("an old parent is called in the server's language",
+                     listed[0].get("language"), "hi-IN")
+        changed = api.call("PUT", f"/api/parents/{parent['id']}", json={"language": "ta-IN"},
+                           headers=auth)
+        record.equal("the older database accepts a language",
+                     (changed.status_code, changed.json().get("language")), (200, "ta-IN"))
+        record.equal("reads in English until a language is chosen",
+                     api.call("GET", "/api/user/profile", headers=auth).json().get("reading_language"),
+                     "en-IN")
+        note = api.call("POST", f"/api/parents/{parent['id']}/logs/{call['id']}/translation",
+                        json={"language": "bn-IN"}, headers=auth)
+        record.equal("an old call can be translated", note.status_code, 200)
+        record.data["db_after"] = api.snapshot()
+
+
+def choose_languages(run, api):
+    with api.leg(run, "api-languages", LANGUAGES, BACKEND_LIVE, BACKEND_MOCKED) as record:
+        _start(api, record)
+        auth = api.signed_in()
+        record.data["db_before"] = api.snapshot()
+        meera = new_parent("Meera", "+919999900002") | {"language": "ta-IN"}
+        made = api.call("POST", "/api/parents", json=meera, headers=auth)
+        record.equal("a parent is saved with their language",
+                     (made.status_code, made.json().get("language")), (201, "ta-IN"))
+        for code in ("en-IN", "fr-FR"):
+            body = new_parent("Arun", "+919999900003") | {"language": code}
+            record.equal(f"no calls in {code}",
+                         api.call("POST", "/api/parents", json=body, headers=auth).status_code, 422)
+        record.equal("refused ones saved nothing", len(api.rows("parents")), 1)
+        path = f"/api/parents/{made.json()['id']}"
+        changed = api.call("PUT", path, json={"language": "bn-IN"}, headers=auth)
+        record.equal("the language can be changed", changed.json().get("language"), "bn-IN")
+        record.equal("which is not a schedule change",
+                     api.rows("parents")[0]["reschedule_count_this_week"], 0)
+
+        profile = api.call("PATCH", "/api/user/profile", json={"reading_language": "kn-IN"},
+                           headers=auth)
+        record.equal("a reading language is saved",
+                     (profile.status_code, profile.json().get("reading_language")), (200, "kn-IN"))
+        record.equal("an unknown one is refused",
+                     api.call("PATCH", "/api/user/profile", json={"reading_language": "xx-IN"},
+                              headers=auth).status_code, 422)
+        record.equal("and leaves the choice alone",
+                     api.call("GET", "/api/user/profile", headers=auth).json()["reading_language"],
+                     "kn-IN")
+
+        api.register("other@example.com")
+        other = api.signed_in("other@example.com")
+        refused = api.call("PUT", path, json={"language": "od-IN"}, headers=other)
+        record.equal("another account cannot change it",
+                     (refused.status_code, api.rows("parents")[0]["language"]), (403, "bn-IN"))
+        record.data["db_after"] = api.snapshot()
+
+
+def translate(run, api):
+    with api.leg(run, "api-translate", LANGUAGES, ["translation", *BACKEND_LIVE],
+                 [*TRANSLATE_MOCKED, "the end of the voice session is started by the harness",
+                  "the summary model is unreachable"]) as record:
+        _start(api, record)
+        auth = api.signed_in()
+        record.equal("a sign-in is needed", ask(api, {}).status_code, 401)
+        record.equal("without one nothing is sent", translations(api), [])
+
+        done = ask(api, auth)
+        record.equal("a sentence is translated",
+                     (done.status_code, done.json().get("translated_text")),
+                     (200, "தமிழ் · Did you take your medicine?"))
+        sent = translations(api)[-1]
+        record.equal("with Mayura, in everyday speech", (sent["model"], sent["mode"]),
+                     ("mayura:v1", "modern-colloquial"))
+        record.data["sarvam"]["request"] = sent
+
+        parent = api.parent()
+        call = api.seed("call_logs", parent_id=parent["id"], status="completed",
+                        summary="Asha had poha.", extracted_data={"concerns": ["Knee pain"]})
+        path = f"/api/parents/{parent['id']}/logs/{call['id']}/translation"
+        before = len(translations(api))
+        note = api.call("POST", path, json={"language": "bn-IN"}, headers=auth)
+        record.equal("a note is translated", note.json().get("summary"), "বাংলা · Asha had poha.")
+        again = api.call("POST", path, json={"language": "bn-IN"}, headers=auth)
+        record.equal("and read the second time, not sent again",
+                     (again.json(), len(translations(api)) - before), (note.json(), 2))
+        api.call("PATCH", "/api/user/profile", json={"reading_language": "bn-IN"}, headers=auth)
+        history = api.call("GET", f"/api/parents/{parent['id']}/logs", headers=auth).json()
+        record.equal("the history carries it", history[0].get("translation"), note.json())
+
+        live = api.seed("call_logs", parent_id=parent["id"], status="in-progress")
+        said = "Assistant: Namaste\nUser: haan maine nashta kar liya hai"
+        api.control("finalize", {"call_id": live["id"], "parent": parent, "transcript": said})
+        deadline = time.time() + 30
+        while not (made := [r for r in api.rows("call_translations")
+                            if r["call_log_id"] == live["id"]]) and time.time() < deadline:
+            time.sleep(0.5)
+        record.check("a finished call is translated for the family", bool(made),
+                     made and made[0]["summary"])
+
+        api.register("other@example.com")
+        other = api.signed_in("other@example.com")
+        theirs = api.call("POST", "/api/parents", json=new_parent("Devi", "+919999900004"),
+                          headers=other).json()
+        their_call = api.seed("call_logs", parent_id=theirs["id"], status="completed",
+                              summary="A private note.")
+        before = len(translations(api))
+        sneaky = api.call("POST", f"/api/parents/{parent['id']}/logs/{their_call['id']}/translation",
+                          json={"language": "ta-IN"}, headers=auth)
+        record.equal("another family's call is not found through one's own parent",
+                     sneaky.status_code, 404)
+        record.equal("another account cannot translate this one",
+                     api.call("POST", path, json={"language": "ta-IN"}, headers=other).status_code, 403)
+        record.equal("neither sends anything", len(translations(api)), before)
+
+        used = sum(row["characters"] for row in api.rows("translation_usage")
+                   if row["user_id"] == USER_ID)
+        api.control("settings", {"MAX_DAILY_TRANSLATED_CHARS_PER_USER": used + 5})
+        over = ask(api, auth, "Sleep well")
+        record.equal("over the daily allowance is refused", over.status_code, 429)
+        record.equal("and not sent", len(translations(api)), before)
+        record.equal("a saved note stays free",
+                     api.call("POST", path, json={"language": "bn-IN"}, headers=auth).status_code, 200)
+        api.control("settings", {"MAX_DAILY_TRANSLATED_CHARS_PER_USER": 20000})
+
+        for status, message in ((500, "Translation is busy. Please try again in a minute."),
+                                (403, "Translation is not available right now.")):
+            api.control("sarvam-status", {"status": status})
+            record.equal(f"Sarvam answering {status} is explained", outcome(ask(api, auth)),
+                         (503, message))
+        api.control("sarvam-status", {"status": 200})
+        api.control("settings", {"SARVAM_API_KEY": None})
+        before = len(translations(api))
+        record.equal("without a key the reason is given", outcome(ask(api, auth)),
+                     (503, "Translation is not set up on this server."))
+        record.equal("and nothing is sent", len(translations(api)), before)
+        record.data["db_after"] = api.snapshot()
+
+
+def languages_in_the_browser(run, api, ui):
+    with leg(run, "ui-languages-and-translate", LANGUAGES, UI_LIVE,
+             [*UI_MOCKED, "Sarvam's translate endpoint (a stand-in)"]) as record:
+        _start(api, record)
+        ui.fresh()
+        ui.dashboard()
+        page = ui.page
+        page.get_by_role("button", name="Add parent").first.click()
+        dialog = page.get_by_role("dialog", name="Add a parent")
+        dialog.get_by_label("Their name").fill("Meera")
+        dialog.get_by_label("Your name, as they know you").fill("Ravi")
+        dialog.get_by_label("Their phone number").fill("+919999900002")
+        dialog.get_by_label("Language they speak").select_option("ta-IN")
+        dialog.get_by_role("checkbox", name=re.compile("I have asked them")).check()
+        dialog.get_by_role("button", name="Add parent").click()
+        ui.sees(record, "their language is shown", page.get_by_text("Calls in Tamil").first)
+        record.equal("and stored", [row["language"] for row in api.rows("parents")], ["ta-IN"])
+
+        card = page.get_by_role("form", name="Say it in their language")
+        record.equal("the card offers their language",
+                     card.get_by_label("To", exact=True).input_value(), "ta-IN")
+        words = card.get_by_label("What do you want to say?")
+        words.fill("Did you eat?")
+        words.press("Tab")
+        page.keyboard.press("Enter")  # the Translate button, by keyboard
+        result = card.locator('p[lang="ta-IN"]')
+        ui.sees(record, "a sentence is translated, marked as Tamil", result)
+        ui.shot(record, "translate-card")
+
+        page.goto(f"{ui.web}/dashboard/settings")
+        page.get_by_label("Read check-ins in").select_option("bn-IN")
+        page.get_by_role("button", name="Save profile").click()
+        ui.sees(record, "the reading language is saved", page.get_by_text("Profile saved."))
+        parent = api.rows("parents")[0]
+        api.seed("call_logs", parent_id=parent["id"], status="completed", created_at=ago(hours=2),
+                 summary="Meera had breakfast and slept well.",
+                 extracted_data={"concerns": ["Knee pain"], "vitality_score": 90})
+        page.goto(f"{ui.web}/dashboard")
+        region = ui.open_parent("Meera")
+        region.get_by_role("button", name="Translate into Bengali").click()
+        ui.sees(record, "the note is read in Bengali",
+                region.locator('p[lang="bn-IN"]').filter(has_text="Meera had breakfast"))
+        ui.sees(record, "marked as machine translated",
+                region.get_by_text("Machine translated into Bengali."))
+        ui.shot(record, "note-in-bengali")
+        region.get_by_role("button", name="Show original").click()
+        record.equal("the original is one click away",
+                     (region.locator('p[lang="bn-IN"]').count(),
+                      region.get_by_text("Meera had breakfast and slept well.", exact=True).count() > 0),
+                     (0, True))
+        region.get_by_text("Read in…").click()
+        region.get_by_label("Language", exact=True).select_option("od-IN")
+        region.get_by_role("button", name="Translate", exact=True).click()
+        ui.sees(record, "any call can be read in another language, marked for screen readers",
+                region.locator('p[lang="or-IN"]'))
+
+        api.control("sarvam-status", {"status": 500})
+        words.fill("Sleep well")
+        card.get_by_role("button", name="Translate").click()
+        ui.sees(record, "a failure is explained", card.get_by_role("alert"))
+        record.check("with another try offered",
+                     card.get_by_role("button", name="Try again").is_visible())
+        ui.shot(record, "translate-failed")
+
+        page.set_viewport_size({"width": 360, "height": 780})
+        record.check("fits a phone without sideways scrolling",
+                     page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),
+                     page.evaluate("document.documentElement.scrollWidth"))
+        ui.shot(record, "phone")
+        record.check("no request left this machine", not ui.blocked, sorted(set(ui.blocked)))
+        record.data["db_after"] = api.snapshot()
+
+
+API_LEGS += [older_database_upgrade, choose_languages, translate]
 UI_LEGS = [status_today, status_stale, add_parent, change_schedule, check_in_now,
-           register_and_sign_in]
+           register_and_sign_in, languages_in_the_browser]

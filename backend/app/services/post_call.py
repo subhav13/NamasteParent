@@ -5,6 +5,7 @@ import asyncio
 from app import database
 from app.logger import logger
 from app.schemas import HealthReport
+from app.services import call_notes
 from app.services.call_manager import (
     ACTIVE_STATUSES,
     CALL_DROPPED,
@@ -137,6 +138,7 @@ async def _save_completed(
             child_name=parent.get("child_name", ""),
             medical_context=parent.get("medical_context", ""),
             accepted_metrics=accepted_metrics,
+            language=parent.get("language"),
         )
         summarised = True
     except Exception as e:
@@ -180,6 +182,7 @@ async def _save_completed(
         await process_call_report(parent, report)
     if summarised:
         await condense_memory(parent, report.summary)
+    await call_notes.after_call(parent["user_id"], saved.data[0])
 
 
 async def finalize_call(

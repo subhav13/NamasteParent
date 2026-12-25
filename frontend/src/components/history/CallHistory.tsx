@@ -9,12 +9,13 @@ import { CallItem } from "./CallItem";
 interface Props {
   parentId: string;
   timeZone: string;
+  readingLanguage: string;
   logs: CallLog[] | null;
   error: string | null;
   reload: () => void;
 }
 
-export function CallHistory({ parentId, timeZone, logs, error, reload }: Props) {
+export function CallHistory({ parentId, timeZone, readingLanguage, logs, error, reload }: Props) {
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
@@ -34,7 +35,7 @@ export function CallHistory({ parentId, timeZone, logs, error, reload }: Props) 
         <ul className="space-y-3">
           {logs.map((log) => (
             <li key={log.id}>
-              <CallItem parentId={parentId} log={log} timeZone={timeZone} onRecordingDeleted={reload} />
+              <CallItem parentId={parentId} log={log} timeZone={timeZone} readingLanguage={readingLanguage} onRecordingDeleted={reload} />
             </li>
           ))}
         </ul>

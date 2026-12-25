@@ -15,6 +15,7 @@ from typing import Any
 COLUMNS = {
     "users": (
         "id", "email", "name", "phone_number", "age", "gender", "deleted_at", "deleted_by",
+        "reading_language",
     ),
     "user_credentials": ("user_id", "password_hash", "token_version"),
     "parents": (
@@ -23,7 +24,7 @@ COLUMNS = {
         "verification_status", "consent_confirmed_at", "allow_audio_recording", "call_count",
         "ad_hoc_calls_remaining", "ad_hoc_reset_month", "reschedule_count_this_week",
         "reschedule_window_start", "next_call_at", "paused_until", "is_active", "deleted_at",
-        "deleted_by", "created_at",
+        "deleted_by", "created_at", "language",
     ),
     "call_logs": (
         "id", "parent_id", "status", "attempt_count", "is_ad_hoc", "transcript", "summary",
@@ -38,6 +39,8 @@ COLUMNS = {
         "coverage_score", "report_state",
     ),
     "system_controls": ("id", "communications_stopped", "reason", "updated_at", "updated_by"),
+    "translation_usage": ("user_id", "day", "characters"),
+    "call_translations": ("call_log_id", "language", "summary", "concerns", "created_at"),
 }
 TIMESTAMPS = frozenset({
     "deleted_at", "consent_confirmed_at", "reschedule_window_start", "next_call_at",
@@ -48,7 +51,7 @@ FLAGS = frozenset({
     "is_active", "takes_medications", "allow_audio_recording", "is_ad_hoc",
     "communications_stopped",
 })
-JSON_COLUMNS = frozenset({"extracted_data", "raw_report", "coverage_report"})
+JSON_COLUMNS = frozenset({"extracted_data", "raw_report", "coverage_report", "concerns"})
 
 # SQLite's messages, which D1 passes on, as the standard codes the callers check for.
 _CODES = (

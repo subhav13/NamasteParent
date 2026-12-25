@@ -4,7 +4,9 @@ from datetime import datetime
 
 import pytz
 
-ASSISTANT_NAME = "Asha"
+from app.voice import spoken
+from app.voice.spoken import ASSISTANT_NAME
+
 # (meal, local time from which it is reasonable to ask about it)
 MEAL_TIMES = (("breakfast", (10, 0)), ("lunch", (14, 30)), ("dinner", (21, 0)))
 
@@ -23,8 +25,9 @@ def _local_now(ctx: dict, now: datetime | None) -> datetime:
 
 
 def _child_name(ctx: dict) -> str:
+    """Empty when nobody is named."""
     name = ctx.get("child_name") or (ctx.get("users") or {}).get("name")
-    return _clean(name, 40) or "आपके बच्चे"
+    return _clean(name, 40)
 
 
 def _known_today(ctx: dict) -> list[str]:
@@ -39,16 +42,17 @@ def _known_today(ctx: dict) -> list[str]:
 
 
 def build_greeting(ctx: dict) -> str:
-    name = _clean(ctx.get("name"), 40)
-    hello = f"नमस्ते {name} जी!" if name else "नमस्ते जी!"
-    notice = " यह call record हो रही है।" if ctx.get("allow_audio_recording") is True else ""
-    return (
-        f"{hello} मैं {ASSISTANT_NAME} हूँ, एक AI assistant, और {_child_name(ctx)} की तरफ़ से "
-        f"आपका हाल-चाल पूछने के लिए call कर रही हूँ।{notice} आप कैसे हैं?"
-    )
+    lines = spoken.for_parent(ctx)
+    name, child = _clean(ctx.get("name"), 40), _child_name(ctx)
+    hello = lines.hello.format(name=name) if name else lines.hello_unnamed
+    on_behalf = lines.on_behalf.format(child=child) if child else lines.on_behalf_unnamed
+    intro = lines.intro.format(assistant=ASSISTANT_NAME, on_behalf=on_behalf)
+    notice = f" {lines.recording}" if ctx.get("allow_audio_recording") is True else ""
+    return f"{hello} {intro}{notice} {lines.how_are_you}"
 
 
 def build_system_prompt(ctx: dict, now: datetime | None = None) -> str:
+    lines = spoken.for_parent(ctx)
     local = _local_now(ctx, now)
     known = _known_today(ctx)
     covered = " ".join(known).lower()
@@ -72,7 +76,7 @@ def build_system_prompt(ctx: dict, now: datetime | None = None) -> str:
         f"{label}: {value}"
         for label, value in (
             ("parent_name", _clean(ctx.get("name"), 40)),
-            ("child_name", _child_name(ctx)),
+            ("child_name", _child_name(ctx) or lines.your_child),
             ("age", _clean(ctx.get("age"), 10)),
             ("gender", _clean(ctx.get("gender"), 20)),
             ("health_notes", _clean(ctx.get("medical_context"))),
@@ -86,10 +90,10 @@ calling on behalf of their child. You are an AI assistant, not a person: say so 
 claim to be human or a relative. You have already greeted them.
 
 How to speak:
-- Natural Hinglish. Write Hindi words in Devanagari and English words in Latin script.
+- {lines.style}
 - If the parent speaks another Indian language, switch to it, in its own script.
 - One or two short sentences per turn. Plain spoken words only: no markdown, lists or emoji.
-- Be respectful: use आप and जी. Use feminine verb forms for yourself.
+- {lines.respect}
 - Ask only one question at a time, and react to the answer before moving on.
 
 What to check, gently and in any order that feels natural: {", ".join(topics)}.

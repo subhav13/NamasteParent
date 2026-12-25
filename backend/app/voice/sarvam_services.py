@@ -32,12 +32,15 @@ from piopiy.processors.frame_processor import FrameDirection
 from piopiy.services.openai.llm import OpenAILLMService
 from piopiy.services.stt_service import STTService
 from piopiy.services.tts_service import TTSService
+from piopiy.utils.text.base_text_aggregator import Aggregation, AggregationType
+from piopiy.utils.text.simple_text_aggregator import SimpleTextAggregator
 from piopiy.utils.time import time_now_iso8601
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 from websockets.protocol import State
 
 from app.logger import logger
+from app.voice import spoken
 from app.voice.session import CallSession, SpokenTextTracker
 
 STT_URL = "wss://api.sarvam.ai/speech-to-text-realtime/ws"
@@ -50,8 +53,22 @@ RECONNECT_DELAY = 0.5
 # A parent waits on the line while the model thinks, so give up on a reply quickly.
 LLM_TIMEOUT_SECONDS = 6
 MAX_LLM_FAILURES = 2  # in a row
-LLM_RETRY_LINE = "माफ़ कीजिए, मुझे थोड़ी दिक्कत हो रही है। ज़रा दोबारा बताइए?"
-LLM_GOODBYE_LINE = "माफ़ कीजिए, अभी line में दिक्कत है। अपना ध्यान रखिए, नमस्ते।"
+
+# Realtime speech to text spells Odia differently from every other Sarvam service we use.
+REALTIME_STT_CODES = {"od-IN": "or-IN"}
+# Hindi, Bengali, Punjabi and Odia end a sentence with a danda.
+DANDAS = ("।", "॥")
+
+
+class SentenceAggregator(SimpleTextAggregator):
+    """The SDK finds sentence ends with NLTK, which does not know the danda. Without this, a reply
+    that uses it is spoken only once the model has written all of it."""
+
+    async def _check_sentence_with_lookahead(self, char: str) -> Aggregation | None:
+        if char not in DANDAS:
+            return await super()._check_sentence_with_lookahead(char)
+        sentence, self._text, self._needs_lookahead = self._text, "", False
+        return Aggregation(text=sentence.strip(" "), type=AggregationType.SENTENCE)
 
 
 def _rejected_key(error: Exception) -> bool:
@@ -93,7 +110,7 @@ class SaarasRealtimeSTTService(STTService):
         self._api_key = api_key
         query = {
             "model": model,
-            "language_code": language_code,
+            "language_code": REALTIME_STT_CODES.get(language_code, language_code),
             "mode": mode,
             "stream_type": "fast",
             "endpointing": "manual",
@@ -258,6 +275,7 @@ class BulbulTTSService(TTSService):
         **kwargs,
     ):
         super().__init__(**kwargs)
+        self._text_aggregator = SentenceAggregator()  # the constructor argument is deprecated
         self.set_model_name(model)
         self.set_voice(voice)
         self._api_key = api_key
@@ -447,12 +465,13 @@ class SarvamLLMService(SpokenTextTracker, OpenAILLMService):
     async def _cover_for_failure(self, error: Exception) -> None:
         self._failures += 1
         logger.warning(f"[LLM] No reply ({type(error).__name__}), {self._failures} in a row.")
+        lines = spoken.for_parent(self.session.parent_context)
         if self._failures < MAX_LLM_FAILURES:
-            await self.push_frame(LLMTextFrame(f" {LLM_RETRY_LINE}"))
+            await self.push_frame(LLMTextFrame(f" {lines.retry}"))
             return
         self._given_up = True
         self.session.assistant_failed = True
-        await self.push_frame(LLMTextFrame(f" {LLM_GOODBYE_LINE}"))
+        await self.push_frame(LLMTextFrame(f" {lines.goodbye}"))
         # Not awaited here: the goodbye is only spoken once this method has returned.
         self.create_task(self._hang_up_after_goodbye())
 
