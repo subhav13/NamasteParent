@@ -44,6 +44,8 @@ def service(sarvam, db_backend, monkeypatch):
     async def write(system, prompt, schema):
         if schema is live.Reply:
             return live.Reply(reply="मैं ठीक हूँ।")
+        if schema is live.Named:
+            return live.Named(medicines=["Amlodipin tablet"])
         if "summary" in schema.model_fields:
             fields = {n: f.default_factory() if f.default_factory else f.default
                       for n, f in schema.model_fields.items() if not f.is_required()}
@@ -94,6 +96,20 @@ async def test_a_call_is_held_measured_and_saved(service, tmp_path, capsys):
         assert abs(audio.getnframes() / 24000 - call["seconds"]) <= 1
         assert any(audio.readframes(audio.getnframes()))
     assert "Note: Sunita is fine" in capsys.readouterr().out
+
+
+async def test_a_confirmed_medicine_must_be_named_by_the_companion(service):
+    calls = [
+        {"at": "10:15", "lines": ["Goodbye."], "reminders": [{"title": title, "slots": ["after_breakfast"]}]}
+        for title in ("Amlodipine", "Metformin")
+    ]
+    results = await live.run([PERSON | {"calls": calls}], 2)
+    check = "asked about each medicine by name"
+    assert [r["checks"][check] for r in results] == [True, False]
+    told = [str(r["body"]["messages"][0]) for r in service.llm_requests]
+    assert {"Amlodipine", "Metformin"} == {
+        name for name in ("Amlodipine", "Metformin") for t in told if f"{name} (this morning" in t
+    }
 
 
 async def test_one_person_can_have_several_calls(service):

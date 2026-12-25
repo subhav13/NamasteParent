@@ -4,6 +4,7 @@ from datetime import datetime
 
 import pytz
 
+from app.services import reminders
 from app.voice import spoken
 from app.voice.spoken import ASSISTANT_NAME
 
@@ -63,10 +64,26 @@ def build_system_prompt(ctx: dict, now: datetime | None = None) -> str:
     ]
     sleep = [] if "sleep" in covered else ["sleep"]
     topics = ["wellbeing", *sleep, *[f"{meal} (due)" for meal in due]]
-    if ctx.get("takes_medications") and "medicine taken" not in covered:
+    # Only what the family confirmed is ever in here, never what was merely read.
+    confirmed = ctx.get("reminders") or []
+    asked = "medicine taken" in covered
+    due_medicines = [] if asked else reminders.medicines_due(confirmed, local)
+    visit = reminders.upcoming_follow_up(confirmed, local)
+    if due_medicines or (ctx.get("takes_medications") and not asked):
         topics.append("medicines")
+    if visit:
+        topics.append("the coming visit")
     topics.append("activity")
-    medicine_rule = "" if ctx.get("takes_medications") else "\n- Do not bring up medicines."
+    medicine_rule = ""
+    if due_medicines:
+        medicine_rule = (
+            "\n- Ask whether they took each medicine in medicines_to_ask_about, saying its name and "
+            "when it was due. Only ask: never tell them to take it, how much, or what it is for."
+        )
+    elif not ctx.get("takes_medications"):
+        medicine_rule = "\n- Do not bring up medicines."
+    if visit:
+        medicine_rule += "\n- Remind them once of upcoming_visit."
     recording_rule = (
         "\n- This call is being recorded. Say so if asked."
         if ctx.get("allow_audio_recording") is True
@@ -82,6 +99,8 @@ def build_system_prompt(ctx: dict, now: datetime | None = None) -> str:
             ("health_notes", _clean(ctx.get("medical_context"))),
             ("memory_from_earlier_calls", _clean(ctx.get("memory"), 1500)),
             ("already_known_today", _clean(", ".join(known), 800)),
+            ("medicines_to_ask_about", _clean("; ".join(due_medicines), 1200)),
+            ("upcoming_visit", _clean(visit, 160)),
         )
         if value
     )

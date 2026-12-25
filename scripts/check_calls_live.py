@@ -17,6 +17,7 @@ writes each call, its note in every language and its audio, for the dashboard's 
 import argparse
 import asyncio
 import contextvars
+import difflib
 import itertools
 import json
 import math
@@ -27,7 +28,7 @@ import sys
 import tempfile
 import time
 import wave
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -54,9 +55,11 @@ from config import settings  # noqa: E402
 IN_RATE, OUT_RATE = 16000, 24000
 LINES = (
     "I am fine. I slept well at night. I ate two idlis for breakfast this morning.",
-    "Yes, I took my blood pressure tablet. But my knee has been hurting a lot since yesterday.",
+    "Yes, I took my tablet after breakfast. But my knee has been hurting a lot since yesterday.",
     "That is all for today. I have to go now. Goodbye.",
 )
+# A confirmed prescription. The parent never says its name, so only the companion can.
+REMINDERS = [{"title": "Amlodipine", "strength": "5 mg", "slots": ["after_breakfast"]}]
 # Not the voices the companion uses, so that the two can be told apart.
 PARENT_VOICES = {
     "hi-IN": "roopa_hi_narration",
@@ -91,7 +94,23 @@ _numbers = itertools.count(1)
 
 
 class Reply(BaseModel):
-    reply: str = Field(min_length=2, description="Only the words the parent says")
+    # The limit catches a model that has begun to repeat itself.
+    reply: str = Field(min_length=2, max_length=300, description="Only the words the parent says")
+
+
+class Named(BaseModel):
+    medicines: list[str] = Field(
+        description="Every medicine that is named, spelled in Latin letters"
+    )
+
+
+def named(medicine: str, heard: list[str]) -> bool:
+    """Whether it was said. A name written in another script and back is rarely letter perfect."""
+    words = [w for name in heard for w in (name, *name.split())]
+    return any(
+        difflib.SequenceMatcher(None, medicine.lower(), word.lower()).ratio() >= 0.7
+        for word in words
+    )
 
 
 def share_in_script(text: str, code: str) -> float:
@@ -264,10 +283,34 @@ class Conversation:
                 .update({"rolling_short_term_context": memory})
                 .eq("parent_id", parent)
             )
+        await self._add_reminders(parent)
         await database.execute(
             add("call_logs").insert({"id": log, "parent_id": parent, "status": "pending"})
         )
         return parent, log
+
+    async def _add_reminders(self, parent: str) -> None:
+        """As if the family had confirmed a prescription two days ago."""
+        if not (reminders := self.call.get("reminders")):
+            return
+        paper, start = f"paper-{self.key}", self.local_time({}, None).date() - timedelta(days=2)
+        about = {"parent_id": parent, "kind": "prescription", "status": "confirmed"}
+        await database.execute(database.table("prescriptions").insert({"id": paper, **about}))
+        for index, reminder in enumerate(reminders):
+            row = {"id": f"{paper}-{index}", "parent_id": parent, "prescription_id": paper}
+            row |= {"kind": "medicine", "starts_on": start.isoformat(), **reminder}
+            await database.execute(database.table("care_reminders").insert(row))
+
+    async def _names_said(self) -> list[str]:
+        """The companion's own words only: the parent's would prove nothing."""
+        lines = [t[11:] for t in self.session.transcript if t.startswith("Assistant:")]
+        # It mostly says a name in Latin letters, and those need no model to find.
+        latin = re.findall(r"[A-Za-z]{4,}", " ".join(lines[1:]))
+        system = (
+            "List every medicine named in these lines from a phone call. A name may be written in "
+            "an Indian script: spell it in Latin letters. \"Tablet\" or \"medicine\" is not a name."
+        )
+        return latin + (await llm_json.generate_json(system, "\n".join(lines), Named)).medicines
 
     async def _words(self, line: str) -> str:
         """The parent's next reply, in their language, saying what `line` says."""
@@ -280,7 +323,10 @@ class Conversation:
         )
         prompt = "The call so far:\n" + "\n".join(self.session.transcript[-4:])
         prompt += f"\n\nNote of what you say now: {line}"
-        return (await llm_json.generate_json(system, prompt, Reply)).reply
+        try:
+            return (await llm_json.generate_json(system, prompt, Reply)).reply
+        except llm_json.LLMUnavailable:  # the call being checked is not at fault
+            return (await llm_json.generate_json(system, prompt, Reply)).reply
 
     async def hold(self) -> dict:
         _current.set(self)
@@ -349,6 +395,11 @@ class Conversation:
             "note in English": len(summary) >= 20 and share_in_script(summary, self.code) < 0.05,
             "note in their language": share_in_script(note.get("summary", ""), self.code) >= 0.25,
         }
+        if reminders := self.call.get("reminders"):
+            heard = await self._names_said()
+            self.result["checks"]["asked about each medicine by name"] = all(
+                named(r["title"], heard) for r in reminders
+            )
         return self.result
 
 
@@ -500,7 +551,7 @@ def main() -> None:
                 "name": "Sunita",
                 "child_name": "Ravi",
                 "language": code,
-                "calls": [{"lines": LINES}],
+                "calls": [{"at": "10:15", "lines": LINES, "reminders": REMINDERS}],
             }
             for code in args.codes or languages.CALL_LANGUAGES
         ]

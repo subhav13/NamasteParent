@@ -5,7 +5,7 @@ import asyncio
 from app import database
 from app.logger import logger
 from app.schemas import HealthReport
-from app.services import call_notes
+from app.services import call_notes, reminders
 from app.services.call_manager import (
     ACTIVE_STATUSES,
     CALL_DROPPED,
@@ -21,7 +21,7 @@ from app.services.memory_service import condense_memory
 from app.services.metrics_service import process_call_report, vitality_score
 from app.services.recording_service import delete_recording
 from app.services.summarize import apply_accepted_metrics, summarize_transcript
-from app.utils.scheduling import utc_now
+from app.utils.scheduling import to_local, utc_now
 from app.voice.heuristics import has_recording_refusal, is_carrier_recording
 
 MIN_USER_WORDS = 3
@@ -124,6 +124,14 @@ def _busy_result(reschedule: dict, queued: bool, transcript: str, answered: dict
     }
 
 
+def _known_health(parent: dict) -> str:
+    """The family's note, and the medicines they confirmed: those are not news to them."""
+    today = to_local(utc_now(), parent.get("timezone")).date()
+    names = reminders.medicine_names(parent.get("reminders") or [], today)
+    known = [parent.get("medical_context") or "", f"Takes {', '.join(names)}." if names else ""]
+    return " ".join(filter(None, known))
+
+
 async def _save_completed(
     log: dict,
     parent: dict,
@@ -136,7 +144,7 @@ async def _save_completed(
             transcript,
             parent_name=parent.get("name", "the parent"),
             child_name=parent.get("child_name", ""),
-            medical_context=parent.get("medical_context", ""),
+            medical_context=_known_health(parent),
             accepted_metrics=accepted_metrics,
             language=parent.get("language"),
         )
