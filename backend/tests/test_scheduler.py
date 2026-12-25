@@ -422,12 +422,18 @@ async def test_a_call_back_is_not_placed_at_night(backend, queue, add_parent, mo
 
 
 @pytest.mark.asyncio
-async def test_busy_parent_is_called_back_without_cloud_tasks(backend, follow_ups_now, add_parent):
+async def test_busy_parent_is_called_back_without_cloud_tasks(
+    backend, follow_ups_now, add_parent, monkeypatch
+):
     """A scheduled call, "call me later", and the call back, all on the local scheduler."""
     parent = add_parent(next_call_at=DUE)
     await run_due_calls(NOW)
     first = backend.db.rows("call_logs")[0]
     first["status"] = "in-progress"  # the parent picked up
+    # The call back is queued before this call is closed. A real one is minutes away, so it is
+    # held here until the call is closed: at no delay at all it could overtake and be dropped.
+    held, run_now = [], local_scheduler.schedule
+    monkeypatch.setattr(local_scheduler, "schedule", lambda *task: held.append(task) or True)
     await post_call.finalize_call(
         first["id"],
         dict(parent),
@@ -436,6 +442,9 @@ async def test_busy_parent_is_called_back_without_cloud_tasks(backend, follow_up
         dynamic_reschedule={"delay_minutes": 30, "reason": "busy"},
         voicemail=False,
     )
+    assert first["status"] == "failed"
+    for task in held:
+        run_now(*task)
     assert ("execute-busy-callback", 30 * 60) in follow_ups_now
     await drain()
     assert len(backend.dialer.calls) == 2
