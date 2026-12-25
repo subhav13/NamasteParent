@@ -17,6 +17,22 @@ class LLMUnavailable(RuntimeError):
     """No configured model returned valid output."""
 
 
+def _strict(node: object) -> object:
+    """A schema in which every field must be written.
+
+    Given a field it may leave out, Sarvam often does, and pain or the whole summary goes
+    missing from an otherwise valid reply.
+    """
+    if isinstance(node, list):
+        return [_strict(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+    node = {key: _strict(value) for key, value in node.items() if key != "default"}
+    if "properties" in node:
+        node |= {"required": list(node["properties"]), "additionalProperties": False}
+    return node
+
+
 async def _sarvam(system: str, prompt: str, schema: type[BaseModel]) -> BaseModel:
     body = {
         "model": settings.SARVAM_EXTRACTION_MODEL,
@@ -29,7 +45,11 @@ async def _sarvam(system: str, prompt: str, schema: type[BaseModel]) -> BaseMode
         "temperature": 0.2,
         "response_format": {
             "type": "json_schema",
-            "json_schema": {"name": schema.__name__, "schema": schema.model_json_schema()},
+            "json_schema": {
+                "name": schema.__name__,
+                "strict": True,
+                "schema": _strict(schema.model_json_schema()),
+            },
         },
     }
     async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as client:

@@ -9,11 +9,11 @@ from conftest import OTHER_USER_ID, USER_ID
 from app import database
 from app.security import tokens
 from app.services import memory_service, post_call, sarvam_translate, summarize
-from app.services.summarize import HealthSummarySchema
+from app.services.summarize import ExtractedReport
 from config import settings
 
 TRANSCRIPT = "Assistant: Namaste\nUser: haan maine nashta kar liya hai"
-SUMMARY, WORRY = "Asha had breakfast.", "Knee pain since morning"
+SUMMARY, WORRY = "Asha had a good breakfast.", "Knee pain since morning"
 
 
 @pytest.fixture
@@ -43,7 +43,7 @@ def sarvam(monkeypatch):
 @pytest.fixture
 def llm(monkeypatch):
     async def extract(system, prompt, schema):
-        return HealthSummarySchema(summary=SUMMARY, concerns=[WORRY])
+        return ExtractedReport(medicines=[], summary=SUMMARY, concerns=[WORRY])
 
     async def condense(system, prompt, schema):
         return schema(context="note")

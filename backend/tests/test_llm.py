@@ -7,13 +7,22 @@ from pydantic import BaseModel
 from app.schemas import HealthReport
 from app.services import llm_json
 from app.services.metrics_service import assess, build_coverage, merge_reports, vitality_score
-from app.services.summarize import apply_accepted_metrics
+from app.services.summarize import (
+    ExtractedReport,
+    HealthSummarySchema,
+    apply_accepted_metrics,
+    summarize_transcript,
+    to_report,
+)
 from app.services.task_queue import enqueue
 from config import settings
+
+NOTE = "Sunita slept well. She has knee pain."
 
 
 class Answer(BaseModel):
     value: str
+    aside: str = "none"
 
 
 @pytest.fixture
@@ -65,8 +74,68 @@ async def test_sarvam_request_shape(sarvam):
     )
     assert body["response_format"] == {
         "type": "json_schema",
-        "json_schema": {"name": "Answer", "schema": Answer.model_json_schema()},
+        "json_schema": {
+            "name": "Answer",
+            "strict": True,
+            "schema": {
+                "title": "Answer",
+                "type": "object",
+                "properties": {
+                    "value": {"title": "Value", "type": "string"},
+                    "aside": {"title": "Aside", "type": "string"},
+                },
+                "required": ["value", "aside"],  # though it has a default
+                "additionalProperties": False,
+            },
+        },
     }
+
+
+@pytest.mark.asyncio
+async def test_the_report_may_not_leave_anything_out(sarvam):
+    """Left optional, live replies skipped the parent's pain or the whole summary."""
+    requests, replies = sarvam
+    empty, full = {"summary": "", "medicines": []}, {"summary": NOTE, "medicines": []}
+    replies.extend([(200, json.dumps(empty)), (200, json.dumps(full))])
+    report = await summarize_transcript(
+        "User: knee pain",
+        parent_name="Sunita",
+        child_name="Ravi",
+        medical_context="",
+        accepted_metrics={},
+    )
+    assert report.summary == NOTE and len(requests) == 2  # the empty one was tried again
+    schema = json.loads(requests[0].content)["response_format"]["json_schema"]["schema"]
+    assert schema["required"] == list(ExtractedReport.model_fields)
+    assert "concerns" in schema["required"] and schema["properties"]["summary"]["minLength"] == 20
+    assert '"default"' not in json.dumps(schema)
+
+
+@pytest.mark.parametrize(
+    "answers,status,taken,pending",
+    [
+        ([], "unknown", [], []),
+        (["took it", "took it"], "taken", ["m0", "m1"], []),
+        (["took it", "forgot it"], "partial", ["m0"], ["m1"]),
+        (["took it", "refused it"], "partial", ["m0"], []),
+        (["forgot it", "will take it later"], "pending", [], ["m0", "m1"]),
+        (["refused it"], "missed", [], []),
+    ],
+)
+def test_medicine_fields_follow_from_each_answer(answers, status, taken, pending):
+    medicines = [{"name": f"m{i}", "answer": answer} for i, answer in enumerate(answers)]
+    report = to_report(ExtractedReport(summary=NOTE, medicines=medicines))
+    assert report.medicine_status == status
+    assert (report.medicines_taken, report.medicines_pending) == (taken, pending)
+
+
+def test_blank_answers_keep_their_defaults():
+    report = to_report(
+        ExtractedReport(
+            summary=NOTE, medicines=[], mood="", sleep="unknown", fluid_intake_mentioned=" "
+        )
+    )
+    assert report == HealthSummarySchema(summary=NOTE)
 
 
 @pytest.mark.parametrize("first,calls", [((500, ""), 2), ((200, "not json"), 2), ((402, ""), 1),
