@@ -87,6 +87,31 @@ async def check_connection() -> None:
         )
 
 
+async def get_session(user_id: str) -> dict[str, Any] | None:
+    """What a token is checked against."""
+    rows = await _sql(
+        "users",
+        "select",
+        "SELECT users.deleted_at, user_credentials.token_version FROM users "
+        "JOIN user_credentials ON user_credentials.user_id = users.id WHERE users.id = ?",
+        user_id,
+    )
+    return rows[0] if rows else None
+
+
+async def get_login(email: str) -> dict[str, Any] | None:
+    """What a password is checked against."""
+    rows = await _sql(
+        "users",
+        "select",
+        "SELECT users.id, users.email, users.name, users.deleted_at, "
+        "user_credentials.password_hash, user_credentials.token_version FROM users "
+        "JOIN user_credentials ON user_credentials.user_id = users.id WHERE users.email = ?",
+        email,
+    )
+    return rows[0] if rows else None
+
+
 async def get_parent_context(parent_id: str) -> dict[str, Any]:
     """The parent row, with the owner's name (and nothing else of theirs) under `users`."""
     rows = await _sql(

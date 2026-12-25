@@ -1,10 +1,13 @@
 """Request, response and extraction models."""
 
+import re
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
 import pytz
 from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, field_validator
+
+from app.security import passwords
 
 Gender = Literal["male", "female", "other", "prefer_not_to_say"]
 
@@ -69,6 +72,38 @@ class ParentUpdate(BaseModel):
 
 class PauseRequest(BaseModel):
     paused_until: AwareDatetime
+
+
+def normalize_email(value: str) -> str:
+    email = value.strip().lower()
+    if len(email) > 254 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise ValueError("Enter a valid email address.")
+    return email
+
+
+Email = Annotated[str, AfterValidator(normalize_email)]
+
+
+class Credentials(BaseModel):
+    email: Email
+    password: str = Field(min_length=1, max_length=passwords.MAX_LENGTH)
+
+
+class Registration(Credentials):
+    password: str = Field(min_length=passwords.MIN_LENGTH, max_length=passwords.MAX_LENGTH)
+    name: Name | None = None
+
+
+class AuthUser(BaseModel):
+    id: str
+    email: str
+    name: str | None = None
+
+
+class Session(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: AuthUser
 
 
 class UserProfile(BaseModel):

@@ -21,10 +21,8 @@ os.environ["NLTK_DATA"] = str(Path(__file__).parent / "fixtures" / "nltk_data")
 # Must happen before `config` is imported anywhere.
 DotEnvSettingsSource._read_env_files = lambda self: {}
 DUMMY_ENV = {
-    "SUPABASE_URL": "https://example.supabase.co",
-    "SUPABASE_SECRET_KEY": "test-secret-key",
-    "SUPABASE_PUBLISHABLE_KEY": "test-publishable-key",
     "CRON_SECRET": "test-cron-secret",
+    "JWT_SECRET": "test-jwt-secret-of-at-least-32-characters",
 }
 os.environ.update(DUMMY_ENV)
 
@@ -214,12 +212,13 @@ def add_log(db):
 
 @pytest.fixture
 def client(backend):
-    """An API client signed in as USER_ID. The lifespan is not run."""
+    """An API client signed in as USER_ID with a real token. The lifespan is not run."""
     from fastapi.testclient import TestClient
 
-    from app.dependencies import get_current_user_id
+    from app.security import tokens
     from main import app
 
-    app.dependency_overrides[get_current_user_id] = lambda: USER_ID
-    yield TestClient(app)
-    app.dependency_overrides.clear()
+    backend.db.add(
+        "user_credentials", {"user_id": USER_ID, "password_hash": "unused", "token_version": 0}
+    )
+    yield TestClient(app, headers={"Authorization": f"Bearer {tokens.issue(USER_ID, 0)}"})

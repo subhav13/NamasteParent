@@ -17,10 +17,9 @@ class Settings(BaseSettings):
     ALLOWED_PHONE_PREFIXES: str = "+91"  # comma separated; "+" allows every country
     MAX_DAILY_CALLS_PER_USER: int = 30  # any 24 hours, all family members, retries included
 
-    # Supabase
-    SUPABASE_URL: str
-    SUPABASE_SECRET_KEY: str
-    SUPABASE_PUBLISHABLE_KEY: str = ""
+    # Sign-in
+    JWT_SECRET: str = ""  # required to start the server: at least 32 random characters
+    ALLOW_REGISTRATION: Optional[bool] = None  # unset: open in development, closed in production
 
     # Database: a local SQLite file, or Cloudflare D1
     DB_BACKEND: Literal["sqlite", "d1"] = "sqlite"
@@ -79,6 +78,12 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.APP_ENV == "production"
+
+    @property
+    def registration_open(self) -> bool:
+        if self.ALLOW_REGISTRATION is None:
+            return not self.is_production
+        return self.ALLOW_REGISTRATION
 
     @property
     def cors_origins(self) -> list[str]:

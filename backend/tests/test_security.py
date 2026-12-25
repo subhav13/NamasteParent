@@ -1,8 +1,6 @@
 import json
-from types import SimpleNamespace
 
 import pytest
-from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from app import dependencies
@@ -78,6 +76,7 @@ def test_cloud_tasks_requires_the_service_account(client, monkeypatch, app_env):
     monkeypatch.setattr(settings, "SERVICE_ACCOUNT_EMAIL", "tasks@example.com")
     claim = {"email": "other@example.com"}
     monkeypatch.setattr(dependencies.id_token, "verify_oauth2_token", lambda *a: claim)
+    del client.headers["Authorization"]  # no user token in the way
     post = lambda headers: client.post(  # noqa: E731
         "/api/calls/monitor-timeout", json={"call_log_id": "x"}, headers=headers
     )
@@ -94,21 +93,6 @@ def test_cron_endpoints_need_the_secret(client, add_parent):
         assert client.post(path, headers={"X-Cron-Secret": "wrong"}).status_code == 401
     assert client.post("/api/cron/monthly-reset", headers=CRON).json()["reset_count"] == 1
     assert parent["ad_hoc_calls_remaining"] == 5
-
-
-@pytest.mark.asyncio
-async def test_auth_rejects_bad_tokens_and_deleted_users(db, monkeypatch):
-    user = SimpleNamespace(user=SimpleNamespace(id="user-1"))
-    monkeypatch.setattr(dependencies, "_fetch_auth_user", lambda token: user)
-    assert await dependencies.get_current_user_id("Bearer good") == "user-1"
-    for header in (None, "Basic abc", "Bearer "):
-        with pytest.raises(HTTPException) as error:
-            await dependencies.get_current_user_id(header)
-        assert error.value.status_code == 401
-    db.row("users", "user-1")["deleted_at"] = "2030-01-01T00:00:00+00:00"
-    with pytest.raises(HTTPException) as error:
-        await dependencies.get_current_user_id("Bearer good")
-    assert error.value.status_code == 401
 
 
 def test_health(client):

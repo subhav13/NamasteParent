@@ -1,9 +1,6 @@
 import os
 
 for _key, _value in {
-    "SUPABASE_URL": "https://example.supabase.co",
-    "SUPABASE_SECRET_KEY": "x",
-    "SUPABASE_PUBLISHABLE_KEY": "x",
     "CRON_SECRET": "x",
 }.items():
     os.environ.setdefault(_key, _value)

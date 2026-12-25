@@ -6,10 +6,10 @@ from typing import Annotated
 from fastapi import Depends, Header, HTTPException
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token
-from supabase import create_client
 
 from app import database
 from app.logger import logger
+from app.security import tokens
 from app.security.compare import secret_matches
 from config import settings
 
@@ -29,42 +29,21 @@ def _bearer(authorization: str | None) -> str:
     return token.strip()
 
 
-def _token_rejected(error: Exception) -> bool:
-    """True only when the auth service looked at the token and said no."""
-    status = getattr(error, "status", None)
-    return isinstance(status, int) and 400 <= status < 500 and status not in (408, 429)
-
-
-def _fetch_auth_user(token: str):
-    client = create_client(settings.SUPABASE_URL, settings.SUPABASE_PUBLISHABLE_KEY)
-    return client.auth.get_user(token)
-
-
 async def get_current_user_id(authorization: Annotated[str | None, Header()] = None) -> str:
-    """Validate the Supabase JWT and reject soft-deleted users."""
-    token = _bearer(authorization)
-    if not settings.SUPABASE_PUBLISHABLE_KEY:
-        logger.error("[Auth] SUPABASE_PUBLISHABLE_KEY is not configured.")
-        raise HTTPException(status_code=500, detail="Auth is not configured on the server.")
+    """Check the token, and that its account still exists and has the same password."""
+    claims = tokens.read(_bearer(authorization))
+    if not claims:
+        raise _unauthorized()
+    user_id, version = claims
     try:
-        response = await asyncio.to_thread(_fetch_auth_user, token)
-        if not response or not response.user:
-            raise _unauthorized()
-        user_id = str(response.user.id)
-        row = await database.execute(
-            database.table("users").select("deleted_at").eq("id", user_id).maybe_single()
-        )
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.warning(f"[Auth] Token validation failed ({type(e).__name__}).")
-        if _token_rejected(e):
-            raise _unauthorized() from e
+        account = await database.get_session(user_id)
+    except database.DatabaseError as e:
+        logger.warning(f"[Auth] The account could not be checked (code {e.code}).")
         # An outage must not look like a bad token: the dashboard signs out on a 401.
         raise HTTPException(
             status_code=503, detail="Sign-in could not be checked. Please try again."
         ) from e
-    if row and row.data and row.data.get("deleted_at"):
+    if not account or account["deleted_at"] or account["token_version"] != version:
         raise _unauthorized()
     return user_id
 

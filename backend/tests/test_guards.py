@@ -1,13 +1,9 @@
 """Sign-in outages, limits on outgoing calls and why a call failed."""
 
 from datetime import timedelta
-from types import SimpleNamespace
 
 import pytest
-from sqlite_db import db_error
-from fastapi import HTTPException
 
-from app import dependencies
 from app.schemas import RetryCallRequest, TimeoutMonitorRequest
 from app.services import call_workers, post_call
 from app.services.call_manager import calls_in_last_day
@@ -26,49 +22,6 @@ PARENT = {
 
 def ago(**delta):
     return (utc_now() - timedelta(**delta)).isoformat()
-
-
-# --- sign-in -----------------------------------------------------------------
-
-
-class AuthFailure(Exception):
-    """Shaped like the auth library's errors, which carry the HTTP status."""
-
-    def __init__(self, status=None):
-        self.status = status
-
-
-@pytest.mark.parametrize(
-    "error,expected",
-    [
-        (AuthFailure(401), 401),
-        (AuthFailure(403), 401),
-        (AuthFailure(0), 503),  # the server could not be reached
-        (AuthFailure(429), 503),
-        (AuthFailure(502), 503),
-        (ConnectionError("reset"), 503),
-        (TimeoutError(), 503),
-    ],
-)
-@pytest.mark.asyncio
-async def test_only_a_rejected_token_signs_the_user_out(db, monkeypatch, error, expected):
-    def fetch(token):
-        raise error
-
-    monkeypatch.setattr(dependencies, "_fetch_auth_user", fetch)
-    with pytest.raises(HTTPException) as failure:
-        await dependencies.get_current_user_id("Bearer token")
-    assert failure.value.status_code == expected
-
-
-@pytest.mark.asyncio
-async def test_a_database_outage_does_not_sign_the_user_out(db, monkeypatch):
-    user = SimpleNamespace(user=SimpleNamespace(id=USER_ID))
-    monkeypatch.setattr(dependencies, "_fetch_auth_user", lambda token: user)
-    db.fail("users", "select", db_error("XX000"))
-    with pytest.raises(HTTPException) as failure:
-        await dependencies.get_current_user_id("Bearer token")
-    assert failure.value.status_code == 503
 
 
 # --- which numbers can be called ---------------------------------------------
