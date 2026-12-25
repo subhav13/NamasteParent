@@ -30,3 +30,6 @@ next-env.d.ts
 .claude/
 .vscode/
 .idea/
+
+# Proof-of-work artifacts and decision trails (local only)
+.audit/
