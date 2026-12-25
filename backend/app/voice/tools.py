@@ -5,9 +5,15 @@ from datetime import UTC, datetime, timedelta
 import pytz
 from piopiy.adapters.schemas.function_schema import FunctionSchema
 from piopiy.adapters.schemas.tools_schema import ToolsSchema
+from piopiy.frames.frames import (
+    LLMFullResponseEndFrame,
+    LLMFullResponseStartFrame,
+    LLMTextFrame,
+)
 from piopiy.services.llm_service import FunctionCallParams, FunctionCallResultProperties
 
 from app.logger import logger
+from app.voice import spoken
 from app.voice.heuristics import crosses_midnight, normalize_delay_minutes
 from app.voice.session import CallSession
 
@@ -105,30 +111,52 @@ def register_tools(llm, session: CallSession) -> None:
     def spoke(params: FunctionCallParams) -> bool:
         return bool(getattr(params.llm, "turn_text", "").strip())
 
+    async def record(params: FunctionCallParams, result: dict, *, needs_reply: bool) -> None:
+        # One turn can record several answers. Only the last one asks for the reply:
+        # asking after each would make the assistant say it once per answer.
+        session.open_tools -= 1
+        session.reply_due = session.reply_due or needs_reply
+        await reply(params, result, run_llm=session.reply_due and session.open_tools <= 0)
+
     async def report_health_metric(params: FunctionCallParams) -> None:
         args = params.arguments
         result = record_metric(
             session, args.get("metric_type"), args.get("status"), args.get("details", "")
         )
         # The model already replied aloud: running it again would make it speak twice.
-        await reply(params, result, run_llm=not spoke(params))
+        await record(params, result, needs_reply=not spoke(params))
 
     async def schedule_busy_callback(params: FunctionCallParams) -> None:
         args = params.arguments
         result = schedule_callback(session, args.get("delay_minutes"), args.get("reason", ""))
         # A refusal must be voiced even if the model already promised to call back.
-        await reply(params, result, run_llm=not result["scheduled"] or not spoke(params))
+        await record(params, result, needs_reply=not result["scheduled"] or not spoke(params))
 
     async def end_call(params: FunctionCallParams) -> None:
         if session.last_assistant_text.rstrip(" \"'”’)").endswith(("?", "？")):
+            # An answer recorded in the same turn asks for the reply itself.
+            alone = session.open_tools <= 0 and not session.reply_due
+            session.reply_due = session.reply_due or not spoke(params)
             await reply(
                 params,
                 {"ended": False, "error": "You just asked a question. Wait, or say goodbye first."},
-                run_llm=not spoke(params),
+                run_llm=alone and not spoke(params),
             )
             return
+        start_grace = 1.5
+        if session.open_tools > 0 or session.reply_due:
+            start_grace = 5.0  # an answer recorded in this turn is still to be replied to
+        elif not spoke(params) and not getattr(params.llm, "needs_tool_results", False):
+            # The model often hangs up without a word, and does so again if told to say goodbye.
+            line = spoken.for_parent(session.parent_context).goodbye
+            for frame in (
+                LLMFullResponseStartFrame(),
+                LLMTextFrame(line),
+                LLMFullResponseEndFrame(),
+            ):
+                await params.llm.push_frame(frame)
         # An interruption cancels this handler here, so the call carries on.
-        await session.speech.wait_until_finished()
+        await session.speech.wait_until_finished(start_grace=start_grace)
         logger.info(f"[Voice] Ending call {session.call_id} at the assistant's request.")
         await reply(params, {"ended": True}, run_llm=False)
         await session.hang_up()

@@ -450,6 +450,15 @@ class SarvamLLMService(SpokenTextTracker, OpenAILLMService):
             max_retries=0,  # a silent retry would double the wait
         )
 
+    async def run_function_calls(self, function_calls):
+        # end_call is left out: it waits for speech, so nothing may wait for it.
+        self.session.open_tools = sum(
+            c.function_name != "end_call" and self.has_function(c.function_name)
+            for c in function_calls
+        )
+        self.session.reply_due = False
+        await super().run_function_calls(function_calls)
+
     async def _process_context(self, context):
         if self._given_up:
             return
@@ -471,7 +480,7 @@ class SarvamLLMService(SpokenTextTracker, OpenAILLMService):
             return
         self._given_up = True
         self.session.assistant_failed = True
-        await self.push_frame(LLMTextFrame(f" {lines.goodbye}"))
+        await self.push_frame(LLMTextFrame(f" {lines.line_trouble} {lines.goodbye}"))
         # Not awaited here: the goodbye is only spoken once this method has returned.
         self.create_task(self._hang_up_after_goodbye())
 

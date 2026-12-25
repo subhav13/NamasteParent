@@ -36,6 +36,7 @@ LINES = (
     "recording",
     "how_are_you",
     "retry",
+    "line_trouble",
     "goodbye",
 )
 
