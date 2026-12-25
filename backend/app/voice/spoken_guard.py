@@ -66,9 +66,11 @@ def _slip(text: str, find: Phrases) -> bool:
     """Whether the sentence tells the parent what to do about a dose."""
     if find.other.search(text) and not find.medicine.search(text):
         return False  # a meal or a rest, not a medicine
+    if find.unasked.search(text):
+        return False  # "not without asking" is the advice we want
     if find.blanket.search(text):
         return True
-    if find.next_dose.search(text) and find.hold.search(text):
+    if find.next_dose.search(text) and (find.hold.search(text) or find.ask_first.search(text)):
         return True
     if find.skip.search(text):
         # "Do not take it right now" and "ask before you take it" are the advice we want.
