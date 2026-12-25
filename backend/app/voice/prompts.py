@@ -78,7 +78,9 @@ def build_system_prompt(ctx: dict, now: datetime | None = None) -> str:
     if due_medicines:
         medicine_rule = (
             "\n- Ask whether they took each medicine in medicines_to_ask_about, saying its name and "
-            "when it was due. Only ask: never tell them to take it, how much, or what it is for."
+            "when it was due. Only ask: never say how much or what it is for. If they missed one, "
+            "never tell them to take it now, even if they say they will: say to check with their "
+            "doctor first."
         )
     elif not ctx.get("takes_medications"):
         medicine_rule = "\n- Do not bring up medicines."

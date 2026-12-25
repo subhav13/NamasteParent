@@ -107,7 +107,7 @@ def test_the_prompt_asks_and_never_advises():
     prompt = build_system_prompt(context, at("2026-10-05T09:00"))
     assert "medicines_to_ask_about: Metformin (last night after dinner)" in prompt
     assert "upcoming_visit: visit to the doctor (tomorrow)" in prompt
-    assert "never tell them to take it, how much, or what it is for" in prompt
+    assert "If they missed one, never tell them to take it now" in prompt
     assert "Do not bring up medicines" not in prompt and "500 mg" not in prompt
     # Nothing is due yet, and this parent takes no other medicines.
     early = build_system_prompt({**context, "reminders": [medicine()]}, at("2026-10-01T09:00"))
