@@ -18,6 +18,8 @@ export interface ApiClientOptions {
 export interface RequestOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: object;
+  /** Signing in: no token is sent, and a 401 means a wrong password, not an ended session. */
+  anonymous?: boolean;
 }
 
 /** FastAPI sends `detail` as a string, or as a list of validation errors. */
@@ -43,8 +45,8 @@ export function callNowErrorMessage(error: unknown): string {
 export function createApiClient(options: ApiClientOptions) {
   const baseUrl = options.baseUrl.replace(/\/+$/, "");
 
-  async function send(path: string, { method = "GET", body }: RequestOptions): Promise<Response> {
-    const token = await options.getToken();
+  async function send(path: string, { method = "GET", body, anonymous }: RequestOptions): Promise<Response> {
+    const token = anonymous ? null : await options.getToken();
     const headers: Record<string, string> = {};
     if (token) headers.Authorization = `Bearer ${token}`;
     if (body) headers["Content-Type"] = "application/json";
@@ -64,7 +66,7 @@ export function createApiClient(options: ApiClientOptions) {
 
     if (!response.ok) {
       const data: unknown = await response.json().catch(() => null);
-      if (response.status === 401) await options.onUnauthorized();
+      if (response.status === 401 && !anonymous) await options.onUnauthorized();
       throw new ApiError(errorMessage(data, response.status), response.status);
     }
     return response;

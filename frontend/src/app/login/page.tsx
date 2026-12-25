@@ -4,11 +4,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { Brand } from "@/components/BrandLogo";
-import { ErrorNote, StatusNote } from "@/components/ui/Feedback";
+import { ErrorNote } from "@/components/ui/Feedback";
 import { Field } from "@/components/ui/Field";
 import { styles } from "@/components/ui/styles";
-import { googleSignInEnabled } from "@/lib/signInOptions";
-import { getSupabase } from "@/lib/supabase";
+import { api } from "@/lib/api";
+import { session } from "@/lib/session";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -17,42 +17,22 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
 
   useEffect(() => {
-    getSupabase()
-      .auth.getSession()
-      .then(({ data }) => {
-        if (data.session) router.replace("/dashboard");
-      });
+    if (session.get()) router.replace("/dashboard");
   }, [router]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError("");
-    setNotice("");
-    const auth = getSupabase().auth;
-    const credentials = { email: email.trim(), password };
-    const { data, error: failure } = creating
-      ? await auth.signUp({
-          ...credentials,
-          options: { emailRedirectTo: `${window.location.origin}/dashboard` },
-        })
-      : await auth.signInWithPassword(credentials);
-    if (failure) setError(failure.message);
-    else if (data.session) router.replace("/dashboard");
-    else setNotice("Check your email and follow the link to confirm your account.");
-    setBusy(false);
-  }
-
-  async function signInWithGoogle() {
-    setError("");
-    const { error: failure } = await getSupabase().auth.signInWithOAuth({
-      provider: "google",
-      options: { redirectTo: `${window.location.origin}/dashboard` },
-    });
-    if (failure) setError(failure.message);
+    try {
+      await (creating ? api.register : api.signIn)(email.trim(), password);
+      router.replace("/dashboard");
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Sign-in failed. Please try again.");
+      setBusy(false);
+    }
   }
 
   return (
@@ -65,7 +45,6 @@ export default function LoginPage() {
           {creating ? "Create your account" : "Sign in"}
         </h1>
         {error && <ErrorNote message={error} />}
-        <StatusNote message={notice} />
         <form onSubmit={submit} className="space-y-4">
           <Field label="Email">
             {(control) => (
@@ -74,19 +53,14 @@ export default function LoginPage() {
           </Field>
           <Field label="Password" hint={creating ? "At least 8 characters." : undefined}>
             {(control) => (
-              <input {...control} type="password" required minLength={creating ? 8 : undefined} autoComplete={creating ? "new-password" : "current-password"} className={styles.input} value={password} onChange={(event) => setPassword(event.target.value)} />
+              <input {...control} type="password" required minLength={creating ? 8 : undefined} maxLength={128} autoComplete={creating ? "new-password" : "current-password"} className={styles.input} value={password} onChange={(event) => setPassword(event.target.value)} />
             )}
           </Field>
           <button type="submit" className={`${styles.primary} w-full`} disabled={busy}>
             {busy ? "Please wait…" : creating ? "Create account" : "Sign in"}
           </button>
         </form>
-        {googleSignInEnabled() && (
-          <button type="button" className={`${styles.secondary} w-full`} onClick={signInWithGoogle}>
-            Continue with Google
-          </button>
-        )}
-        <button type="button" className={`${styles.quiet} w-full`} onClick={() => { setCreating(!creating); setError(""); setNotice(""); }}>
+        <button type="button" className={`${styles.quiet} w-full`} onClick={() => { setCreating(!creating); setError(""); }}>
           {creating ? "I already have an account" : "Create a new account"}
         </button>
       </div>

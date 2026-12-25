@@ -66,7 +66,7 @@ export default function DashboardPage() {
           <Link href="/dashboard/settings" className={styles.quiet}>
             <Settings size={18} aria-hidden="true" /> Settings
           </Link>
-          <button type="button" className={styles.quiet} onClick={() => void signOut()}>
+          <button type="button" className={styles.quiet} onClick={signOut}>
             <LogOut size={18} aria-hidden="true" /> Sign out
           </button>
         </nav>

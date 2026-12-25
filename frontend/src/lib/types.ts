@@ -107,3 +107,10 @@ export interface TriggerCallResult {
   call_id: string;
   log_id: string;
 }
+
+/** What signing in returns. */
+export interface Session {
+  access_token: string;
+  token_type: string;
+  user: { id: string; email: string; name: string | null };
+}

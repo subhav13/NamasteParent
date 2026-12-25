@@ -52,6 +52,13 @@ describe("api client", () => {
     assert.equal(run.unauthorizedCount(), 1);
   });
 
+  it("treats a 401 from signing in as a wrong password, not an ended session", async () => {
+    const run = client(() => json({ detail: "Wrong email or password." }, 401));
+    await rejects(run.api.request("/x", { method: "POST", body: {}, anonymous: true }), 401, /Wrong email/);
+    assert.equal(run.unauthorizedCount(), 0);
+    assert.equal((run.calls[0].init.headers as Record<string, string>).Authorization, undefined);
+  });
+
   it("surfaces validation and quota errors in plain words", async () => {
     const invalid = client(() => json({ detail: [{ msg: "Value error, Invalid timezone" }] }, 422));
     await rejects(invalid.api.request("/x"), 422, /^Invalid timezone$/);

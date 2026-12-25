@@ -11,7 +11,7 @@ const SECTIONS = [
   },
   {
     title: "Which services process it",
-    text: "Supabase holds sign-in and the database. Piopiy places the phone call and keeps recordings. Sarvam turns speech into text, generates replies and speaks them. If the person running this copy switches to the fallback voice provider, Google Gemini processes the call instead. Each service has its own terms.",
+    text: "Sign-in details and everything listed above are kept in a database run by whoever hosts this copy: a file on their computer, or a Cloudflare D1 database in their account. Passwords are stored only as salted hashes. Piopiy places the phone call and keeps recordings. Sarvam turns speech into text, generates replies and speaks them. If the person running this copy switches to the fallback voice provider, Google Gemini processes the call instead. Each service has its own terms.",
   },
   {
     title: "Consent",
@@ -19,7 +19,7 @@ const SECTIONS = [
   },
   {
     title: "Deleting",
-    text: "You can delete a recording, a family member or your whole account from the dashboard. Deleting a family member or account stops the calls and hides the data from the app. Records can remain marked as deleted in the database of whoever runs this copy, and with the services above. Ask them if you need those erased.",
+    text: "You can delete a recording, a family member or your whole account from the dashboard. Deleting your account removes it from this app's database, along with your family members, their call records and notes. Deleting one family member stops their calls and hides them, but their records stay in the database, marked as deleted. Neither removes what the services above keep. Ask whoever runs this copy if you need those erased.",
   },
   {
     title: "Who is responsible",

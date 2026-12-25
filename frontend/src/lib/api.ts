@@ -1,5 +1,5 @@
 import { createApiClient } from "./apiClient";
-import { getSupabase } from "./supabase";
+import { session } from "./session";
 import type {
   CallLog,
   Parent,
@@ -7,32 +7,38 @@ import type {
   ParentUpdate,
   Profile,
   ProfileUpdate,
+  Session,
   TrendPoint,
   TriggerCallResult,
 } from "./types";
 
-export async function signOut(): Promise<void> {
-  // Local scope clears this browser even when the auth server cannot be reached.
-  await getSupabase().auth.signOut({ scope: "local" });
+export function signOut(): void {
+  session.clear();
 }
 
 const client = createApiClient({
   baseUrl: process.env.NEXT_PUBLIC_API_URL ?? "",
-  async getToken() {
-    const { data } = await getSupabase().auth.getSession();
-    return data.session?.access_token ?? null;
-  },
-  async onUnauthorized() {
-    await signOut();
+  getToken: async () => session.get(),
+  onUnauthorized() {
+    signOut();
     window.location.replace("/login");
   },
 });
+
+async function startSession(path: string, body: { email: string; password: string }) {
+  const started = await client.request<Session>(path, { method: "POST", body, anonymous: true });
+  session.set(started.access_token);
+}
 
 const parentPath = (id: string) => `/api/parents/${encodeURIComponent(id)}`;
 const recordingPath = (parentId: string, logId: string) =>
   `${parentPath(parentId)}/recordings/${encodeURIComponent(logId)}`;
 
 export const api = {
+  register: (email: string, password: string) =>
+    startSession("/api/auth/register", { email, password }),
+  signIn: (email: string, password: string) => startSession("/api/auth/login", { email, password }),
+
   getProfile: () => client.request<Profile>("/api/user/profile"),
   updateProfile: (body: ProfileUpdate) =>
     client.request<unknown>("/api/user/profile", { method: "PATCH", body }),

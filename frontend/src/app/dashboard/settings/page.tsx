@@ -64,7 +64,7 @@ export default function SettingsPage() {
           confirmLabel="Delete account"
           onConfirm={async () => {
             await api.deleteAccount();
-            await signOut();
+            signOut();
           }}
           onClose={() => setConfirming(false)}
         />
