@@ -2,12 +2,13 @@
 """The real backend with stand-ins at its outside edges, for verification only.
 
 Real: routes, sign-in, the database layer and its schema, scheduler tick and timers, webhook
-check, call rules. Stand-ins: Piopiy dialler, voice agent connection, and with `--db d1` a local
-server in place of Cloudflare D1.
+check, call rules. Stand-ins: Piopiy dialler, voice agent connection, Sarvam's translate
+endpoint, and with `--db d1` a local server in place of Cloudflare D1.
 """
 
 import argparse
 import asyncio
+import json
 import os
 import sys
 import types
@@ -50,6 +51,7 @@ isolate(
         "APP_ENV": "development",
         "VOICE_PROVIDER": "sarvam",
         "SARVAM_API_KEY": "verify-sarvam-key",
+        "SARVAM_TRANSLATE_URL": f"http://127.0.0.1:{args.port}/__verify__/sarvam/translate",
         "VOICE_AGENT_ENABLED": "false",
         "SCHEDULER_BACKEND": "local",
         "CORS_ORIGINS": f"http://127.0.0.1:{args.web_port}",
@@ -71,20 +73,37 @@ sys.modules["app.voice.agent"] = agent
 import piopiy.voice.client  # noqa: E402
 import uvicorn  # noqa: E402
 from d1_server import D1StandIn  # noqa: E402
-from fastapi import Body, HTTPException  # noqa: E402
+from fastapi import Body, HTTPException, Request  # noqa: E402
+from fastapi.responses import JSONResponse  # noqa: E402
 
-from app import database  # noqa: E402
+from app import database, languages  # noqa: E402
 from app.db import backends  # noqa: E402
 from app.db.query import COLUMNS, DatabaseError, Query, Statement, decode  # noqa: E402
 from app.security import passwords  # noqa: E402
 from app.services import auth_service, call_manager, local_scheduler, post_call  # noqa: E402
+from app.services.sarvam_translate import MODES  # noqa: E402
 from config import settings  # noqa: E402
 from main import app  # noqa: E402
 
 DIALS: list[dict] = []
 FINISHING: set[asyncio.Task] = set()
 KEYS = {"user_credentials": "user_id", "parent_dynamic_memory": "parent_id"}
-TOGGLES = ("APP_ENV", "ALLOW_REGISTRATION")
+TOGGLES = (
+    "APP_ENV", "ALLOW_REGISTRATION", "SARVAM_API_KEY", "MAX_DAILY_TRANSLATED_CHARS_PER_USER",
+)
+# What Sarvam's translate endpoint was asked, and the status it answers with.
+TRANSLATIONS: list[dict] = []
+TRANSLATE_STATUS = [200]
+LISTS = json.loads(
+    (Path(__file__).parents[4] / "backend/tests/fixtures/sarvam_lists.json").read_text()
+)
+# What the release before languages did not have.
+ADDED_SINCE_M2_3 = (
+    "DROP TABLE call_translations",
+    "DROP TABLE translation_usage",
+    "ALTER TABLE parents DROP COLUMN language",
+    "ALTER TABLE users DROP COLUMN reading_language",
+)
 DEFAULTS = {name: getattr(settings, name) for name in TOGGLES}
 RETRY_SECONDS = 1  # really 12 minutes
 
@@ -180,6 +199,8 @@ def reset() -> None:
     call_manager.RETRY_DELAY_SECONDS = RETRY_SECONDS
     auth_service.limiter.reset()
     DIALS.clear()
+    TRANSLATIONS.clear()
+    TRANSLATE_STATUS[0] = 200
 
 
 def tables() -> dict[str, list[dict]]:
@@ -206,6 +227,7 @@ async def state() -> dict:
         "files": [] if LIVE_D1 else [str(p) for p in args.data.glob(f"{DATABASE_FILE.name}*")],
         "tables": tables(),
         "dials": DIALS,
+        "translations": TRANSLATIONS,
         "timers": sorted(local_scheduler._timers),
     }
 
@@ -258,6 +280,39 @@ async def lose(table: str = Body(...), op: str = Body(...)) -> dict:
     """The next such write is made, but the app is told it failed."""
     db.lose.append((table, op))
     return {"waiting": len(db.lose)}
+
+
+@app.post("/__verify__/sarvam/translate")
+async def sarvam_translate(request: Request) -> JSONResponse:
+    """Stands where Sarvam's translate endpoint does: it refuses what the real one would, and
+    answers with the target language's own name in front of the text."""
+    body = await request.json()
+    TRANSLATIONS.append(body)
+    wrong = (
+        request.headers.get("api-subscription-key") != "verify-sarvam-key"
+        or MODES.get(body.get("model")) != body.get("mode")
+        or body.get("source_language_code") not in LISTS["translate_source_language_code"]
+        or body.get("target_language_code") not in LISTS["translate_target_language_code"]
+        or not 0 < len(body.get("input", "")) <= 1000
+    )
+    if status := 400 if wrong else (TRANSLATE_STATUS[0] if TRANSLATE_STATUS[0] != 200 else None):
+        return JSONResponse({"error": {"message": "refused"}}, status_code=status)
+    native = languages.READING_LANGUAGES[body["target_language_code"]].native
+    return JSONResponse({"translated_text": f"{native} · {body['input']}"})
+
+
+@app.post("/__verify__/sarvam-status")
+async def sarvam_status(status: int = Body(..., embed=True)) -> dict:
+    TRANSLATE_STATUS[0] = status
+    return {"status": status}
+
+
+@app.post("/__verify__/older-database")
+async def older_database() -> dict:
+    """Give the database the shape the release before languages left it. Restart straight after."""
+    for sql in ADDED_SINCE_M2_3:
+        real.run(Statement(sql, (), "", "rpc"))
+    return {"removed": list(ADDED_SINCE_M2_3)}
 
 
 @app.post("/__verify__/finalize")

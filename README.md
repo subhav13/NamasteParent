@@ -208,6 +208,11 @@ cd frontend && npm run lint && npm test && npm run build
 python scripts/public_safety_scan.py
 ```
 
+`python scripts/check_languages_live.py` tries the ten languages against the real Sarvam service with your own
+key: it translates a sentence, speaks each greeting to an audio file and sends that back to Saaras. It costs a
+few rupees and never dials anyone. **It has not been run yet**, so no part of the new languages or translation
+has been tried against the real service.
+
 The tests need no keys. They run the real pipeline against local servers that imitate Sarvam's published API.
 CI runs all of this on every pull request.
 
