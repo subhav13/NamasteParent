@@ -513,3 +513,119 @@ What the fixes do not cover:
 `verify.py run` has not been run for these fixes: local networking on the machine used had failed. Its API legs,
 including the two new ones, passed on SQLite and the D1 stand-in with the connections moved to Unix sockets. The
 dashboard and voice legs were not run.
+
+## Review 4: M2.4
+
+- **Commits:** `d2677ed` to `6fb9d45`, including `d2677ed` itself, which holds the schema change.
+- **Result:** nothing to fix, 8 filed as issues, no public-safety problems.
+- **Biggest gap:** nothing in M2.4 has run against the real Sarvam service. The codes, voices and limits are checked
+  against its documentation only.
+- **Product code:** unchanged in this commit.
+- **Independence:** this review ran in the thread that wrote the code, on a different model. Reviews 1 to 3 had a
+  fresh context.
+
+The rule, the columns and the meaning of "probe" are the same as in Review 1. The scores are still the
+reviewer's judgement, with no live-call data behind them.
+
+### Findings to fix
+
+None. No finding scored 5 or more. The highest is 4.
+
+### Filed as issues
+
+| File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|
+| `frontend/src/lib/validation.ts`, `initialParentForm`; `backend/app/voice/sarvam_bot.py`, `speech_settings` | A server language other than Hindi is only partly used: the form starts on Hindi, and the default voice stays Hindi | 2 | 2 | 4 | FILE_ISSUE [#36](https://github.com/subhav13/NamasteParent/issues/36) |
+| `backend/app/services/post_call.py`, `_save_completed`; `frontend/src/lib/useCallLogs.ts` | An open dashboard shows the English note until it is reloaded, because it stops checking before the translation is saved | 3 | 1 | 3 | FILE_ISSUE [#37](https://github.com/subhav13/NamasteParent/issues/37) |
+| `backend/app/voice/heuristics.py`, `_REFUSAL` | "The doctor's records" in Gujarati, and similar phrases, count as refusing to be recorded. That deletes the recording. Recording is off by default. | 1 | 3 | 3 | FILE_ISSUE [#38](https://github.com/subhav13/NamasteParent/issues/38) |
+| `backend/app/services/translation.py`, `on_request` | The allowance limits characters, not requests, so one account can use up Sarvam's 60 a minute for everyone | 1 | 2 | 2 | FILE_ISSUE [#39](https://github.com/subhav13/NamasteParent/issues/39) |
+| `backend/app/services/translation.py`, `on_request` | A translation that fails still uses the daily allowance | 2 | 1 | 2 | FILE_ISSUE [#40](https://github.com/subhav13/NamasteParent/issues/40) |
+| `frontend/src/components/translate/TranslateCard.tsx` | A translated text stays on screen, unlabelled, after picking a parent who speaks another language | 2 | 1 | 2 | FILE_ISSUE [#41](https://github.com/subhav13/NamasteParent/issues/41) |
+| `backend/app/voice/sarvam_services.py`, `SentenceAggregator` | A `।` followed by more punctuation leaves a piece with no words, which is sent to speech | 1 | 2 | 2 | FILE_ISSUE [#42](https://github.com/subhav13/NamasteParent/issues/42) |
+| `backend/app/db/backends.py`, `D1Backend.apply_schema` | Two D1 upgrades at the same moment: one can stop with "duplicate column name". Running it again works. | 1 | 1 | 1 | FILE_ISSUE [#43](https://github.com/subhav13/NamasteParent/issues/43) |
+
+#41 and the form part of #36 come from reading the code. The rest were seen with a probe. For #42 the probe showed
+the piece being sent, not how Bulbul reacts to it.
+
+Filed earlier in M2.4: [#32](https://github.com/subhav13/NamasteParent/issues/32),
+[#33](https://github.com/subhav13/NamasteParent/issues/33) and
+[#35](https://github.com/subhav13/NamasteParent/issues/35).
+
+### The ten languages
+
+Read again from Sarvam's published documentation and API specification on 25 December 2026.
+
+| Service | Odia | Result |
+|---|---|---|
+| Saaras v4, realtime | `or-IN` | Converted from `od-IN` in one place. The other nine codes are the same everywhere. |
+| Bulbul v4 Flash | `od-IN` | All ten codes and all ten voices are in the specification |
+| Mayura and Sarvam Translate | `od-IN` | All ten codes and English are accepted by both models, with the modes and lengths used here |
+| Sarvam 105B | none | Told the language and script by name in the prompt |
+
+- **Fallbacks:** a parent's own language always wins over the server's. The API accepts only the ten codes, or eleven
+  for reading. The two silent fallbacks to Hindi are the ones in #36 and the documented Gemini one for Punjabi and
+  Odia.
+- **Punjabi** is spoken by a Hindi voice. Sarvam accepts a voice in another language, but advises listening first.
+- **Between two Indian languages:** Sarvam's translation guide covers it. Its page on Mayura mentions only English to
+  and from Indian languages. The dashboard card offers such pairs, so try one with a real key. The live check script
+  only translates from English.
+- **Translation errors:** 402, 403, 422, 429, 500, a timeout and an empty answer each give a readable 503. A failure
+  after a call never affects the saved call.
+
+### Upgrade and database parity
+
+- **Cloudflare's engine:** the upgrade and the new queries ran on `workerd`, the open-source runtime behind D1. An older
+  database gained both columns and both tables and kept its rows. The allowance stopped at exactly 20,000, a saved
+  note could be written twice, and deleting the account removed everything under it.
+- **Existing rows:** both new columns are empty. The API then answers with the server's language (Hindi by default)
+  and English for reading, so calls continue as before.
+- **Safe to repeat:** an upgrade stopped halfway finished on the next run, and a second run changed nothing.
+- **Going back:** the previous version's backend tests, without the voice ones, ran on the new schema. 282 passed. The
+  one failure compares the exact list of columns.
+- **SQLite and the D1 stand-in** gave the same answers to every probe except #43.
+- **[#16](https://github.com/subhav13/NamasteParent/issues/16)** is resolved: `app.migrate` now adds missing columns.
+
+### Translation and its limit
+
+- **Limit:** 20 requests of 1,000 characters passed and the 21st got 429. Of 30 sent at once, exactly 20 passed. If the
+  count cannot be stored, nothing is sent.
+- **Isolation:** the existing tests, and a negative control, show that another family's call cannot be translated or
+  read.
+- **Display:** translated text is rendered as plain text. The dashboard has no raw HTML anywhere.
+- **Privacy:** neither the text nor its translation is logged. Text typed on the dashboard is not stored. The privacy
+  page says what is sent to Sarvam.
+
+### Proof of work
+
+- **CI on `6fb9d45`:** 6 of 6 checks passed. `Backend tests (mocked)` passed: 525 tests on SQLite and 525 again through
+  the D1 client.
+- **Run again for this review:** the same 525 and 525, 47 frontend tests and lint.
+- **`verify.py run`:** report `20261225T125306Z-6fb9d45`, from a clean tree, 43 of 43 legs passed, 16 of
+  them through the D1 client.
+- **Negative controls:** 15 of 15 broken rules were caught by the check named for them.
+
+### Public safety
+
+No problems found in the pull request.
+
+- The scan passed on 183 files. A separate search of every added line and commit message found no keys, account or
+  database IDs, deployed addresses, home folder paths or personal contact details.
+- No billing, payment, WhatsApp or SMS wording was added. The employer and private project names given for this review
+  do not appear.
+- None of the 8 private values in the local settings files appears in the branch's history.
+- The phone numbers added are placeholders, and the addresses use `example.com`. Commits use GitHub noreply addresses.
+  `npm audit --omit=dev` reported 0 vulnerabilities.
+- **Still narrower than in Reviews 1 and 2:** the private list has 6 terms, not 69, and CI checks none
+  ([#8](https://github.com/subhav13/NamasteParent/issues/8)).
+
+### Not covered
+
+- Real Sarvam, Piopiy, D1 and Pages. `scripts/check_languages_live.py` exists and has not been run. It is the most
+  useful next check, because a refused code or voice would end every call in that language.
+- Whether the greetings and fixed lines read naturally. No fluent speaker has checked any of the ten.
+- The Gemini Live fallback with a real key.
+
+### Suggested order
+
+Nothing blocks the merge. Before calling parents in the new languages, run the live check and have someone listen to
+the audio. Of the issues, #36 comes first for anyone whose server language is not Hindi.
