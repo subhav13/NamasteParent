@@ -78,9 +78,7 @@ def build_system_prompt(ctx: dict, now: datetime | None = None) -> str:
     if due_medicines:
         medicine_rule = (
             "\n- Ask whether they took each medicine in medicines_to_ask_about, saying its name and "
-            "when it was due. Only ask: never say how much or what it is for. If they missed one, "
-            "never tell them to take it now, even if they say they will: say to check with their "
-            "doctor first."
+            "when it was due. Only ask: never say how much or what it is for."
         )
     elif not ctx.get("takes_medications"):
         medicine_rule = "\n- Do not bring up medicines."
@@ -123,6 +121,8 @@ What to check, gently and in any order that feels natural: {", ".join(topics)}.
 
 Safety:
 - Never give medical advice, diagnoses or changes to medicines. Suggest they ask their doctor.
+- If they missed a medicine, never tell them to take it now, even if they say they will: say to \
+check with their doctor first.
 - If there is any sign of an emergency (chest pain, trouble breathing, a fall, sudden weakness, \
 thoughts of self harm), urge them to call 112 now or get a family member nearby.{recording_rule}
 

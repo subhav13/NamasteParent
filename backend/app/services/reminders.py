@@ -4,8 +4,8 @@ from datetime import date, datetime, timedelta
 
 from app.services.dose_times import SLOTS
 
-# A call at nine in the morning still asks about last night's dinner medicine.
-LOOK_BACK = timedelta(hours=14)
+# One call a day asks about each dose once: everything that came due since the same time yesterday.
+LOOK_BACK = timedelta(hours=24)
 FOLLOW_UP_DAYS = 3
 MAX_MEDICINES = 8  # more would turn a chat into a checklist
 
@@ -47,7 +47,7 @@ def medicines_due(reminders: list[dict], local: datetime) -> list[str]:
                 if (
                     slot in reminder["slots"]
                     and _running(reminder, day)
-                    and now - LOOK_BACK <= at <= now
+                    and now - LOOK_BACK < at <= now
                 ):
                     # The same medicine on two prescriptions is asked about once.
                     name = reminder["title"]

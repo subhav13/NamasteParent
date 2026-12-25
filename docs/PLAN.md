@@ -73,7 +73,7 @@ the database query, not only in the screen.
 **In the call.** The prompt gains one line in the family data block, for example `medicines_to_ask_about: Metformin (last night, after dinner);
 Amlodipine (this morning, after breakfast)`, cleaned like every other family text.
 
-- It lists only doses whose time has passed since 14 hours before the call. The default call is at 9 AM, so without looking back to the
+- It lists only doses whose time has passed since 14 hours before the call (24 hours since Review 5, so that no dose is missed). The default call is at 9 AM, so without looking back to the
   evening before, a dinner medicine would never be asked about.
 - The companion asks whether a medicine was taken. It never says to take one, how much, or what it is for. The strength is not given to it.
 - A follow-up is mentioned from three days before its date.

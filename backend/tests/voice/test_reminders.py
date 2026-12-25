@@ -7,6 +7,7 @@ import pytz
 
 from app import database
 from app.services import post_call, prescriptions, reminders
+from app.services.dose_times import SLOTS
 from app.voice import agent
 from app.voice.prompts import build_system_prompt
 
@@ -41,15 +42,17 @@ THREE = [
 @pytest.mark.parametrize(
     "local,expected",
     [
-        ("2026-10-05T09:00", ["Metformin (last night after dinner)",
-                              "Pantoprazole (this morning before breakfast)"]),
-        ("2026-10-05T15:00", ["Metformin (this morning after breakfast)",
+        ("2026-10-05T09:00", ["Metformin (yesterday after breakfast, last night after dinner)",
+                              "Pantoprazole (this morning before breakfast)",
+                              "Calcium (yesterday after lunch)"]),
+        ("2026-10-05T15:00", ["Metformin (last night after dinner, this morning after breakfast)",
                               "Pantoprazole (this morning before breakfast)",
                               "Calcium (this afternoon after lunch)"]),
         ("2026-10-05T22:00", ["Metformin (this morning after breakfast, this evening after dinner)",
                               "Pantoprazole (this morning before breakfast)",
                               "Calcium (this afternoon after lunch)"]),
-        ("2026-10-05T00:30", ["Metformin (last night after dinner)",
+        ("2026-10-05T00:30", ["Metformin (yesterday after breakfast, last night after dinner)",
+                              "Pantoprazole (yesterday before breakfast)",
                               "Calcium (yesterday after lunch)"]),
     ],
 )  # fmt: skip
@@ -57,13 +60,24 @@ def test_only_doses_whose_time_has_come(local, expected):
     assert reminders.medicines_due(THREE, at(local)) == expected
 
 
+@pytest.mark.parametrize(
+    "call", [f"{hour:02d}:{minute:02d}" for hour in range(7, 24) for minute in (0, 15, 30, 45)]
+)
+def test_one_call_a_day_asks_about_every_dose_once(call):
+    every = [medicine(slot, (slot,)) for slot in SLOTS]
+    asked = reminders.medicines_due(every, at(f"2026-10-05T{call}"))
+    assert [entry.count("(") + entry.count(", ") for entry in asked] == [1] * len(SLOTS)
+
+
 def test_the_clock_is_the_parents_own():
-    nightly = [medicine("Atorvastatin", ("bedtime",))]
+    midday = [medicine("Atorvastatin", ("before_lunch",))]
     # The clocks went back an hour in New York that night.
     morning = at("2026-11-01T09:00", "America/New_York")
-    assert reminders.medicines_due(nightly, morning) == ["Atorvastatin (last night at bedtime)"]
+    assert reminders.medicines_due(midday, morning) == ["Atorvastatin (yesterday before lunch)"]
     same_moment = morning.astimezone(pytz.timezone(INDIA))  # half past seven in the evening
-    assert reminders.medicines_due(nightly, same_moment) == []
+    assert reminders.medicines_due(midday, same_moment) == [
+        "Atorvastatin (this afternoon before lunch)"
+    ]
 
 
 def test_a_course_is_asked_about_from_its_first_day_to_its_last():
@@ -107,11 +121,19 @@ def test_the_prompt_asks_and_never_advises():
     prompt = build_system_prompt(context, at("2026-10-05T09:00"))
     assert "medicines_to_ask_about: Metformin (last night after dinner)" in prompt
     assert "upcoming_visit: visit to the doctor (tomorrow)" in prompt
-    assert "If they missed one, never tell them to take it now" in prompt
+    assert "If they missed a medicine, never tell them to take it now" in prompt
     assert "Do not bring up medicines" not in prompt and "500 mg" not in prompt
     # Nothing is due yet, and this parent takes no other medicines.
     early = build_system_prompt({**context, "reminders": [medicine()]}, at("2026-10-01T09:00"))
     assert "Do not bring up medicines" in early and "medicines_to_ask_about" not in early
+
+
+@pytest.mark.parametrize("takes", [True, False])
+def test_a_missed_dose_goes_to_the_doctor_whatever_the_family_entered(takes):
+    # A parent can own up to a missed tablet that nobody confirmed, or that is not due.
+    context = {"timezone": INDIA, "takes_medications": takes}
+    prompt = build_system_prompt(context, at("2026-10-05T09:00"))
+    assert "If they missed a medicine, never tell them to take it now" in prompt
 
 
 def test_the_prompt_is_unchanged_without_reminders():

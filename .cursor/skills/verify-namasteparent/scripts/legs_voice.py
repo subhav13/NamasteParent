@@ -167,7 +167,7 @@ async def medicine_reminders() -> None:
             await add("users", id="u", email="family@example.com")
             await add("parents", id="p", user_id="u", name="Asha", phone_number="+919999900001",
                       daily_call_time="09:00")
-            # At any hour, one of the day's times has come in the last 14 hours.
+            # At any hour, one of the day's times has come in the last 24 hours.
             always = {"kind": "medicine", "slots": list(SLOTS), "starts_on": "2026-01-01"}
             for paper, status in (("unconfirmed", "review"), ("confirmed", "confirmed")):
                 await add("prescriptions", id=paper, parent_id="p", kind="prescription", status=status,

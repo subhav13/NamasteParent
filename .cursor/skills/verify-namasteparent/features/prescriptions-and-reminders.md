@@ -8,7 +8,7 @@ A photo or PDF becomes fields, the family corrects and confirms them, and the ne
 - Reading by Sarvam Document AI, as a job the dashboard asks about until it is done.
 - Times of day worked out by our own code from what is printed.
 - Confirming, changing and removing. Only confirmed medicines become reminders.
-- The companion is told of confirmed doses that came due in the last 14 hours, and of a visit within three days.
+- The companion is told of confirmed doses that came due in the last 24 hours, and of a visit within three days.
 
 Code: `backend/app/services/prescriptions.py`, `document_ai.py`, `dose_times.py`, `reminders.py`,
 `routers/prescriptions.py`, `voice/prompts.py`; `frontend/src/components/prescriptions/`, `lib/prescriptions.ts`.
