@@ -21,23 +21,15 @@ export function CheckInFacts({ log }: { log: CallLog }) {
   ];
   const known = facts.filter(([, value]) => value && value.toLowerCase() !== "unknown");
 
+  if (known.length === 0) return null;
   return (
-    <>
-      {log.concerns && log.concerns.length > 0 && (
-        <p className="break-words rounded-xl border border-orange-200 bg-orange-50 p-3 text-sm font-semibold text-orange-900">
-          Please check: {list(log.concerns)}
-        </p>
-      )}
-      {known.length > 0 && (
-        <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
-          {known.map(([label, value]) => (
-            <div key={label} className="rounded-xl bg-slate-50 p-2">
-              <dt className="text-xs font-bold uppercase tracking-wide text-slate-500">{label}</dt>
-              <dd className="break-words font-medium text-slate-800">{value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-    </>
+    <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
+      {known.map(([label, value]) => (
+        <div key={label} className="rounded-xl bg-slate-50 p-2">
+          <dt className="text-xs font-bold uppercase tracking-wide text-slate-500">{label}</dt>
+          <dd className="break-words font-medium text-slate-800">{value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }

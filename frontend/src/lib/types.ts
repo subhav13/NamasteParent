@@ -7,6 +7,13 @@ export interface DynamicReschedule {
   reason?: string;
 }
 
+/** A check-in's summary and worries in another language. */
+export interface NoteTranslation {
+  language: string;
+  summary: string;
+  concerns: string[];
+}
+
 /** The latest call row embedded in each parent from GET /api/parents. */
 export interface LatestCall {
   id: string;
@@ -18,6 +25,7 @@ export interface LatestCall {
     mood?: string | null;
     dynamic_reschedule?: DynamicReschedule | null;
   } | null;
+  translation?: NoteTranslation | null;
 }
 
 export interface Parent {
@@ -60,6 +68,7 @@ export interface CallLog {
   mobility_issues?: string[];
   vitality_score?: number | null;
   dynamic_reschedule?: DynamicReschedule | null;
+  translation?: NoteTranslation | null;
 }
 
 export interface TrendPoint {

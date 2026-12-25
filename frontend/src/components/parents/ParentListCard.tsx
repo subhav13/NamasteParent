@@ -3,6 +3,7 @@ import { callOutcome } from "@/lib/callStatus";
 import { moodEmoji } from "@/lib/health";
 import { languageName } from "@/lib/languages";
 import { DEFAULT_TIME_ZONE, formatWhen, isPaused, upcomingCall } from "@/lib/schedule";
+import { htmlLang, noteView } from "@/lib/translation";
 import type { Parent } from "@/lib/types";
 import { styles } from "../ui/styles";
 import { CallNowButton } from "./CallNowButton";
@@ -20,6 +21,7 @@ export function ParentListCard({ parent, selected, onSelect, onSchedule, onCallP
   const next = formatWhen(upcomingCall(parent), zone);
   const latest = parent.call_logs?.[0];
   const mood = latest?.extracted_data?.mood;
+  const note = latest && noteView(latest, latest.translation);
 
   return (
     <article className={`${styles.card} ${selected ? "border-brand-navy ring-1 ring-brand-navy" : ""}`}>
@@ -49,7 +51,11 @@ export function ParentListCard({ parent, selected, onSelect, onSchedule, onCallP
               {callOutcome(latest.status, latest.extracted_data?.dynamic_reschedule, latest.failure_reason)} · {formatWhen(new Date(latest.created_at), zone)}
               {mood && ` · ${moodEmoji(mood)} ${mood}`}
             </p>
-            {latest.summary && <p className="mt-1 line-clamp-3 break-words text-slate-600">{latest.summary}</p>}
+            {note?.summary && (
+              <p lang={note.translatedInto ? htmlLang(note.translatedInto) : undefined} className="mt-1 line-clamp-3 break-words text-slate-600">
+                {note.summary}
+              </p>
+            )}
           </>
         ) : (
           <p className="text-slate-500">No check-ins yet.</p>

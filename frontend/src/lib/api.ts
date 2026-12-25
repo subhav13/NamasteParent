@@ -2,6 +2,7 @@ import { createApiClient } from "./apiClient";
 import { session } from "./session";
 import type {
   CallLog,
+  NoteTranslation,
   Parent,
   ParentPayload,
   ParentUpdate,
@@ -64,6 +65,17 @@ export const api = {
     client.requestBlob(recordingPath(parentId, logId)),
   deleteRecording: (parentId: string, logId: string) =>
     client.request<unknown>(recordingPath(parentId, logId), { method: "DELETE" }),
+
+  translate: (text: string, from: string, to: string) =>
+    client.request<{ translated_text: string }>("/api/translate", {
+      method: "POST",
+      body: { text, source_language: from, target_language: to },
+    }),
+  translateNote: (parentId: string, logId: string, language: string) =>
+    client.request<NoteTranslation>(
+      `${parentPath(parentId)}/logs/${encodeURIComponent(logId)}/translation`,
+      { method: "POST", body: { language } },
+    ),
 
   callNow: (id: string) =>
     client.request<TriggerCallResult>(`/api/calls/trigger/${encodeURIComponent(id)}`, {

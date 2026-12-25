@@ -8,11 +8,13 @@ import { AddParentSlideOver } from "@/components/parents/AddParentSlideOver";
 import { DetailPane } from "@/components/parents/DetailPane";
 import { ParentListCard } from "@/components/parents/ParentListCard";
 import { SchedulePanel } from "@/components/parents/SchedulePanel";
+import { TranslateCard } from "@/components/translate/TranslateCard";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Dialog } from "@/components/ui/Dialog";
 import { ErrorNote, Loading, StatusNote } from "@/components/ui/Feedback";
 import { styles } from "@/components/ui/styles";
 import { api, signOut } from "@/lib/api";
+import { DEFAULT_CALL_LANGUAGE, DEFAULT_READING_LANGUAGE } from "@/lib/languages";
 import type { Parent } from "@/lib/types";
 import { useRequireSession } from "@/lib/useRequireSession";
 
@@ -26,6 +28,7 @@ export default function DashboardPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [overlay, setOverlay] = useState<Overlay>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [readingLanguage, setReadingLanguage] = useState(DEFAULT_READING_LANGUAGE);
 
   const load = useCallback(
     () =>
@@ -42,6 +45,14 @@ export default function DashboardPage() {
   useEffect(() => {
     if (ready) void load();
   }, [ready, load]);
+
+  useEffect(() => {
+    if (!ready) return;
+    api.getProfile().then(
+      (profile) => setReadingLanguage(profile.reading_language),
+      () => {}, // English until it can be read
+    );
+  }, [ready]);
 
   if (!ready) return <Loading label="Checking your sign-in…" />;
 
@@ -120,6 +131,7 @@ export default function DashboardPage() {
               <DetailPane
                 key={shown.id}
                 parent={shown}
+                readingLanguage={readingLanguage}
                 refreshKey={refreshKey}
                 onBack={() => setSelectedId(null)}
                 onEdit={() => setOverlay({ kind: "edit", parent: shown })}
@@ -127,6 +139,12 @@ export default function DashboardPage() {
                 onCallSettled={load}
               />
             </div>
+          </div>
+        )}
+
+        {parents && (
+          <div className="mx-auto max-w-2xl pt-2">
+            <TranslateCard readingLanguage={readingLanguage} theirLanguage={shown?.language ?? DEFAULT_CALL_LANGUAGE} />
           </div>
         )}
       </main>
