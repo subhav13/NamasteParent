@@ -138,6 +138,10 @@ def register_tools(llm, session: CallSession) -> None:
             # An answer recorded in the same turn asks for the reply itself.
             alone = session.open_tools <= 0 and not session.reply_due
             session.reply_due = session.reply_due or not spoke(params)
+            if not spoke(params):
+                # It was an earlier turn's question. Refused twice, the model would only try again,
+                # and the parent who answered it with a goodbye would hear nothing.
+                session.last_assistant_text = ""
             await reply(
                 params,
                 {"ended": False, "error": "You just asked a question. Wait, or say goodbye first."},
