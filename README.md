@@ -1,13 +1,44 @@
 # NamasteParent
 
-**A Hinglish voice companion that phones your parents on schedule, so you know when to call home and what to ask.**
+**A voice companion that phones your parents in their own language, so you know when to call home and what to ask.**
 
-Built for the Sarvam Year-End Hackathon, Resolution 06: *Call Family More*. It uses three Sarvam models
-(Saaras, Sarvam 105B and Bulbul) for the conversation and Piopiy for the phone line.
+Built for the Sarvam Year-End Hackathon, Resolution 06: *Call Family More*. It works in **10 Indian languages**
+and uses **4 Sarvam AI products** (Saaras, Sarvam 105B, Bulbul and Mayura / Sarvam Translate), with Piopiy for
+the phone line.
 
-Your parent needs no app and no smartphone. They pick up an ordinary phone call, chat for a few minutes in
-Hindi or Hinglish, and you get a short note: how they sounded, whether they ate and
-slept, and anything worth asking about. The point is to prompt your own call, not to replace it.
+Your parent needs no app and no smartphone. They pick up an ordinary phone call and chat for a few minutes in
+their own language, mixed with English as they normally would. You get a short note in the language you read:
+how they sounded, whether they ate and slept, and anything worth asking about. The point is to prompt your own
+call, not to replace it.
+
+## 10 Indian languages
+
+| Language | Code | Call voice (Bulbul) | Wording checked by a fluent speaker |
+| --- | --- | --- | --- |
+| Hindi · हिन्दी | `hi-IN` | `ishita_enhi_companion` | Not yet |
+| Bengali · বাংলা | `bn-IN` | `roopa_bn_conversational` | Not yet |
+| Tamil · தமிழ் | `ta-IN` | `nila_ta_customer` | Not yet |
+| Telugu · తెలుగు | `te-IN` | `sravani_te_companion` | Not yet |
+| Marathi · मराठी | `mr-IN` | `ishita_mr_conversational` | Not yet |
+| Gujarati · ગુજરાતી | `gu-IN` | `pooja_gu_conversational` | Not yet |
+| Kannada · ಕನ್ನಡ | `kn-IN` | `chaitra_kn_conversation` | Not yet |
+| Malayalam · മലയാളം | `ml-IN` | `anagha_ml_companion` | Not yet |
+| Punjabi · ਪੰਜਾਬੀ | `pa-IN` | `roopa_hi_companion` | Not yet |
+| Odia · ଓଡ଼ିଆ | `od-IN` | `rashmita_or_companion` | Not yet |
+
+Each parent has a language: it sets what the call listens for, what it speaks and in which voice, and the words
+of the greeting. The family reads in any of the ten or in English. The greetings and voices were drafted without
+a fluent speaker; please tell us where they are wrong. The codes and voices are checked against Sarvam's
+published lists.
+
+## 4 Sarvam AI products
+
+| Sarvam product | Model | Code | What it does here |
+| --- | --- | --- | --- |
+| **Saaras**, speech to text | `saaras:v4` | [`sarvam_services.py`](backend/app/voice/sarvam_services.py) | Hears the parent, in their language mixed with English |
+| **Sarvam 105B**, language model | `sarvam-105b-conversations`, `sarvam-105b` | [`sarvam_services.py`](backend/app/voice/sarvam_services.py), [`llm_json.py`](backend/app/services/llm_json.py) | Holds the conversation and records answers; writes the check-in note and memory |
+| **Bulbul**, text to speech | `bulbul:v4-flash` | [`sarvam_services.py`](backend/app/voice/sarvam_services.py) | Speaks to the parent, with a voice for each language |
+| **Mayura / Sarvam Translate**, translation | `mayura:v1`, or `sarvam-translate:v1` | [`sarvam_translate.py`](backend/app/services/sarvam_translate.py) | Turns check-in notes into your language, and what you want to say into theirs |
 
 ## How it works
 
@@ -22,22 +53,21 @@ Next.js dashboard ──> FastAPI ──> SQLite file, or Cloudflare D1
  parent's voice ─> Silero VAD ─> Saaras v4 ─> Sarvam 105B ─> Bulbul v4 Flash ─> parent hears a reply
                          │
                          ▼
-        transcript ─> Sarvam 105B (JSON) ─> check-in note, trends, memory for the next call
+        transcript ─> Sarvam 105B (JSON) ─> check-in note in English, trends, memory for the next call
+                                                 │
+                                                 └─> Mayura / Sarvam Translate ─> the note in your language
 ```
 
-| Sarvam product | Model | Where |
-| --- | --- | --- |
-| Saaras, speech to text | `saaras:v4` | `SaarasRealtimeSTTService` in [`sarvam_services.py`](backend/app/voice/sarvam_services.py) |
-| Sarvam 105B, conversation and tools | `sarvam-105b-conversations` | `SarvamLLMService` in the same file |
-| Sarvam 105B, check-in notes and memory | `sarvam-105b` | [`llm_json.py`](backend/app/services/llm_json.py) |
-| Bulbul, text to speech | `bulbul:v4-flash` | `BulbulTTSService` in `sarvam_services.py` |
-
-[`sarvam_bot.py`](backend/app/voice/sarvam_bot.py) wires the three into one phone call. Set
+[`sarvam_bot.py`](backend/app/voice/sarvam_bot.py) wires Saaras, Sarvam 105B and Bulbul into one phone call. Set
 `VOICE_PROVIDER=gemini_live` to use Gemini Live instead. If only one provider has a key, that one is used.
 
 **On the dashboard**
 
 - The latest check-in suggests a few things to ask, next to a button that dials your parent from your phone.
+- **Say it in their language:** type what you want to ask and read it back in theirs. It needs only a Sarvam
+  key, so you can try it before setting up any phone line.
+- Check-in summaries and worries appear in your reading language (Settings), marked as machine translated, with
+  the English one click away. Any call can be read in another language.
 - Pick a daily time, pause for a trip, or ask the companion to check in right now.
 
 **What it handles**
@@ -46,7 +76,7 @@ Next.js dashboard ──> FastAPI ──> SQLite file, or Cloudflare D1
   our side, they are rung only once more.
 - Calls, including **Check in now**, are only placed between 7 AM and midnight in the parent's time zone.
 - "I'm busy, call me in half an hour" becomes a real call back.
-- Voicemail and network announcements are recognised and hung up on.
+- Voicemail and network announcements (in Hindi and English) are recognised and hung up on.
 - It introduces itself as an AI, gives no medical advice, and points to 112 in an emergency.
 - One switch (`GLOBAL_COMMUNICATIONS_STOP`) stops all outgoing calls.
 
@@ -92,6 +122,9 @@ Create an account on the sign-in page, add a parent and set a call time. No call
 `http://localhost:8001/health` shows `"voice_agent_connected": true`. Press **Check in now**, or wait for the
 scheduled time. Only add people who have agreed to be called.
 
+A parent with no language chosen is called in `SARVAM_LANGUAGE` (default `hi-IN`), and `SARVAM_TTS_VOICE` is
+the voice for that language only. The other languages use the voices in the table above.
+
 No public URL is needed: the voice agent connects out to Piopiy, and the default scheduler runs inside the
 backend. If you do have one, point Piopiy's status webhook at `/api/calls/status-callback` with your
 `PIOPIY_WEBHOOK_SECRET` in the `x-webhook-secret` header. That reports busy and failed calls sooner.
@@ -107,6 +140,8 @@ fresh clone works at once. Before anyone else can reach your server:
   new password and signs out the old sessions.
 - Only numbers starting with `ALLOWED_PHONE_PREFIXES` (default `+91`) are called.
 - Each account is limited to `MAX_DAILY_CALLS_PER_USER` calls (default 30) in any 24 hours.
+- Each account may have `MAX_DAILY_TRANSLATED_CHARS_PER_USER` characters (default 20,000) translated on request
+  per day (UTC). Translating each new check-in note for its family is not counted.
 
 The limits reduce the damage from a misused account. They do not replace controlling who can sign up.
 
@@ -124,9 +159,12 @@ npx wrangler d1 create namasteparent   # prints the database_id
 ```
 
 In `.env` set `DB_BACKEND=d1`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_D1_DATABASE_ID` and
-`CLOUDFLARE_API_TOKEN`, then create the tables with `cd backend && python -m app.migrate`. The command creates
-what is missing; it does not add columns to tables that already exist. The backend reaches D1 over its REST
-API, which Cloudflare rate limits per user: enough for one household, not for many.
+`CLOUDFLARE_API_TOKEN`, then create the tables with `cd backend && python -m app.migrate`. The backend reaches
+D1 over its REST API, which Cloudflare rate limits per user: enough for one household, not for many.
+
+**Upgrading.** With D1, run `python -m app.migrate` from the new code **before** you start the new version. It
+adds the new tables and columns and keeps your data, and the previous version still works on the result. A local
+SQLite file upgrades itself at startup.
 
 **Dashboard on Pages.** The dashboard is a static export. The API's address is built into it:
 
@@ -176,6 +214,13 @@ CI runs all of this on every pull request.
 ## Known limits
 
 - CI never places a real phone call or contacts Sarvam or Piopiy, so test with your own keys first.
+- No fluent speaker has checked the greetings, fixed lines or voices in any of the ten languages. Sarvam lists
+  no female Punjabi voice, so Punjabi uses the Hindi companion voice Roopa.
+- Translation is by machine and can be wrong, including names. The English note is one click away.
+- The dashboard's own labels, suggested questions and status messages are in English.
+- "Too short to count" goes by the number of words, which some languages need fewer of.
+- With `VOICE_PROVIDER=gemini_live`, Punjabi and Odia calls use Hindi speech settings; the voice SDK lists only
+  the other eight.
 - In `local` mode, a retry or call back that falls more than three hours behind (because the backend was
   down) is dropped. The next day's call goes ahead.
 - Run one backend process. The phone connection, the local scheduler and the sign-in lockout live inside it.

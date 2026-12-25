@@ -1,4 +1,4 @@
-import { AudioLines, Brain, Ear, PhoneCall } from "lucide-react";
+import { AudioLines, Brain, Ear, Languages, PhoneCall } from "lucide-react";
 import Link from "next/link";
 import { Brand } from "@/components/BrandLogo";
 import { styles } from "@/components/ui/styles";
@@ -6,15 +6,16 @@ import { styles } from "@/components/ui/styles";
 const REPOSITORY_URL = "https://github.com/subhav13/NamasteParent";
 
 const STEPS = [
-  { title: "Add a parent", text: "Ask them first. Then add their name, number and what the companion should know." },
+  { title: "Add a parent", text: "Ask them first. Then add their name, number, language and what the companion should know." },
   { title: "Pick a time", text: "Choose a daily time in their time zone. Pause or change it when plans change." },
   { title: "Read the check-in", text: "See how they sounded and what they mentioned, then call them yourself." },
 ];
 
 const STACK = [
-  { Icon: Ear, name: "Saaras v4", text: "Understands Hinglish and Indian languages." },
+  { Icon: Ear, name: "Saaras v4", text: "Understands 10 Indian languages, mixed with English." },
   { Icon: Brain, name: "Sarvam 105B", text: "Holds the conversation." },
-  { Icon: AudioLines, name: "Bulbul v4 Flash", text: "Speaks naturally." },
+  { Icon: AudioLines, name: "Bulbul v4 Flash", text: "Speaks to them in their language." },
+  { Icon: Languages, name: "Mayura", text: "Translates notes for you, and your words for them." },
   { Icon: PhoneCall, name: "Piopiy", text: "Places the phone call." },
 ];
 
@@ -34,8 +35,8 @@ export default function LandingPage() {
             Know when to call home, and what to ask.
           </h1>
           <p className="mx-auto mt-4 max-w-xl text-lg text-slate-700">
-            A friendly AI companion phones your parent for a short daily chat and leaves you a check-in
-            note, so your own call starts with something real.
+            A friendly AI companion phones your parent for a short daily chat in their own language, one of 10
+            Indian languages, and leaves you a check-in note in yours, so your own call starts with something real.
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-3">
             <Link href="/login" className={styles.primary}>
