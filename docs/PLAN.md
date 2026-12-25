@@ -8,8 +8,8 @@ This repository is a fresh, sanitized port. It carries no git history from any e
 
 ## M2.5: Prescriptions, a demo for judges, and the README
 
-**Status: planned, nothing built.** Branch `feat/m2.5-docai-judge-demo`. Implementation starts after this plan is approved **and
-PR #44 is merged**: the prompt, tool and medicine changes there are the ones this builds on.
+**Status: built in PR #48,** on top of PR #44. All five defaults under "Decisions for the maintainer" were accepted. What was measured is in the README;
+the text below is the plan as approved, so where the two differ the README is right.
 
 **Goal:** a judge sees the whole product in 30 seconds without an account, and a family can photograph a prescription so that the
 companion asks about the right medicines at the right time.

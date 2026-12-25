@@ -1,4 +1,4 @@
-import { AudioLines, Brain, Ear, Languages, PhoneCall, Play } from "lucide-react";
+import { AudioLines, Brain, Ear, FileText, Languages, PhoneCall, Play } from "lucide-react";
 import Link from "next/link";
 import { Brand } from "@/components/BrandLogo";
 import { styles } from "@/components/ui/styles";
@@ -16,6 +16,7 @@ const STACK = [
   { Icon: Brain, name: "Sarvam 105B", text: "Holds the conversation." },
   { Icon: AudioLines, name: "Bulbul v4 Flash", text: "Speaks to them in their language." },
   { Icon: Languages, name: "Mayura", text: "Translates notes for you, and your words for them." },
+  { Icon: FileText, name: "Document AI", text: "Reads a prescription, so calls can ask about each medicine by name." },
   { Icon: PhoneCall, name: "Piopiy", text: "Places the phone call." },
 ];
 
