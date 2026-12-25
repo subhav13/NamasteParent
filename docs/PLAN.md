@@ -53,6 +53,8 @@ test compares the two.
 - `SARVAM_LANGUAGE` stays the default for a parent with no language, and `SARVAM_TTS_VOICE` now sets the voice of that
   language only. An `.env` copied from `.env.example` names a Hindi voice, which would otherwise be used for all ten.
 - English is offered for reading, not for calls.
+- On the Gemini Live fallback, the voice SDK lists eight of the ten. Punjabi and Odia keep `hi-IN` speech settings there
+  and the prompt names the language. Not tried with a real key.
 
 ### How it behaves
 

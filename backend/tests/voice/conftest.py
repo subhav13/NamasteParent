@@ -64,6 +64,7 @@ async def sarvam(monkeypatch):
     monkeypatch.setattr(settings, "SARVAM_LLM_BASE_URL", server.llm_url)
     yield server
     await server.stop()
+    assert not server.refused, f"Sarvam would have refused: {server.refused}"
 
 
 @pytest.fixture

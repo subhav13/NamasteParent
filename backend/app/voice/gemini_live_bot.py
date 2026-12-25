@@ -12,11 +12,26 @@ from piopiy.services.google.gemini_live.llm import (
 from piopiy.transcriptions.language import Language
 from piopiy.transports.base_transport import BaseTransport
 
+from app import languages
 from app.voice.pipeline import VoicePipeline, build_task, capture_assistant_turns
 from app.voice.prompts import build_greeting, build_system_prompt
 from app.voice.session import BotSpeechTap, CallSession, SpokenTextTracker, UserTranscriptTap
 from app.voice.tools import TOOLS, register_tools
 from config import settings
+
+
+# The languages the voice SDK lists for Gemini Live. It does not list Punjabi or Odia, and a code
+# the service refuses would end the call: those keep hi-IN, and the prompt names the language.
+SPEECH_LANGUAGES = {
+    "hi-IN": Language.HI_IN,
+    "bn-IN": Language.BN_IN,
+    "ta-IN": Language.TA_IN,
+    "te-IN": Language.TE_IN,
+    "mr-IN": Language.MR_IN,
+    "gu-IN": Language.GU_IN,
+    "kn-IN": Language.KN_IN,
+    "ml-IN": Language.ML_IN,
+}
 
 
 class GeminiLiveService(SpokenTextTracker, GeminiLiveLLMService):
@@ -29,6 +44,7 @@ class GeminiLiveService(SpokenTextTracker, GeminiLiveLLMService):
 
 
 def build_gemini_pipeline(session: CallSession, transport: BaseTransport) -> VoicePipeline:
+    language = languages.call_language(session.parent_context.get("language"))
     llm = GeminiLiveService(
         session=session,
         api_key=settings.GEMINI_API_KEY,
@@ -38,7 +54,7 @@ def build_gemini_pipeline(session: CallSession, transport: BaseTransport) -> Voi
         tools=TOOLS,
         params=InputParams(
             modalities=GeminiModalities.AUDIO,
-            language=Language.HI_IN,
+            language=SPEECH_LANGUAGES.get(language, Language.HI_IN),
             vad=GeminiVADParams(silence_duration_ms=700),
         ),
     )

@@ -22,12 +22,13 @@ isolate({"VOICE_PROVIDER": "sarvam", "SARVAM_API_KEY": "verify-sarvam-key"})
 from fakes import FakeSarvam, text_reply, until  # noqa: E402
 from test_pipeline import Harness  # noqa: E402
 
-from app.voice import agent, sarvam_services  # noqa: E402
+from app.voice import agent, sarvam_services, spoken as wording  # noqa: E402
 from config import settings  # noqa: E402
 
 FEATURE = "sarvam-voice-pipeline"
 LIVE = ["Sarvam pipeline code", "STT, LLM and TTS clients over real sockets"]
 MOCKED = ["Sarvam servers", "phone transport", "voice activity detector"]
+HINDI = wording.SPOKEN["hi-IN"]
 
 
 async def fake_sarvam() -> FakeSarvam:
@@ -91,13 +92,13 @@ async def model_timeout() -> None:
                 said = lambda line: any(line in m.get("data", {}).get("text", "")
                                         for m in server.tts_messages)
                 await call.say()
-                await until(lambda: said(sarvam_services.LLM_RETRY_LINE[:10]))
+                await until(lambda: said(HINDI.retry[:10]))
                 record.check("first timeout: asks the parent to repeat", True,
-                             sarvam_services.LLM_RETRY_LINE)
+                             HINDI.retry)
                 await call.say()
                 await until(lambda: call.hung_up >= 1, timeout=30)
                 record.check("second timeout: says goodbye",
-                             any(sarvam_services.LLM_GOODBYE_LINE[-20:] in l
+                             any(HINDI.goodbye[-20:] in l
                                  for l in call.session.transcript), call.session.transcript[-1])
                 record.check("hangs up and marks the call as our failure",
                              call.hung_up >= 1 and call.session.assistant_failed)

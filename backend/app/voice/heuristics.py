@@ -32,10 +32,27 @@ _CARRIER_PATTERNS = (
 )
 _CARRIER = re.compile("|".join(_CARRIER_PATTERNS), re.IGNORECASE | re.DOTALL)
 
-_RECORD = r"(?:record(?:ing)?|रिक[ॉा]र्ड(?:िंग)?)"
+# "record" in Latin script, as Saaras writes English words, or as each language borrows it.
+_RECORD = (
+    r"(?:record(?:ing)?|रिक[ॉा]र्ड(?:िंग)?|रेक[ॉा]र्ड(?:िंग)?|রেকর্ড(?:িং)?|ரெக்கார்ட்?(?:ிங்)?|பதிவு"
+    r"|రికార్డ(?:్|ు|ింగ్)|રેકોર્ડ(?:િંગ)?|ರೆಕಾರ್ಡ(?:್|ಿಂಗ್)?|റെക്കോ[ർ]?ഡ(?:്|ിങ്)?|ਰਿਕਾਰਡ(?:ਿੰਗ)?"
+    r"|ରେକର୍ଡ(?:ିଂ)?)"
+)
+# What follows "record" when the speaker does not want it.
+_DO_NOT = (
+    r"mat|band|nahi (?:kar|chahiye)|na (?:kar|ki)|मत|बंद|ना |नहीं (?:कर|चाहिए)"  # Hindi
+    r"|करू नक[ाो]|नक[ोा]"  # Marathi
+    r"|(?:কর(?:বেন|বে|ো)|কোরো) না|বন্ধ"  # Bengali
+    r"|(?:பண்ண|செய்ய)ா(?:தீ|தே)|(?:பண்ண |செய்ய )?வேண்டாம்|நிறுத்த"  # Tamil
+    r"|(?:చేయ|చెయ్య)(?:కండి|కు|ొద్దు|వద్దు)|వద్దు|ఆప"  # Telugu
+    r"|(?:ન|ના|નહીં|નહિ) કર|કર(?:શો|તા) (?:નહીં|નહિ)|બંધ"  # Gujarati
+    r"|(?:ಮಾಡ)?ಬೇಡ|ನಿಲ್ಲಿಸ"  # Kannada
+    r"|ചെയ്യ(?:രുത|േണ്ട)|വേണ്ട|നിർത്ത"  # Malayalam
+    r"|(?:ਨਾ|ਨਹੀਂ|ਮਤ) ਕਰ|ਬੰਦ"  # Punjabi
+    r"|କରନ୍ତୁ ନାହିଁ|କରନି|କର ନାହିଁ|କରନାହିଁ|ବନ୍ଦ"  # Odia
+)
 _REFUSAL = re.compile(
-    rf"(?:don'?t|do not|stop|no|mat|मत|ना) {_RECORD}"
-    rf"|{_RECORD} (?:mat|band|nahi (?:kar|chahiye)|na (?:kar|ki)|मत|बंद|ना |नहीं (?:कर|चाहिए))",
+    rf"(?:don'?t|do not|stop|no|mat|मत|ना|ਨਾ|ના) {_RECORD}|{_RECORD} (?:{_DO_NOT})",
     re.IGNORECASE,
 )
 
