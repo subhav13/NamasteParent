@@ -15,6 +15,7 @@ from typing import Any
 COLUMNS = {
     "users": (
         "id", "email", "name", "phone_number", "age", "gender", "deleted_at", "deleted_by",
+        "reading_language",
     ),
     "user_credentials": ("user_id", "password_hash", "token_version"),
     "parents": (
@@ -23,7 +24,7 @@ COLUMNS = {
         "verification_status", "consent_confirmed_at", "allow_audio_recording", "call_count",
         "ad_hoc_calls_remaining", "ad_hoc_reset_month", "reschedule_count_this_week",
         "reschedule_window_start", "next_call_at", "paused_until", "is_active", "deleted_at",
-        "deleted_by", "created_at",
+        "deleted_by", "created_at", "language",
     ),
     "call_logs": (
         "id", "parent_id", "status", "attempt_count", "is_ad_hoc", "transcript", "summary",

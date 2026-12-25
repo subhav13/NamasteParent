@@ -223,6 +223,47 @@ def test_delete_recording(client, add_parent, add_log, monkeypatch):
     assert client.delete(url).status_code == 200 and log["recording_url"] is None
 
 
+def test_a_parent_keeps_the_language_they_are_called_in(client, backend):
+    body = create(client, language="ta-IN").json()
+    assert body["language"] == "ta-IN"
+    assert backend.db.row("parents", body["id"])["language"] == "ta-IN"
+    assert client.get("/api/parents").json()[0]["language"] == "ta-IN"
+
+
+def test_a_parent_without_a_language_follows_the_server(client, backend, monkeypatch):
+    body = create(client).json()
+    assert body["language"] == "hi-IN"
+    assert backend.db.row("parents", body["id"])["language"] is None
+    monkeypatch.setattr(settings, "SARVAM_LANGUAGE", "bn-IN")
+    assert client.get("/api/parents").json()[0]["language"] == "bn-IN"
+
+
+@pytest.mark.parametrize("code", ["en-IN", "fr-FR", "or-IN", "ta", ""])
+def test_a_language_without_calls_is_refused(client, add_parent, code):
+    assert create(client, language=code).status_code == 422
+    parent = add_parent()
+    assert client.put(f"/api/parents/{parent['id']}", json={"language": code}).status_code == 422
+
+
+def test_changing_the_language_is_not_a_schedule_change(client, add_parent):
+    parent = add_parent(next_call_at="2030-01-01T00:00:00+00:00")
+    before = parent["next_call_at"]
+    response = client.put(f"/api/parents/{parent['id']}", json={"language": "od-IN"})
+    assert response.json()["language"] == "od-IN"
+    assert parent["reschedule_count_this_week"] == 0 and parent["next_call_at"] == before
+
+
+def test_reading_language(client):
+    def patch(**body):
+        return client.patch("/api/user/profile", json=body)
+
+    assert client.get("/api/user/profile").json()["reading_language"] == "en-IN"
+    assert patch(reading_language="mr-IN").json()["reading_language"] == "mr-IN"
+    assert patch(reading_language="fr-FR").status_code == 422
+    assert patch(name="Ravi").json()["reading_language"] == "mr-IN"
+    assert patch(reading_language=None).json()["reading_language"] == "en-IN"
+
+
 def test_profile_and_account_deletion(client, backend, add_parent):
     add_parent()
     patch = client.patch("/api/user/profile", json={"name": "Ravi", "age": 40})

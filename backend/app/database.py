@@ -95,6 +95,8 @@ async def check_connection() -> None:
         # The newest columns: an older database must be noticed before a call depends on it.
         await execute(table("call_logs").select("failure_reason, next_retry_at").limit(1))
         await execute(table("user_credentials").select("token_version").limit(1))
+        await execute(table("users").select("reading_language").limit(1))
+        await execute(table("parents").select("language").limit(1))
         logger.info(f"[Database] {settings.DB_BACKEND} database is ready.")
     except Exception as e:
         logger.error(

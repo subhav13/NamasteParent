@@ -1,8 +1,11 @@
 """The database layer: what SQLite and D1 must guarantee, and how failures look."""
 
+import sqlite3
 import stat
 import threading
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import httpx
 import pytest
@@ -181,6 +184,59 @@ async def test_a_parent_carries_only_the_owners_name(db):
 @pytest.mark.asyncio
 async def test_a_missing_column_is_reported_at_startup(db, capsys):
     db.fail("call_logs", "select", db_error(None, "no such column: next_retry_at"))
+    seen = []
+    sink = database.logger.add(seen.append)
+    try:
+        await database.check_connection()
+    finally:
+        database.logger.remove(sink)
+    assert any("app.migrate" in line for line in seen)
+
+
+SCHEMA_M2_3 = Path(__file__).parent / "fixtures" / "schema_m2_3.sql"
+
+
+def make_older_database(path):
+    """The database as the release before languages left it, holding one family and one call."""
+    path.unlink()
+    with closing(sqlite3.connect(path)) as connection:
+        connection.executescript(SCHEMA_M2_3.read_text(encoding="utf-8"))
+        connection.execute("INSERT INTO users (id, email) VALUES ('old-user', 'old@example.com')")
+        connection.execute(
+            "INSERT INTO parents (id, user_id, name, phone_number, daily_call_time) "
+            "VALUES ('old-parent', 'old-user', 'Asha', '+919999900055', '09:00')"
+        )
+        connection.execute(
+            "INSERT INTO call_logs (id, parent_id, status, summary) "
+            "VALUES ('old-call', 'old-parent', 'completed', 'Slept well.')"
+        )
+        connection.commit()
+
+
+def table_shapes(path):
+    with closing(sqlite3.connect(path)) as connection:
+        return {name: connection.execute(f"PRAGMA table_info({name})").fetchall() for name in COLUMNS}
+
+
+def test_an_older_database_gains_the_new_columns_and_keeps_its_rows(
+    db_backend, tmp_path, empty_database
+):
+    path = tmp_path / "test.db"
+    make_older_database(path)
+    db_backend.apply_schema()
+    db_backend.apply_schema()  # a second start changes nothing
+
+    parent = Query(db_backend, "parents").execute().data[0]
+    assert parent["name"] == "Asha" and parent["language"] is None
+    assert Query(db_backend, "users").execute().data[0]["reading_language"] is None
+    assert Query(db_backend, "call_logs").execute().data[0]["summary"] == "Slept well."
+    assert table_shapes(path) == table_shapes(empty_database)
+
+
+@pytest.mark.asyncio
+async def test_an_older_database_is_reported_at_startup(db_backend, tmp_path, monkeypatch):
+    make_older_database(tmp_path / "test.db")
+    monkeypatch.setattr(database, "_backend", db_backend)
     seen = []
     sink = database.logger.add(seen.append)
     try:

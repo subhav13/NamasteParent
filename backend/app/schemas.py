@@ -7,6 +7,7 @@ from typing import Annotated, Any, Literal
 import pytz
 from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, field_validator
 
+from app import languages
 from app.security import passwords
 
 Gender = Literal["male", "female", "other", "prefer_not_to_say"]
@@ -31,6 +32,20 @@ def _check_text(value: str) -> str:
     return value
 
 
+def _check_call_language(value: str) -> str:
+    if value not in languages.CALL_LANGUAGES:
+        raise ValueError("Calls are not available in this language")
+    return value
+
+
+def _check_reading_language(value: str) -> str:
+    if value not in languages.READING_LANGUAGES:
+        raise ValueError("Unsupported language")
+    return value
+
+
+CallLanguage = Annotated[str, AfterValidator(_check_call_language)]
+ReadingLanguage = Annotated[str, AfterValidator(_check_reading_language)]
 Phone = Annotated[str, Field(pattern=r"^\+[1-9]\d{7,14}$")]
 Timezone = Annotated[str, AfterValidator(_check_timezone)]
 CallTime = Annotated[
@@ -53,6 +68,7 @@ class ParentCreate(BaseModel):
     consent_confirmed: Literal[True]
     age: Age | None = None
     gender: Gender | None = None
+    language: CallLanguage | None = None
 
 
 class ParentUpdate(BaseModel):
@@ -68,6 +84,7 @@ class ParentUpdate(BaseModel):
     consent_confirmed: bool | None = None
     age: Age | None = None
     gender: Gender | None = None
+    language: CallLanguage | None = None
 
 
 class PauseRequest(BaseModel):
@@ -113,6 +130,12 @@ class UserProfile(BaseModel):
     phone_number: str | None = None
     age: int | None = None
     gender: str | None = None
+    reading_language: str = languages.DEFAULT_READING_LANGUAGE
+
+    @field_validator("reading_language", mode="before")
+    @classmethod
+    def _resolve(cls, value: Any) -> str:
+        return languages.reading_language(value)
 
 
 class UserProfileUpdate(BaseModel):
@@ -120,6 +143,7 @@ class UserProfileUpdate(BaseModel):
     phone_number: Phone | None = None
     age: Age | None = None
     gender: Gender | None = None
+    reading_language: ReadingLanguage | None = None
 
 
 class TriggerCallRequest(BaseModel):

@@ -11,7 +11,9 @@ CREATE TABLE IF NOT EXISTS users (
     age          INTEGER,
     gender       TEXT,
     deleted_at   TEXT CHECK (deleted_at GLOB '????-??-??T??:??:??.??????+00:00'),
-    deleted_by   TEXT
+    deleted_by   TEXT,
+    -- Columns added after a table was first released go last, and into ADDED_COLUMNS in backends.py.
+    reading_language TEXT
 ) STRICT;
 
 -- Kept apart from `users`, so that reading a user can never return a password hash.
@@ -50,7 +52,9 @@ CREATE TABLE IF NOT EXISTS parents (
     deleted_by                 TEXT,
     created_at                 TEXT NOT NULL
                                DEFAULT (strftime('%Y-%m-%dT%H:%M:%f000+00:00', 'now'))
-                               CHECK (created_at GLOB '????-??-??T??:??:??.??????+00:00')
+                               CHECK (created_at GLOB '????-??-??T??:??:??.??????+00:00'),
+    -- NULL: the server's SARVAM_LANGUAGE.
+    language                   TEXT
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS idx_parents_user_id ON parents (user_id);
