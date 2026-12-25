@@ -205,6 +205,18 @@ class HealthReport(BaseModel):
         return str(value or "unknown").lower()
 
 
+class NoteTranslation(BaseModel):
+    """A check-in's summary and worries in the reader's language."""
+
+    language: str
+    summary: str
+    concerns: list[str] = Field(default_factory=list)
+
+
+class NoteTranslationRequest(BaseModel):
+    language: ReadingLanguage
+
+
 class CallLogResponse(BaseModel):
     id: str
     created_at: datetime
@@ -233,6 +245,7 @@ class CallLogResponse(BaseModel):
     social_isolation_check: str | None = None
     dynamic_reschedule: dict[str, Any] | None = None
     invalid_conversation_retry_scheduled: bool | None = None
+    translation: NoteTranslation | None = None
 
 
 class TranslateRequest(BaseModel):

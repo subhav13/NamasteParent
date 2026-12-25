@@ -10,8 +10,15 @@ from fastapi.responses import StreamingResponse
 from app import database
 from app.dependencies import check_subscription, get_current_user_id
 from app.logger import logger
-from app.schemas import CallLogResponse, ParentCreate, ParentUpdate, PauseRequest
-from app.services import parent_service
+from app.schemas import (
+    CallLogResponse,
+    NoteTranslation,
+    NoteTranslationRequest,
+    ParentCreate,
+    ParentUpdate,
+    PauseRequest,
+)
+from app.services import call_notes, parent_service
 from app.services.metrics_service import mini_trend
 from app.services.recording_service import delete_recording, is_trusted_recording_url
 from config import settings
@@ -63,15 +70,32 @@ async def unpause(parent_id: str, user_id: UserId) -> dict:
 async def call_logs(parent_id: str, user_id: UserId) -> list[CallLogResponse]:
     await parent_service.owned_parent(parent_id, user_id)
     logs = await database.get_parent_call_logs(parent_id, limit=30)
+    translations = await database.get_translations(user_id, [log["id"] for log in logs])
+    for log in logs:
+        log["translation"] = translations.get(log["id"])
     return [parent_service.to_log_response(parent_id, log) for log in logs]
 
 
-async def _recording_url(parent_id: str, log_id: str, user_id: str) -> str | None:
+async def _owned_log(parent_id: str, log_id: str, user_id: str) -> dict:
     await parent_service.owned_parent(parent_id, user_id)
     log = await database.get_call_log(log_id)
     if not log or log["parent_id"] != parent_id:
         raise HTTPException(status_code=404, detail="Call log not found.")
-    return log.get("recording_url")
+    return log
+
+
+async def _recording_url(parent_id: str, log_id: str, user_id: str) -> str | None:
+    return (await _owned_log(parent_id, log_id, user_id)).get("recording_url")
+
+
+@router.post("/{parent_id}/logs/{log_id}/translation")
+async def translate_note(
+    parent_id: str, log_id: str, payload: NoteTranslationRequest, user_id: UserId
+) -> NoteTranslation:
+    log = await _owned_log(parent_id, log_id, user_id)
+    if not (log.get("summary") or "").strip():
+        raise HTTPException(status_code=404, detail="This call has no summary to translate.")
+    return NoteTranslation(**await call_notes.requested(user_id, log, payload.language))
 
 
 @router.get("/{parent_id}/recordings/{log_id}")

@@ -40,6 +40,7 @@ COLUMNS = {
     ),
     "system_controls": ("id", "communications_stopped", "reason", "updated_at", "updated_by"),
     "translation_usage": ("user_id", "day", "characters"),
+    "call_translations": ("call_log_id", "language", "summary", "concerns", "created_at"),
 }
 TIMESTAMPS = frozenset({
     "deleted_at", "consent_confirmed_at", "reschedule_window_start", "next_call_at",
@@ -50,7 +51,7 @@ FLAGS = frozenset({
     "is_active", "takes_medications", "allow_audio_recording", "is_ad_hoc",
     "communications_stopped",
 })
-JSON_COLUMNS = frozenset({"extracted_data", "raw_report", "coverage_report"})
+JSON_COLUMNS = frozenset({"extracted_data", "raw_report", "coverage_report", "concerns"})
 
 # SQLite's messages, which D1 passes on, as the standard codes the callers check for.
 _CODES = (

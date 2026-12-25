@@ -8,6 +8,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any, TypeVar
 
+from app import languages
 from app.db.backends import SQLiteBackend, create_backend
 from app.db.query import DatabaseError, Query, Statement, decode, encode
 from app.logger import logger
@@ -98,6 +99,7 @@ async def check_connection() -> None:
         await execute(table("users").select("reading_language").limit(1))
         await execute(table("parents").select("language").limit(1))
         await execute(table("translation_usage").select("day").limit(1))
+        await execute(table("call_translations").select("language").limit(1))
         logger.info(f"[Database] {settings.DB_BACKEND} database is ready.")
     except Exception as e:
         logger.error(
@@ -194,6 +196,27 @@ async def increment_parent_call_count(parent_id: str, context: str) -> None:
         encode("last_call_at", utc_now()),
         parent_id,
     )
+
+
+async def get_reading_language(user_id: str) -> str:
+    rows = (await execute(table("users").select("reading_language").eq("id", user_id))).data
+    return languages.reading_language(rows[0]["reading_language"] if rows else None)
+
+
+async def get_translations(user_id: str, call_ids: list[str]) -> dict[str, dict[str, Any]]:
+    """The saved notes, of these calls, that are in this user's reading language."""
+    if not call_ids:
+        return {}
+    rows = await _sql(
+        "call_translations",
+        "select",
+        "SELECT t.call_log_id, t.language, t.summary, t.concerns FROM call_translations AS t "
+        "JOIN users AS u ON u.reading_language = t.language "
+        "WHERE u.id = ? AND t.call_log_id IN (SELECT value FROM json_each(?))",
+        user_id,
+        encode("extracted_data", call_ids),
+    )
+    return {row.pop("call_log_id"): row for row in rows}
 
 
 async def take_translation_allowance(user_id: str, characters: int, limit: int) -> bool:

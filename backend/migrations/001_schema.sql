@@ -110,6 +110,16 @@ CREATE TABLE IF NOT EXISTS parent_daily_metrics (
     UNIQUE (parent_id, date)
 ) STRICT;
 
+-- A check-in note in a family's reading language, made once. The English is on the call.
+CREATE TABLE IF NOT EXISTS call_translations (
+    call_log_id TEXT NOT NULL REFERENCES call_logs (id) ON DELETE CASCADE,
+    language    TEXT NOT NULL,
+    summary     TEXT NOT NULL,
+    concerns    TEXT NOT NULL CHECK (json_valid(concerns)),
+    created_at  TEXT NOT NULL CHECK (created_at GLOB '????-??-??T??:??:??.??????+00:00'),
+    PRIMARY KEY (call_log_id, language)
+) STRICT;
+
 -- Characters each account has had translated on request, by UTC day: the daily limit.
 CREATE TABLE IF NOT EXISTS translation_usage (
     user_id    TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,

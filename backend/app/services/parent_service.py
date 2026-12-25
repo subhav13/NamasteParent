@@ -39,8 +39,11 @@ async def owned_parent(parent_id: str, user_id: str) -> dict[str, Any]:
 
 async def list_parents(user_id: str) -> list[dict[str, Any]]:
     parents = await database.get_family(user_id)
+    latest = [log["id"] for parent in parents for log in parent["call_logs"]]
+    translations = await database.get_translations(user_id, latest)
     for parent in parents:
         for log in parent["call_logs"]:
+            log["translation"] = translations.get(log["id"])
             if log.get("recording_url"):
                 log["recording_url"] = recording_path(parent["id"], log["id"])
     return [_present(parent) for parent in parents]
