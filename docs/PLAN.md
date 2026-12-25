@@ -6,9 +6,306 @@ parent on schedule, retry when nobody answers, and show the family a short check
 
 This repository is a fresh, sanitized port. It carries no git history from any earlier codebase.
 
+## M2.5: Prescriptions, a demo for judges, and the README
+
+**Status: planned, nothing built.** Branch `feat/m2.5-docai-judge-demo`. Implementation starts after this plan is approved **and
+PR #44 is merged**: the prompt, tool and medicine changes there are the ones this builds on.
+
+**Goal:** a judge sees the whole product in 30 seconds without an account, and a family can photograph a prescription so that the
+companion asks about the right medicines at the right time.
+
+**Why now** (from the [hackathon page](https://sarvam.ai/year-end-hackathon) and its [FAQ](https://sarvam.ai/year-end-hackathon/faq),
+25 December 2026):
+
+- Building ends at **midnight IST between 29 and 30 December**, so 29 December is the last full day.
+- The leaderboard is 10% of the score. A fifth product that "a feature in your code really uses" adds 5 points; a live link "that
+  anyone can open and use" adds 10; a README with clear setup steps adds 5.
+- Judges review every submission for the other 90%. The page's five questions, each 0 to 10, are our targets:
+
+| Question | What M2.5 does for it |
+| --- | --- |
+| Does it work? | The demo opens at once and shows the main feature from start to finish |
+| Sarvam depth | Five products in one loop: Document AI feeds the call, and the call feeds the note |
+| Usefulness | "Did she take her medicine?" is answered from the actual prescription |
+| Originality | A paper prescription becomes a gentle question in the parent's own language |
+| Polish | README, diagram, measured numbers, demo |
+
+### What Sarvam's documentation says about Document AI
+
+Checked on 25 December 2026 in the [guides](https://docs.sarvam.ai/doc-ai/extract/overview) and the
+[OpenAPI file](https://docs.sarvam.ai/openapi/apis.json). **Nothing here has been tried with a real key.** Commit 3 starts with that.
+
+| Fact | What it means for us |
+| --- | --- |
+| `POST https://api.sarvam.ai/doc-ai/v1/job/extract`, multipart: `file`, `schema` (a JSON **string**), `language`, `mode`, `instructions`. Answers 201 with `job_id`. | One request submits the document. The older `/doc-digitization/job/v1` is deprecated and is not used. |
+| `GET /doc-ai/v1/job/{job_id}/status` until `completed`, `partially_completed`, `failed` or `rejected`; then `GET .../results` | It is a job, not a reply. Asking for results early is a 409. |
+| `result` has the shape of our schema. `annotations` mirrors it with `confidence` (0 to 1). A field that is not on the page is `null`, not guessed. | Uncertain values can be marked for the family |
+| Only `type`, `properties`, `items`, `description` and `enum`; no `$ref`. `enum` is not enforced inside a list. | The schema is written by hand. Pydantic's has `$ref`. We check values inside lists ourselves. |
+| `language` defaults to Indic; English documents need `en-IN`. Odia is `od-IN` here. | The family picks the paper's language, with English first |
+| Only `api-subscription-key` is accepted. A bad key is **401**, not 403 as elsewhere. | It must never reach the dashboard as a 401, which signs people out |
+| ₹1.00 a page in `basic` mode, ₹2.50 in `advanced`; up to 500 pages a request; 30 jobs a minute | One upload could cost ₹500. Pages are counted before sending. |
+| `Idempotency-Key` returns the first job for a repeated request | A lost answer can be retried without paying twice |
+| Documents are kept **45 days** on the [retention page](https://docs.sarvam.ai/doc-ai/resources/data-retention), 8 days on the [limits page](https://docs.sarvam.ai/doc-ai/api/document-intelligence/languages-formats-limits). No delete endpoint is listed. | We tell the family "up to 45 days" **before** they upload |
+| Handwriting is a setting (`content_type`) of Parse, and Extract has none | The main risk: many prescriptions are handwritten. See the decision rule in commit 3. |
+
+We call it with `httpx`, like our other Sarvam code. The voice SDK pins `sarvamai` 0.1.21, which has no Document AI.
+
+### Part 1: Prescriptions
+
+**The flow.** On a parent's page the family chooses "Add a prescription" or "Add a lab report", ticks that the parent agrees, and picks a photo
+or PDF. The backend sends it to Sarvam and shows what was read, with uncertain values marked. The family corrects it and presses
+**Confirm**. Only then can a call mention it.
+
+**Nothing unconfirmed is ever spoken.** A misread medicine is the worst thing this feature could do, so the confirm step is a rule in
+the database query, not only in the screen.
+
+| Read from a prescription | Read from a lab report |
+| --- | --- |
+| `medicines[]`: name, strength, frequency as printed (`1-0-1`, `BD`), food relation, duration. Follow-up date and note. | `tests[]`: name, value, unit, printed range, printed flag. Follow-up date and note. |
+
+- **Never requested:** the patient's or doctor's name, address, registration number or diagnosis. They are not in the schema, so they are never stored.
+- **Two schemas**, because Sarvam's guide warns that one schema for two kinds of document mixes their fields.
+- **Times are worked out by our code**, not a model: `1-0-1`, OD, BD, TDS, QID, HS, AC and PC map to before or after breakfast, lunch and
+  dinner, or bedtime. Anything else is left empty for the family to choose. "SOS" (when needed) is never asked about.
+- **Dates** such as 03/10/2026 are read day first, and the family sees them written out.
+- **Lab values are shown, never interpreted, and never put in a call.** Only a confirmed follow-up date is.
+
+**In the call.** The prompt gains one line in the family data block, for example `medicines_to_ask_about: Metformin (last night, after dinner);
+Amlodipine (this morning, after breakfast)`, cleaned like every other family text.
+
+- It lists only doses whose time has passed since 14 hours before the call. The default call is at 9 AM, so without looking back to the
+  evening before, a dinner medicine would never be asked about.
+- The companion asks whether a medicine was taken. It never says to take one, how much, or what it is for. The strength is not given to it.
+- A follow-up is mentioned from three days before its date.
+- Confirmed names are also given to the check-in note as known medicines. Otherwise each one would be listed as a worry, under a rule already in that prompt.
+
+**Storage.** Two new tables and a counter. `CREATE TABLE IF NOT EXISTS` adds them to existing databases, so no column upgrade is needed; D1
+still needs `python -m app.migrate` before the new version starts.
+
+```sql
+CREATE TABLE IF NOT EXISTS prescriptions (
+    id         TEXT PRIMARY KEY NOT NULL,
+    parent_id  TEXT NOT NULL REFERENCES parents (id) ON DELETE CASCADE,
+    kind       TEXT NOT NULL CHECK (kind IN ('prescription', 'lab_report')),
+    status     TEXT NOT NULL CHECK (status IN ('reading', 'review', 'confirmed', 'failed')),
+    job_id     TEXT,                                  -- Sarvam's, to ask how it is going
+    draft      TEXT CHECK (json_valid(draft)),        -- what was read; never used in a call
+    created_at TEXT NOT NULL CHECK (created_at GLOB '????-??-??T??:??:??.??????+00:00')
+) STRICT;
+CREATE INDEX IF NOT EXISTS idx_prescriptions_parent ON prescriptions (parent_id, created_at DESC);
+
+-- Written only when a family member confirms. The only medicines a call can mention.
+CREATE TABLE IF NOT EXISTS care_reminders (
+    id              TEXT PRIMARY KEY NOT NULL,
+    parent_id       TEXT NOT NULL REFERENCES parents (id) ON DELETE CASCADE,
+    prescription_id TEXT NOT NULL REFERENCES prescriptions (id) ON DELETE CASCADE,
+    kind            TEXT NOT NULL CHECK (kind IN ('medicine', 'follow_up')),
+    title           TEXT NOT NULL,                    -- the medicine, or what to follow up
+    strength        TEXT NOT NULL DEFAULT '',         -- shown to the family, not said in a call
+    slots           TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(slots)),  -- ["after_dinner"]
+    starts_on       TEXT NOT NULL CHECK (starts_on GLOB '????-??-??'),
+    ends_on         TEXT CHECK (ends_on GLOB '????-??-??')  -- NULL: until removed; a follow-up's date
+) STRICT;
+CREATE INDEX IF NOT EXISTS idx_care_reminders_parent ON care_reminders (parent_id);
+
+CREATE TABLE IF NOT EXISTS document_usage (           -- the daily limit, like translation_usage
+    user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    day     TEXT NOT NULL CHECK (day GLOB '????-??-??'),
+    pages   INTEGER NOT NULL,
+    PRIMARY KEY (user_id, day)
+) STRICT;
+```
+
+The document itself is never written to our database or disk. Its file name is never sent to us or to Sarvam.
+
+**API.** All need a sign-in and check that the parent is the caller's, with the same answers as today's parent endpoints. A prescription of another parent is 404.
+
+| Endpoint | Behaviour |
+| --- | --- |
+| `POST /api/parents/{id}/prescriptions?kind=&language=` | The body is the file, with its `Content-Type`. Checks, submits, and returns 202 `{id, kind, status: "reading"}`. |
+| `GET /api/parents/{id}/prescriptions` | The list, newest first, with each draft or its confirmed reminders |
+| `GET /api/parents/{id}/prescriptions/{pid}` | While `reading`, asks Sarvam once and saves the draft when it is done. The dashboard asks every 3 seconds. |
+| `PUT /api/parents/{id}/prescriptions/{pid}/confirm` | `medicines[]` (at most 12: name, strength, slots, days) and `follow_up`. Replaces that document's reminders in one transaction. |
+| `DELETE /api/parents/{id}/prescriptions/{pid}` | Removes it and its reminders. 204. |
+
+The dashboard drives the waiting, so there is no background task to lose when the server restarts. A raw body needs no new form-parsing
+dependency, and the size limit applies while it is being read.
+
+| Problem | Answer |
+| --- | --- |
+| Not a PDF, JPEG or PNG, judged by its first bytes | 415. Nothing is sent. |
+| Over 10 MB, over 5 pages, or a locked or damaged PDF | 413 or 422, saying which. Nothing is sent. Pages are counted with `pypdf` (new dependency, pure Python). |
+| Over `MAX_DAILY_DOCUMENT_PAGES_PER_USER` (default 10, about ₹10) | 429. Counted before sending, and given back if Sarvam does not accept the job. |
+| No `SARVAM_API_KEY` | 503, "Reading documents is not set up on this server." |
+| Timeout while submitting | One retry with the same `Idempotency-Key` (our row's id), then 503 |
+| 400, 401, 402, 403, 413 from Sarvam | 503, "not available right now". The status is logged, never the content. |
+| 429, 5xx, or no answer | 503, "busy, try again in a minute" |
+| `failed`, `rejected`, or nothing readable | Status `failed`, "We could not read this. Try a sharper, straight photo." |
+| `partially_completed` | Shown for review, with a warning that some pages could not be read |
+
+### Part 2: The demo for judges
+
+**It runs entirely in the browser, with no backend.** This is the main design choice. On 25 December the live site's API took **50 seconds**
+to answer its first request, because its host puts it to sleep, and 0.4 seconds after that. A demo that signs in to a server would show most judges
+a blank wait. It would also need a public account, resets, limits, and Sarvam credit that anyone could spend.
+
+- **"Try the live demo"** on the landing and sign-in pages opens `/demo`, which starts the demo and goes to the real dashboard. `/demo` can also be linked directly.
+- **Same screens, different answers.** `createApiClient` already accepts its own `fetch`. In the demo it gets one that answers from sample
+  data in memory. Every screen a judge sees is the shipped one. The sample data loads only when the demo starts.
+- **No request leaves the browser for our API,** and there is a test for that.
+- A banner on every page says that the people are invented, with "Exit demo" and "How this was made". A real sign-in in the same browser
+  is untouched: the demo lives in `sessionStorage`.
+
+| Invented person | Language | What a judge sees |
+| --- | --- | --- |
+| Sunita | Hindi | Knee pain in the note, an evening medicine she forgot, a week of trends |
+| Meenakshi | Tamil | A good day, and the note read in another language |
+| Basanti | Odia | A sample prescription, what Document AI read from it, and the call that asks about it |
+
+- **The content is real output, not written by us.** The transcripts, notes, translations, audio and prescription reading are recorded from
+  live Sarvam runs with an invented parent and a synthetic voice, by the script in commit 1. The page says so. We check Sarvam's terms before publishing the voices.
+- **Each person has a call to listen to,** both sides, under a minute. Hearing it is the quickest proof of what this is.
+- **Works in the demo:** opening calls, listening, changing the reading language, trends, confirming the sample prescription, and "Say it in their
+  language" with three ready sentences in all ten languages.
+- **Does not work, and says why:** calling, typing your own sentence, uploading your own document, adding people. No fake success messages.
+- Dates are relative to today, so it never looks old. Phone numbers are the repeated-digit placeholders the safety scan accepts.
+
+### Part 3: The README
+
+Order: what it does in two sentences, a picture of the dashboard, how to open the demo, the diagram, the five products, the ten languages, the measured numbers, then today's
+setup and limits. It must still be true: each claim links to the code or the command that proves it. "Five products" appears only once Document AI works.
+
+```mermaid
+flowchart LR
+  family([Family]) --> web[Dashboard<br/>Next.js]
+  web <--> api[Backend<br/>FastAPI]
+  api <--> db[(SQLite or<br/>Cloudflare D1)]
+  web -- photo or PDF --> api
+  api --> doc[Document AI<br/>reads the prescription]
+  doc -- family confirms --> db
+  api -- daily, on time --> phone[Piopiy phone call]
+  subgraph talk [During the call]
+    direction LR
+    stt[Saaras<br/>hears] --> llm[Sarvam 105B<br/>understands, replies] --> tts[Bulbul<br/>speaks]
+  end
+  phone <--> parent([Parent])
+  phone --> stt
+  tts --> phone
+  db -- medicines, memory --> llm
+  llm -- transcript --> note[Sarvam 105B<br/>writes the note]
+  note --> tr[Mayura / Sarvam Translate]
+  tr -- in your language --> web
+```
+
+**Numbers we can already defend,** from the live runs of 25 December (method: whole calls through the real voice pipeline and real Sarvam
+APIs; the phone line was replaced and the parent was a synthetic voice, so no telephone delay is included):
+
+| Measure | Result |
+| --- | --- |
+| Languages that completed a whole call | 10 of 10 |
+| From the parent falling silent to the reply starting, 75 replies in 25 calls | median 1.7 s, 90% within 1.9 s |
+| Greeting starts after they pick up (beyond our deliberate pause), 25 calls | median 0.2 s |
+| Pain reported by the parent that reached the note's summary, 60 notes (PR #44) | 58, up from 27 |
+| `verify.py run` and negative controls | 43 of 43, and 16 of 16 |
+
+They are measured again with commit 1's script on the final code, and the README shows those results with their date.
+
+### Problems found while planning
+
+Scored with the review rule at the end of this file.
+
+| Problem | Often × bad | Action |
+| --- | --- | --- |
+| A judge's first visit waits 50 s for the sleeping API | 9 × 8 | Part 2 needs no backend |
+| A misread medicine is spoken to a parent | 4 × 9 | Confirm step, enforced in the query |
+| Handwritten prescriptions are read badly | 6 × 5 | Decision rule in commit 3; review screen |
+| A 9 AM call never asks about evening medicines | 9 × 4 | Look back 14 hours |
+| Every confirmed medicine is listed as a worry in the note | 8 × 3 | Commit 5 |
+| A long PDF costs up to ₹500 | 2 × 7 | Page and daily limits, commit 3 |
+| **On the live site today:** no scheduled call can be placed while its host is asleep, and its voice agent is not connected | 10 × 7 if real calls are expected there | Maintainer's decision 4 |
+| Two medicines with nearly the same name are mixed up in the call's record | 1 × 4 | File an issue |
+| Two family members confirm at the same moment; the last one wins | 1 × 2 | File an issue |
+
+### Commits
+
+Each passes the backend tests on SQLite and the D1 stand-in, the frontend checks and the safety scan, and leaves the app working.
+
+1. **`test: check whole calls against the real service`**: `scripts/check_calls_live.py`, a tidy version of the harness that found the defects in PR #44.
+   It prints the README's numbers and can save a call's sample data and audio. It never dials, never runs in CI and never uses the real database.
+   *Check:* it runs against the local Sarvam stand-in in the test suite; one live run for all ten languages, with its exit code and output reported.
+2. **`feat: a demo that needs no account`**: `/demo`, `frontend/src/lib/demo/`, the banner, the buttons, three people with recorded calls.
+   *Check:* unit tests that every path the dashboard uses has an answer, that unknown paths fail loudly, that nothing calls the network, and that a real sign-in survives.
+   Under 2 MB in all, and none of it on the normal dashboard.
+3. **`feat: read prescriptions with Sarvam Document AI`**: `scripts/check_documents_live.py` **first**, then `backend/app/services/document_ai.py`, the two schemas, the times parser, settings.
+   *First, live:* six invented pages (printed English, printed Hindi, a table, a handwriting font, a lab report, a blurred photo), about ₹20.
+   It records the real shape of `annotations` for lists, of a failed job, and the time taken.
+   *Decision rule:* if Extract finds fewer than 9 of 10 medicine names on the printed pages, stop and report. If only handwriting fails, compare Parse with
+   `content_type: mixed` followed by Sarvam 105B, keep the better, and state the limit on the upload screen.
+   *Check:* exact requests; every row of the problem table; the time codes; no content, name or key in the logs.
+4. **`feat: let the family confirm what was read`**: tables, readiness check, router, daily limit.
+   *Check:* an M2.4 database gains the tables and keeps its rows; ownership; confirming twice replaces; deleting an account leaves nothing; a lost answer does not pay twice.
+5. **`feat: ask about confirmed medicines in the call`**: `prompts.py`, `agent.py`, `summarize.py`.
+   *Check:* a draft never reaches a prompt; the right doses at 9 AM, 3 PM and 10 PM, across midnight and outside IST; ended courses are dropped; a medicine name that
+   contains instructions stays inside the data block; no strength in the prompt; the existing prompt is unchanged for a parent with no reminders.
+6. **`feat: add prescriptions on the dashboard`**: upload, progress, review and confirm; Basanti's sample in the demo.
+   *Check:* states (reading, uncertain, failed, limit, not set up); by keyboard and on a phone; the retention notice comes before the file picker.
+7. **`docs: five Sarvam products, a diagram and measured results`**: README, landing page, privacy page, `.env.example`.
+   *Check:* the diagram renders on GitHub; every number comes from a run named beside it; the setup steps are followed from a fresh clone.
+8. **`test: verify prescriptions and the demo`**: the feature page, legs and controls below; `verify.py run` and `negative_controls.py` on the clean commit.
+
+| New leg | Proves |
+| --- | --- |
+| `api-prescriptions` | Upload to confirm against a Document AI stand-in: limits, outage, lost answer, ownership, on both databases |
+| `voice-medicine-reminders` | A real pipeline call whose prompt holds only the confirmed, due medicines |
+| `ui-prescription` | Upload, mark uncertain, correct, confirm, delete; a failure; a phone |
+| `ui-judge-demo` | From the landing page to a played call, a translated note and a confirmed prescription **with the API stopped** |
+| `api-older-database-upgrade` (extended) | An M2.4 database gains the new tables |
+
+Negative controls, each of which must make its leg fail: an unconfirmed draft used in a call; no page limit; no ownership check on a prescription; the demo calling
+the network.
+
+**If time runs short,** cut from the end of this list: lab reports, follow-ups, the extra demo sentences. Commits 1, 2 and 7 stand without Document AI, with the
+README still at four products. Do not ship 5 without 4. Also worth 10 points each and not code: a demo video and Sarvam's feedback form.
+
+### Public-safety checklist
+
+- [ ] No key, account ID, database ID, agent ID or hosting address in any file, sample, screenshot or commit message
+- [ ] Every sample document is generated by our script, with invented names, a clinic that does not exist and a "SAMPLE" mark. No real prescription is ever committed.
+- [ ] Phone numbers have five repeated digits; emails are at `example.com`
+- [ ] Sample audio holds only synthetic voices and carries no metadata; images and PDFs have theirs removed
+- [ ] Logs hold statuses and our own IDs only: no document content, medicine, file name or Sarvam `job_id`
+- [ ] The upload screen and the privacy page say what is sent to Sarvam and that it may be kept there for up to 45 days
+- [ ] No employer or private project name; `python scripts/public_safety_scan.py` passes with the private list on every commit
+
+### Done when
+
+- With the API stopped, a new visitor goes from the landing page to hearing a call in two clicks.
+- A photographed prescription becomes a confirmed reminder, and a live call in at least Hindi, Tamil and Odia asks about it by name.
+- No unconfirmed medicine can reach a call, proved by a test and a negative control.
+- An M2.4 database upgrades without losing a row, on SQLite and on the D1 stand-in.
+- CI passes with no keys, the safety scan is clean, and `verify.py run` and `negative_controls.py` pass on the clean commit.
+- The live scripts have been run, or are reported as not run. Then a fifth code review, appended to `docs/REVIEW.md`, using this rule:
+
+> Rate each bug from 1 to 10 on how often it would happen and how bad it would be. If the two scores multiplied are below 5, just file it as an issue and leave the code alone.
+
+### Decisions for the maintainer
+
+Work can start on the defaults.
+
+1. **May the README link to the live site?** Earlier audits kept hosting addresses out of the repository, but judges read the README first. *Default: no. It goes in the
+   repository's website field and the submission form,* and the README says "open the live site and press Try the live demo".
+2. **The companion's name.** The request for this milestone calls her Nisha; the app, the ten greetings and the recorded calls say **Asha**. *Default: keep Asha.*
+3. **Should the demo also have something live,** such as typing a sentence to translate? It needs a public endpoint that spends Sarvam credit and a server that is awake.
+   *Default: not in M2.5.*
+4. **Is the live site meant to place real calls?** That needs a host that never sleeps, with the voice agent on. *Default: no; it is for the demo, and a video shows a real call.*
+5. **Leave the strength out of the call?** *Default: yes.* The family sees it; the companion only asks whether the medicine was taken.
+
+**Not in this milestone:** checking medicines against each other, reminders outside the daily call, several files at once, medicine names in regional scripts, and
+interpreting lab results.
+
 ## M2.4: Ten Indian languages and Sarvam Translate
 
-**Status: planned, nothing built.** Branch `feat/m2.4-multilang-translate`, PR #34. Older milestones follow below.
+**Status: built and merged in PR #34.** Checked against the live service afterwards; PR #44 fixes what that found. Older milestones follow below.
 
 **Goal:** a parent is called in their own language, the family reads the check-in in theirs, and a judge can
 try translation in all ten languages without placing a call.
