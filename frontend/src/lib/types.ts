@@ -35,6 +35,8 @@ export interface Parent {
   child_name?: string | null;
   medical_context?: string | null;
   takes_medications: boolean;
+  /** A medicine confirmed from a prescription is running. Worked out by the server. */
+  medicines_confirmed: boolean;
   daily_call_time: string;
   timezone?: string | null;
   language: string;

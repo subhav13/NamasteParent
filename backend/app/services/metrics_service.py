@@ -5,7 +5,7 @@ from datetime import datetime
 from app import database
 from app.logger import logger
 from app.schemas import HealthReport
-from app.services.call_plan import MEALS, not_yet_due
+from app.services.call_plan import MEALS, not_yet_due, takes_medicines
 from app.utils.scheduling import metrics_date, to_local, utc_now
 
 _MEALS = tuple(meal.name for meal in MEALS)
@@ -196,7 +196,7 @@ async def process_call_report(
 
         coverage = build_coverage(
             report,
-            takes_medications=bool(parent.get("takes_medications")),
+            takes_medications=takes_medicines(parent),
             not_due=not_yet_due(to_local(now, tz_name)),
         )
         summary = assess(coverage)

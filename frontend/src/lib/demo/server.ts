@@ -82,10 +82,23 @@ function toLog(person: RecordedPerson, call: RecordedCall, now: Date): CallLog {
   };
 }
 
+/** As the server works it out: a confirmed medicine that is running today. */
+function medicinesConfirmed(parentId: string, now: Date): boolean {
+  const today = zonedDay(now, DEFAULT_TIME_ZONE);
+  return (documents.get(parentId) ?? []).some(
+    ({ status, reminders }) =>
+      status === "confirmed" &&
+      reminders.some(
+        ({ kind, starts_on, ends_on }) => kind === "medicine" && starts_on <= today && (!ends_on || today <= ends_on),
+      ),
+  );
+}
+
 function toParent({ calls, ...person }: RecordedPerson, now: Date): Parent {
   const latest = toLog({ ...person, calls }, calls[0], now);
   return {
     takes_medications: true,
+    medicines_confirmed: medicinesConfirmed(person.id, now),
     timezone: DEFAULT_TIME_ZONE,
     ...person,
     call_logs: [{ ...latest, extracted_data: { mood: latest.mood } }],

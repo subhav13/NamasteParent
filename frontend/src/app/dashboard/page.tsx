@@ -141,6 +141,7 @@ export default function DashboardPage() {
                 onEdit={() => setOverlay({ kind: "edit", parent: shown })}
                 onDelete={() => setOverlay({ kind: "delete", parent: shown })}
                 onCallSettled={load}
+                onDocumentsChanged={load}
               />
             </div>
           </div>

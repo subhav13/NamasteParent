@@ -5,7 +5,7 @@ from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
 import pytz
-from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, field_validator, model_validator
+from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, field_validator
 
 from app import languages
 from app.security import passwords
@@ -295,12 +295,6 @@ class PrescriptionConfirm(BaseModel):
 
     medicines: Annotated[list[ConfirmedMedicine], Field(max_length=12)] = []
     follow_up: ConfirmedFollowUp | None = None
-
-    @model_validator(mode="after")
-    def _not_empty(self):
-        if not self.medicines and not self.follow_up:
-            raise ValueError("There is nothing to confirm")
-        return self
 
 
 class TranslateRequest(BaseModel):

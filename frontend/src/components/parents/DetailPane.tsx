@@ -21,6 +21,7 @@ interface Props {
   onEdit: () => void;
   onDelete: () => void;
   onCallSettled: () => void;
+  onDocumentsChanged: () => void;
 }
 
 const TABS = [
@@ -29,7 +30,8 @@ const TABS = [
   { id: "medicines", label: "Medicines" },
 ] as const;
 
-export function DetailPane({ parent, readingLanguage, refreshKey, onBack, onEdit, onDelete, onCallSettled }: Props) {
+export function DetailPane(props: Props) {
+  const { parent, readingLanguage, refreshKey, onBack, onEdit, onDelete, onCallSettled, onDocumentsChanged } = props;
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("history");
   const { logs, error, reload } = useCallLogs(parent.id, refreshKey, onCallSettled);
   const zone = parent.timezone || DEFAULT_TIME_ZONE;
@@ -71,8 +73,10 @@ export function DetailPane({ parent, readingLanguage, refreshKey, onBack, onEdit
       {tab === "history" && (
         <CallHistory parentId={parent.id} timeZone={zone} readingLanguage={readingLanguage} logs={logs} error={error} reload={reload} />
       )}
-      {tab === "trends" && <HealthTrends parentId={parent.id} takesMedicines={parent.takes_medications} />}
-      {tab === "medicines" && <Medicines parentId={parent.id} parentName={parent.name} timeZone={zone} />}
+      {tab === "trends" && <HealthTrends parentId={parent.id} takesMedicines={parent.takes_medications || parent.medicines_confirmed} />}
+      {tab === "medicines" && (
+        <Medicines parentId={parent.id} parentName={parent.name} timeZone={zone} onChanged={onDocumentsChanged} />
+      )}
     </section>
   );
 }

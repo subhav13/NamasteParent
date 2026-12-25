@@ -98,7 +98,7 @@ async def create_parent(payload: ParentCreate, user_id: str) -> dict[str, Any]:
         response = await database.execute(database.table("parents").insert(row))
     except database.DatabaseError as e:
         raise _write_error(e) from e
-    return _present(response.data[0])
+    return _present({**response.data[0], "medicines_confirmed": False})
 
 
 async def _reschedule(parent: dict, changes: dict) -> dict[str, Any]:
@@ -179,7 +179,8 @@ async def update_parent(parent_id: str, payload: ParentUpdate, user_id: str) -> 
             await mark_active_retry_chain_cancelled(parent_id)
         except Exception as e:
             logger.warning(f"[Parents] Could not cancel the retry chain ({type(e).__name__}).")
-    return _present(response.data[0])
+    saved = {**response.data[0], "medicines_confirmed": parent["medicines_confirmed"]}
+    return _present(saved)
 
 
 async def set_pause(parent_id: str, user_id: str, paused_until: datetime | None) -> None:

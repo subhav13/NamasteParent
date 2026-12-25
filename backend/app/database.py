@@ -12,7 +12,7 @@ from app import languages
 from app.db.backends import SQLiteBackend, create_backend
 from app.db.query import DatabaseError, Query, Statement, decode, encode
 from app.logger import logger
-from app.utils.scheduling import metrics_date, utc_now
+from app.utils.scheduling import metrics_date, to_local, utc_now
 from config import settings
 
 __all__ = ["DatabaseError", "Query", "execute", "table", "with_retries"]
@@ -153,7 +153,32 @@ async def get_parent_context(parent_id: str) -> dict[str, Any]:
         raise ValueError("Parent not found.")
     parent = rows[0]
     parent["users"] = {"name": parent.pop("owner_name")}
+    await _mark_confirmed_medicines([parent])
     return parent
+
+
+async def _mark_confirmed_medicines(parents: list[dict[str, Any]]) -> None:
+    """`medicines_confirmed`: whether a medicine the family confirmed is running today.
+
+    Worked out on every read and never stored, so it cannot drift from the documents.
+    """
+    days = [
+        [p["id"], to_local(utc_now(), p.get("timezone")).date().isoformat()] for p in parents
+    ]
+    rows = await _sql(
+        "care_reminders",
+        "select",
+        "SELECT json_extract(wanted.value, '$[0]') AS parent_id FROM json_each(?) AS wanted "
+        "WHERE EXISTS (SELECT 1 FROM care_reminders AS r "
+        "JOIN prescriptions AS p ON p.id = r.prescription_id "
+        "WHERE r.parent_id = json_extract(wanted.value, '$[0]') AND r.kind = 'medicine' "
+        "AND p.status = 'confirmed' AND r.starts_on <= json_extract(wanted.value, '$[1]') "
+        "AND (r.ends_on IS NULL OR r.ends_on >= json_extract(wanted.value, '$[1]')))",
+        encode("extracted_data", days),
+    )
+    running = {row["parent_id"] for row in rows}
+    for parent in parents:
+        parent["medicines_confirmed"] = parent["id"] in running
 
 
 async def get_family(user_id: str) -> list[dict[str, Any]]:
@@ -189,6 +214,7 @@ async def get_family(user_id: str) -> list[dict[str, Any]]:
     for parent in parents:
         parent["parent_dynamic_memory"] = memory.get(parent["id"])
         parent["call_logs"] = [calls[parent["id"]]] if parent["id"] in calls else []
+    await _mark_confirmed_medicines(parents)
     return parents
 
 

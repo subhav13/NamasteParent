@@ -59,6 +59,11 @@ def settle(report: HealthReport, called_at: datetime) -> HealthReport:
     return report.model_copy(update=changes)
 
 
+def takes_medicines(parent: dict) -> bool:
+    """The family ticked it, or confirmed a medicine that is running."""
+    return bool(parent.get("takes_medications") or parent.get("medicines_confirmed"))
+
+
 def last_taken_at(calls: list[dict]) -> str | None:
     """When the newest of these calls that found every dose taken was made."""
     return max(
@@ -109,7 +114,7 @@ def plan_call(parent: dict, local: datetime) -> CallPlan:
         since=answered_until and answered_until.astimezone(local.tzinfo),
     )
     visit = reminders.upcoming_follow_up(confirmed, local)
-    takes = bool(parent.get("takes_medications"))
+    takes = takes_medicines(parent)
 
     topics = ["wellbeing", *([] if "sleep" in covered else ["sleep"])]
     topics += [f"{meal} (due)" for meal in due]
