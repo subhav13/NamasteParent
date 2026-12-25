@@ -155,6 +155,14 @@ def forged(secret=None, algorithm="HS256", **changes):
     return jwt.encode(claims, secret or settings.JWT_SECRET, algorithm=algorithm)
 
 
+def tampered(token):
+    """The same claims with a signature that is certainly another one. The first character is
+    changed: the last one holds two spare bits, so changing the end can leave the signature as
+    it was."""
+    claims, signature = token.rsplit(".", 1)
+    return f"{claims}.{'B' if signature[0] == 'A' else 'A'}{signature[1:]}"
+
+
 @pytest.mark.parametrize(
     "token",
     [
@@ -168,7 +176,7 @@ def forged(secret=None, algorithm="HS256", **changes):
         lambda: forged(ver=None),
         lambda: forged(ver=1),
         lambda: forged(sub="nobody"),
-        lambda: tokens.issue(USER_ID, 0)[:-2] + "AA",
+        lambda: tampered(tokens.issue(USER_ID, 0)),
     ],
 )
 def test_tokens_that_are_refused(client, token):
