@@ -2,12 +2,16 @@
 
 import { ArrowLeft, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { flushSync } from "react-dom";
+import { api } from "@/lib/api";
 import { languageName } from "@/lib/languages";
 import { DEFAULT_TIME_ZONE } from "@/lib/schedule";
 import type { CallLog, Parent } from "@/lib/types";
 import { useCallLogs } from "@/lib/useCallLogs";
 import { useClock } from "@/lib/useClock";
 import { useDocuments } from "@/lib/useDocuments";
+import { useQuestions } from "@/lib/useQuestions";
+import { AskForMe } from "../brief/AskForMe";
 import { CallAboutThis } from "../brief/CallAboutThis";
 import { WeekGrid } from "../brief/WeekGrid";
 import { HealthTrends } from "../HealthTrends";
@@ -48,6 +52,20 @@ export function DetailPane(props: Props) {
   );
   const zone = parent.timezone || DEFAULT_TIME_ZONE;
   const latest = logs?.[0];
+  // A call that ends, and the check that follows it, may answer a question.
+  const asked = useQuestions(parent.id, `${latest?.id} ${latest?.status} ${latest?.evidence_pending}`);
+  const reloadAll = () => {
+    reload();
+    void asked.reload();
+  };
+
+  function showCall(callId: string) {
+    flushSync(() => setTab("history"));
+    const call = document.getElementById(`call-${callId}`);
+    call?.querySelector("[data-transcript] details")?.setAttribute("open", "");
+    call?.scrollIntoView({ block: "start" });
+    call?.focus({ preventScroll: true });
+  }
 
   useEffect(() => {
     if (latest) onLatestCall(parent.id, latest);
@@ -83,6 +101,16 @@ export function DetailPane(props: Props) {
         now={now}
         readClock={readClock}
         onGoalChanged={onDocumentsChanged}
+        returned={asked.questions?.filter(({ status }) => status === "returned")}
+        onAsked={(id) => void api.removeQuestion(parent.id, id).then(asked.reload, () => {})}
+      />
+      <AskForMe
+        parent={parent}
+        questions={asked.questions}
+        loadError={asked.error}
+        reload={() => void asked.reload()}
+        calls={logs?.map(({ id }) => id) ?? []}
+        onShowCall={showCall}
       />
       {logs && <WeekGrid parent={parent} logs={logs} now={now} />}
 
@@ -101,7 +129,7 @@ export function DetailPane(props: Props) {
           readingLanguage={readingLanguage}
           logs={logs}
           error={error}
-          reload={reload}
+          reload={reloadAll}
           onTranslated={addTranslation}
         />
       )}

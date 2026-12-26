@@ -39,6 +39,7 @@ from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 from websockets.protocol import State
 
+from app import languages
 from app.logger import logger
 from app.services.speech import TTS_URL
 from app.voice import spoken
@@ -54,8 +55,6 @@ RECONNECT_DELAY = 0.5
 LLM_TIMEOUT_SECONDS = 6
 MAX_LLM_FAILURES = 2  # in a row
 
-# Realtime speech to text spells Odia differently from every other Sarvam service we use.
-REALTIME_STT_CODES = {"od-IN": "or-IN"}
 # Hindi, Bengali, Punjabi and Odia end a sentence with a danda.
 DANDAS = ("।", "॥")
 
@@ -110,7 +109,7 @@ class SaarasRealtimeSTTService(STTService):
         self._api_key = api_key
         query = {
             "model": model,
-            "language_code": REALTIME_STT_CODES.get(language_code, language_code),
+            "language_code": languages.with_or_in(language_code),
             "mode": mode,
             "stream_type": "fast",
             "endpointing": "manual",

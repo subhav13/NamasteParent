@@ -125,7 +125,8 @@ function Sentence({ text, language, latin, whose, source, voice, className = "",
     // A sentence already fetched from a recording is played again from its beginning.
     if (clip && player.current) {
       player.current.currentTime = clip.from ?? 0;
-      void player.current.play();
+      // Another player may start before this one does, which pauses it. That is not a fault.
+      player.current.play().catch(() => {});
       return;
     }
     setLoading(true);

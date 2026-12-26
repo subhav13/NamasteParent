@@ -241,6 +241,19 @@ def inputs() -> list[tuple[str, str, dict]]:
             },
         ),
         (
+            "two of the family's questions are asked, and a third waits",
+            "11:00",
+            {
+                "medicines_confirmed": True,
+                "reminders": BASANTI,
+                "questions": [
+                    {"text": "Did the physio come?"},
+                    {"text": "How was the wedding?"},
+                    {"text": "Did you water the plants?"},
+                ],
+            },
+        ),
+        (
             "medicine taken, and no dose has come round",
             "09:00",
             {

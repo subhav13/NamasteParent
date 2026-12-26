@@ -167,6 +167,28 @@ CREATE TABLE IF NOT EXISTS care_reminders (
 
 CREATE INDEX IF NOT EXISTS idx_care_reminders_parent ON care_reminders (parent_id);
 
+-- A question of the family's for the next call: the one text they confirmed, never their voice.
+CREATE TABLE IF NOT EXISTS family_questions (
+    id              TEXT PRIMARY KEY NOT NULL,
+    parent_id       TEXT NOT NULL REFERENCES parents (id) ON DELETE CASCADE,
+    text            TEXT NOT NULL,
+    language        TEXT NOT NULL,
+    -- waiting: for the next call. had: two calls had it and at least one was never checked.
+    -- answered. returned: two calls put it with no answer, or three never got to it.
+    status          TEXT NOT NULL DEFAULT 'waiting'
+                    CHECK (status IN ('waiting', 'had', 'answered', 'returned')),
+    unanswered      INTEGER NOT NULL DEFAULT 0,
+    call_id         TEXT REFERENCES call_logs (id) ON DELETE SET NULL,  -- the last call that had it
+    counted_call_id TEXT,  -- the last call it was settled for, so that one counts once
+    answer          TEXT,  -- the parent's own line
+    answer_to       TEXT,  -- what the companion said just before it
+    created_at      TEXT NOT NULL CHECK (created_at GLOB '????-??-??T??:??:??.??????+00:00'),
+    unchecked       INTEGER NOT NULL DEFAULT 0,  -- calls that had it and were never checked
+    unreached       INTEGER NOT NULL DEFAULT 0   -- calls that had it and never got to it
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_family_questions_parent ON family_questions (parent_id, created_at);
+
 -- Pages each account has had read, by UTC day: the daily limit.
 CREATE TABLE IF NOT EXISTS document_usage (
     user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,

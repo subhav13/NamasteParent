@@ -1,0 +1,17 @@
+{
+  "by": "hand",
+  "on": null,
+  "person": "sunita",
+  "sound": null,
+  "sound_seconds": 0,
+  "note": {
+    "said": "um, ask Mummy if the physio came, and if Meena aunty rang",
+    "changed": [],
+    "questions": ["Did the physio come?", "Did Meena aunty ring?"]
+  },
+  "refused": {
+    "said": "tell her to take the BP tablet after food",
+    "reason": "Asha never passes on advice about medicines. Ring her, or ask the doctor."
+  },
+  "kept": ["Did the physio come?", "Did Meena aunty ring?"]
+}

@@ -53,6 +53,8 @@ export interface CallContext {
     coverage_report?: { known_today?: string[] } | null;
     raw_report?: { sleep_score?: number; mood_score?: number } | null;
   } | null;
+  /** The family's own questions, already through the server's gate (services/questions.py). */
+  questions?: { text: string }[];
 }
 
 export interface CallPlan {
@@ -62,6 +64,8 @@ export interface CallPlan {
   medicines: string[];
   visit: string;
   no_medicines: boolean;
+  /** At most two, asked after the medicines. */
+  questions: string[];
 }
 
 /** The clock on the parent's wall, as a number of milliseconds that can be compared. */
@@ -187,6 +191,7 @@ export function nextCall(parent: CallContext, at: Date, timeZone: string): CallP
   const { doses, asked } = toCall(reminders, now, answers);
   const medicines = toAsk(asked, now);
   const visit = upcomingVisit(reminders, now);
+  const questions = (parent.questions ?? []).map(({ text }) => text).slice(0, 2);
   const takes = Boolean(parent.takes_medications || parent.medicines_confirmed);
   let told = known;
   let settled = covered.includes("medicine taken");
@@ -202,7 +207,8 @@ export function nextCall(parent: CallContext, at: Date, timeZone: string): CallP
 
   const topics = ["wellbeing", ...(covered.includes("sleep") ? [] : ["sleep"]), ...due.map((meal) => `${meal} (due)`)];
   if (medicines.length || (takes && !settled)) topics.push("medicines");
+  if (questions.length) topics.push("their child's questions");
   if (visit) topics.push("the coming visit");
   topics.push("activity");
-  return { topics, known: told, not_yet: notYet, medicines, visit, no_medicines: !takes && !medicines.length };
+  return { topics, known: told, not_yet: notYet, medicines, visit, no_medicines: !takes && !medicines.length, questions };
 }

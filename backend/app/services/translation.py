@@ -26,7 +26,7 @@ async def on_request(user_id: str, texts: list[str], source: str, target: str) -
         raise HTTPException(status_code=503, detail=str(e)) from e
 
 
-async def charge(user_id: str, characters: int) -> None:
+async def charge(user_id: str, characters: int, over: str = LIMIT_REACHED) -> None:
     """Raises 429 over the day's allowance. Counted before anything is sent, so that requests
     made at once cannot pass the limit together."""
     try:
@@ -37,7 +37,7 @@ async def charge(user_id: str, characters: int) -> None:
         logger.error(f"[Translate] Allowance check failed with database code {e.code}.")
         raise HTTPException(status_code=503, detail=sarvam_translate.BUSY) from e
     if not allowed:
-        raise HTTPException(status_code=429, detail=LIMIT_REACHED)
+        raise HTTPException(status_code=429, detail=over)
 
 
 async def translate_all(texts: list[str], source: str, target: str) -> list[str]:

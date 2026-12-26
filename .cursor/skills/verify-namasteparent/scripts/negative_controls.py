@@ -55,8 +55,8 @@ CONTROLS = [
     ("sign-out keeps the token", "ui-register-and-sign-in", "frontend/src/lib/session.ts",
      "      storage()?.removeItem(KEY);\n", "", "and stays signed out"),
     ("Odia is sent to speech to text unconverted", "voice-ten-languages",
-     f"{BACKEND}/voice/sarvam_services.py", 'REALTIME_STT_CODES = {"od-IN": "or-IN"}',
-     "REALTIME_STT_CODES = {}", "od-IN: Saaras is asked for the right code"),
+     f"{BACKEND}/languages.py", 'OR_IN = {"od-IN": "or-IN"}',
+     "OR_IN = {}", "od-IN: Saaras is asked for the right code"),
     ("an older database is not upgraded", "api-older-database-upgrade", f"{BACKEND}/db/backends.py",
      "for table, column, kind in ADDED_COLUMNS", "for table, column, kind in ()", "the columns were added"),
     ("a call of another family can be translated", "api-translate", f"{BACKEND}/routers/parents.py",
@@ -185,7 +185,7 @@ CONTROLS = [
      "which was opened before the first sentence"),
     ("the companion's line is offered as the parent's", "api-note-evidence",
      f"{BACKEND}/services/evidence.py",
-     "if line.startswith(PARENT) and line.removeprefix(PARENT).strip()", "if line.strip()",
+     "if line.startswith(who) and line.removeprefix(who).strip()", "if line.strip()",
      "only the parent's lines are offered"),
     ("the browser quotes whatever line it is given", "ui-care-truth", "frontend/src/lib/herWords.ts",
      "if (!line.startsWith(PARENT)) return null;", "if (!line) return null;",
@@ -325,6 +325,52 @@ CONTROLS = [
     ("the demo asks the API", "ui-judge-demo", "frontend/src/lib/api.ts",
      'demo.isOn() ? (await import("./demo/server")).demoFetch(String(input), init) : fetch(input, init)',
      "fetch(input, init)", "nothing was asked of the API"),
+    ("a WebKit page is not muted", "harness-quiet", f"{SCRIPTS}/browsers.py",
+     "        context.add_init_script(SILENCE)\n",
+     '        if self.engine != "webkit":\n            context.add_init_script(SILENCE)\n',
+     "webkit: a recording plays, with its sound off"),
+    ('"stop this medicine" is said', "voice-spoken-guard", f"{BACKEND}/voice/spoken_guard.py",
+     "    if not (context.too_much or find.unasked.search(text)) and _gives_up(text, find, stopping):",
+     "    if False:", "and so is telling them to stop a medicine"),
+    ("a question that names a tablet is saved", "api-questions", f"{BACKEND}/services/questions.py",
+     "if kind := refused([text, heard], await medicines_of(parent[\"id\"])):",
+     "if kind := refused([heard], await medicines_of(parent[\"id\"])):", "a question that names a tablet is not saved"),
+    ("the gate skips what was heard", "api-questions", f"{BACKEND}/services/questions.py",
+     "refused([text, heard], await", "refused([text], await",
+     "the gate reads what was heard as well as what was cleaned"),
+    ("the gate is not run again when a call starts", "voice-family-question",
+     f"{BACKEND}/services/questions.py",
+     '    medicines = [r["title"] for r in reminders if r["kind"] == "medicine"]\n',
+     "    medicines = []\n", "the one that names a confirmed medicine is left out"),
+    ("a note is sent twice", "api-questions", f"{BACKEND}/services/dictation.py",
+     "                response = await client.post(",
+     "                await client.post(settings.SARVAM_DICTATE_URL, headers={\"api-subscription-key\": "
+     "settings.SARVAM_API_KEY}, data=form, files={\"file\": (\"a\", audio, media_type)})\n"
+     "                response = await client.post(", "one request to Dictate for one note"),
+    ("Odia goes to Dictate as od-IN", "api-questions", f"{BACKEND}/services/dictation.py",
+     '"language_code": languages.with_or_in(language),', '"language_code": language,',
+     "Odia goes to Dictate as or-IN"),
+    ("an unanswered question never comes back", "api-questions", f"{BACKEND}/services/questions.py",
+     'status = "had" if counts["unchecked"] else "returned"', 'status = "waiting"',
+     "after two calls that asked and heard nothing it comes back to you"),
+    ("a call that never got to a question counts as asking it", "api-questions",
+     f"{BACKEND}/services/questions.py",
+     '    elif looked.put:\n', '    elif True:\n', "a question Asha never got to is not counted as asked"),
+    ("a spelling is taken as it is typed", "api-questions", f"{BACKEND}/services/sounds.py",
+     "    word = _latin(word)\n    for written, plain in _FOLDS:",
+     "    return _latin(word)\n    for written, plain in _FOLDS:",
+     "a question that names a medicine as people spell it is not saved"),
+    ("names are not compared by sound", "api-questions", f"{BACKEND}/services/questions.py",
+     "        or sounds.named(plain, medicines)\n", "",
+     "a question that names a confirmed medicine in Hindi letters is not saved"),
+    ("an instruction with no medicine word is saved", "api-questions", f"{BACKEND}/services/questions.py",
+     "        or _INSTRUCTS.search(plain)\n", "", "a question that names a dose without the word is not saved"),
+    ("a code may be asked for", "api-questions", f"{BACKEND}/services/questions.py",
+     "    if _CODES.search(_plain(text)):", "    if False:",
+     "a question that asks for a code is not saved, and says why"),
+    ("the guard does not hear a name in her script", "voice-spoken-guard", f"{BACKEND}/voice/spoken_guard.py",
+     "        spans = sounds.named(text, self._medicines) + sounds.medicine_words(text)\n",
+     "        spans = []\n", "a confirmed medicine named in her script is not given up"),
 ]
 
 
@@ -344,7 +390,7 @@ def copy_repo(target: Path, web: bool) -> None:
 
 def run_control(number: int, control: tuple, folder: Path, work: Path) -> dict:
     label, leg_name, file, text, replacement, expected = control
-    web = leg_name.startswith("ui-")
+    web = leg_name.startswith(("ui-", "harness-"))  # the legs that need the dashboard
     copy = work / f"copy-{number}"
     copy_repo(copy, web)
     source = (copy / file).read_text()

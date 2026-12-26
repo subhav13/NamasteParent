@@ -2,12 +2,14 @@
 says something for the family.
 
 The note is written by a model, in English. Here Sarvam's Decisions model is asked, of each
-worry, which one of the parent's lines says it, or none; and, of every call, in which line the
-parent speaks of their family, so that the family can hear it from them. Each line is offered with the
-companion's words before it, so that "yes" can be understood. The model answers with a line's
-number and never with words, and only the parent's lines can be chosen, so a quote cannot be
-invented: it is read from the saved transcript by that number. Nobody waits for this, and
-without an answer the note stays exactly as it was.
+worry, which one of the parent's lines says it, or none; of every call, in which line the parent
+speaks of their family, so that the family can hear it from them; and, of each question the
+family had the call ask (`questions.py`), which line of the companion's put it and which line of
+the parent's answers it. Each of the parent's lines is offered with the companion's words before
+it, so that "yes" can be understood. The model answers with a line's number and never with words,
+and only the parent's lines can be quoted, so a quote cannot be invented: it is read from the
+saved transcript by that number. Nobody waits for this, and without an answer the note stays
+exactly as it was.
 """
 
 from datetime import timedelta
@@ -17,7 +19,7 @@ import httpx
 
 from app import database
 from app.logger import logger
-from app.services import decisions
+from app.services import decisions, questions
 from app.utils.scheduling import parse_iso, utc_now
 from config import settings
 
@@ -49,14 +51,18 @@ def worries(note: dict[str, Any]) -> list[str]:
     return list(dict.fromkeys(w for w in listed if isinstance(w, str) and w.strip()))[:MAX_WORRIES]
 
 
-def parent_lines(transcript: str) -> dict[str, int]:
-    """The parent's lines, keyed by the option that stands for each: its number in the transcript."""
+def _lines_of(transcript: str, who: str) -> dict[str, int]:
+    """One speaker's lines, keyed by the option that stands for each: its number in the transcript."""
     numbered = [
-        (number, line)
+        number
         for number, line in enumerate((transcript or "").split("\n"))
-        if line.startswith(PARENT) and line.removeprefix(PARENT).strip()
+        if line.startswith(who) and line.removeprefix(who).strip()
     ]
-    return {f"line_{number}": number for number, _ in numbered[:MAX_LINES]}
+    return {f"line_{number}": number for number in numbered[:MAX_LINES]}
+
+
+def parent_lines(transcript: str) -> dict[str, int]:
+    return _lines_of(transcript, PARENT)
 
 
 def wanted(transcript: str) -> bool:
@@ -117,6 +123,31 @@ def _family_question(lines: list[str], options: dict[str, int]) -> dict:
     )
 
 
+def _asked_question(asked: str, lines: list[str], options: dict[str, int]) -> dict:
+    return _choice(
+        "The family asked for this question to be put to the parent on this call: "
+        f'"{asked}". In which one of these did the parent answer it, in their own words or by '
+        "agreeing to what they were asked?",
+        "In none of these does the parent answer this question.",
+        lines,
+        options,
+    )
+
+
+def _put_question(asked: str, lines: list[str], options: dict[str, int]) -> dict:
+    return {
+        "type": "choice",
+        "instructions": "The family asked for this question to be put to the parent on this call: "
+        f'"{asked}". The companion may have worded it differently, or in another language. In which '
+        "one of these did the companion put it to the parent?",
+        "criteria": {
+            key: f'The companion said: "{lines[number].removeprefix(COMPANION)}"'
+            for key, number in options.items()
+        }
+        | {NONE: "In none of these does the companion put this question."},
+    }
+
+
 def _answer(probabilities: dict[str, float], options: dict[str, int]) -> Answer:
     shares = {key: p for key, p in probabilities.items() if key in options}
     best = max(shares, key=shares.__getitem__, default=None)
@@ -126,20 +157,43 @@ def _answer(probabilities: dict[str, float], options: dict[str, int]) -> Answer:
     return Answer(options.get(best), said, shares.get(best, 0.0))
 
 
-async def ask_about(transcript: str, asked: list[str]) -> tuple[dict[str, Answer], Answer]:
-    """For each worry, and for the family, the parent's likeliest line and how sure the model
-    was. One request."""
+class Asked(NamedTuple):
+    """What the model says of one question of the family's."""
+
+    answer: Answer  # the parent's line that answers it
+    put: Answer  # the companion's line that put it
+
+
+async def ask_about(
+    transcript: str, asked: list[str], family_asked: list[str] = ()
+) -> tuple[dict[str, Answer], Answer, list[Asked]]:
+    """For each worry, for the family and for each question of theirs, the likeliest line and how
+    sure the model was. One request."""
     lines = transcript.split("\n")
     options = parent_lines(transcript)
-    questions = {f"worry_{i}": _question(w, lines, options) for i, w in enumerate(asked)}
-    questions[FAMILY] = _family_question(lines, options)
+    said_by_us = _lines_of(transcript, COMPANION)
+    wanted_of = {f"worry_{i}": _question(w, lines, options) for i, w in enumerate(asked)}
+    wanted_of[FAMILY] = _family_question(lines, options)
+    for index, text in enumerate(family_asked):
+        wanted_of[f"question_{index}"] = _asked_question(text, lines, options)
+        if said_by_us:
+            wanted_of[f"put_{index}"] = _put_question(text, lines, said_by_us)
     async with httpx.AsyncClient() as client:
-        answers = await decisions.ask(client, transcript, questions, timeout=TIMEOUT_SECONDS)
+        answers = await decisions.ask(client, transcript, wanted_of, timeout=TIMEOUT_SECONDS)
     chosen = {
         worry: _answer(answers[f"worry_{index}"].probabilities, options)
         for index, worry in enumerate(asked)
     }
-    return chosen, _answer(answers[FAMILY].probabilities, options)
+    theirs = [
+        Asked(
+            _answer(answers[f"question_{index}"].probabilities, options),
+            _answer(answers[f"put_{index}"].probabilities, said_by_us)
+            if said_by_us
+            else Answer(None, 0.0, 0.0),
+        )
+        for index in range(len(family_asked))
+    ]
+    return chosen, _answer(answers[FAMILY].probabilities, options), theirs
 
 
 def shown(answer: Answer) -> int | None:
@@ -147,27 +201,52 @@ def shown(answer: Answer) -> int | None:
     return answer.line if answer.said >= SURE else None
 
 
-async def find(transcript: str, note: dict[str, Any]) -> dict[str, Any]:
+async def find(
+    transcript: str, note: dict[str, Any], asked: list[dict[str, Any]] = ()
+) -> tuple[dict[str, Any], dict[str, questions.Looked]]:
     """What the note gains: one entry per worry, where a line of None means it was not found in
-    the parent's words, and the line for the family where there is one."""
-    chosen, family = await ask_about(transcript, worries(note))
+    the parent's words, and the line for the family where there is one. With it, for each
+    question the call was given, the line that answers it and whether it was put at all."""
+    chosen, family, theirs = await ask_about(transcript, worries(note), [q["text"] for q in asked])
     found: dict[str, Any] = {}
     if chosen:
         found["evidence"] = [{"concern": w, "line": shown(a)} for w, a in chosen.items()]
     if (line := shown(family)) is not None:
         found[FAMILY_LINE] = {"line": line}
-    return found
+    return found, {
+        question["id"]: questions.Looked(shown(a.answer), shown(a.put) is not None)
+        for question, a in zip(asked, theirs)
+    }
+
+
+async def _settle(asked: list, transcript: str, answers: dict | None, call_id: str) -> None:
+    try:
+        await questions.settle(asked, transcript, answers)
+    except Exception as e:
+        logger.warning(f"[Questions] Could not keep answers of call {call_id} ({type(e).__name__}).")
 
 
 async def after_call(log: dict[str, Any]) -> None:
-    """Add the parent's words to a saved call. Never raises: the call is already saved."""
+    """Add the parent's words to a saved call, and keep what came of the family's questions.
+    Never raises: the call is already saved."""
     note = dict(log.get("extracted_data") or {})
-    if not note.pop("evidence_pending", False):
-        return
+    wanted_here = note.pop("evidence_pending", False)
     try:
-        note |= await find(log["transcript"], note)
-    except Exception as e:
-        logger.warning(f"[Evidence] Call {log['id']} has none ({type(e).__name__}).")
+        asked = await questions.to_settle(log["id"])
+    except Exception as e:  # they stay waiting, and the next call asks them
+        logger.warning(f"[Questions] Could not read those of call {log['id']} ({type(e).__name__}).")
+        asked = []
+    answers = None  # None: nobody looked, so nothing is said of whether they answered
+    if wanted_here:
+        try:
+            found, answers = await find(log["transcript"], note, asked)
+            note |= found
+        except Exception as e:
+            logger.warning(f"[Evidence] Call {log['id']} has none ({type(e).__name__}).")
+    if asked:
+        await _settle(asked, log["transcript"], answers, log["id"])
+    if not wanted_here:
+        return
     try:
         # Written either way: the dashboard waits only while this says a check is coming.
         await database.with_retries(

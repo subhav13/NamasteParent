@@ -31,7 +31,7 @@ export function CallItem({ parent, log, timeZone, readingLanguage, onRecordingDe
   const callbackAt = log.dynamic_reschedule?.scheduled_for;
 
   return (
-    <article className={`${styles.card} space-y-3`}>
+    <article id={`call-${log.id}`} tabIndex={-1} className={`${styles.card} scroll-mt-4 space-y-3`}>
       <div className="flex flex-wrap items-center gap-2">
         <span className={`rounded-full px-3 py-1 text-xs font-extrabold ${TONES[outcome]}`}>{outcome}</span>
         <h4 className="text-sm font-bold text-slate-800">{formatWhen(new Date(log.created_at), timeZone)}</h4>
@@ -43,7 +43,11 @@ export function CallItem({ parent, log, timeZone, readingLanguage, onRecordingDe
       {/* Keyed so that a new reading language starts afresh. */}
       <CallNote key={readingLanguage} parent={parent} log={log} readingLanguage={readingLanguage} onTranslated={onTranslated} />
       <CheckInFacts log={log} />
-      {turns.length > 0 && <Transcript turns={turns} />}
+      {turns.length > 0 && (
+        <div data-transcript>
+          <Transcript turns={turns} />
+        </div>
+      )}
       {log.recording_url && (
         <RecordingPlayer parentId={parent.id} logId={log.id} onDeleted={onRecordingDeleted} />
       )}

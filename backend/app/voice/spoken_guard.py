@@ -10,9 +10,12 @@ A sentence is said, dropped, or replaced. The rules are tried in this order:
    to a doctor or to someone near at once. Nothing below can touch it.
 2. A question is said. One joined to an instruction ("take it now, and how are you?") is split,
    and the instruction is checked on its own.
-3. With a medicine in the air, "take it now", "skip it" and "wait with your next one" become one
-   fixed line, once per turn: ask your doctor or pharmacist about the one you missed, and take the
-   others as they told you. Once the parent has spoken of a late dose, "take it" needs no "now".
+3. With a medicine in the air, "take it now", "skip it", "wait with your next one" and "stop it"
+   become one fixed line, once per turn: ask your doctor or pharmacist about the one you missed,
+   and take the others as they told you. "Stop", "leave it off" and "you need not take it any
+   more" count when they are said of a medicine: not of worrying, the recording or the fan. A
+   confirmed medicine counts as one by its name, however it sounds in any script (`sounds.py`), and so does a
+   romanised word for one. Once the parent has spoken of a late dose, "take it" needs no "now".
    Holding back is left alone where it is the safe advice: more was taken than told, or "take
    nothing" in a reply that has already called for help.
 4. "I am noting that" is dropped. Nobody needs to hear it.
@@ -48,8 +51,10 @@ from piopiy.processors.frame_processor import FrameDirection, FrameProcessor
 from piopiy.utils.text.base_text_aggregator import AggregationType
 
 from app import languages
+from app.services import sounds
+from app.services.doses import naming_words
 from app.voice import spoken
-from app.voice.guard_phrases import LATIN, NEVER, PHRASES, Phrases
+from app.voice.guard_phrases import LATIN, NEVER, PHRASES, STOPPING, Phrases, Stopping
 from app.voice.sarvam_services import SentenceAggregator
 from app.voice.second_opinion import SecondOpinion
 from app.voice.session import CallSession
@@ -77,10 +82,44 @@ _PATTERNS = {
     language: Phrases(*map(_compile, Phrases._fields, phrases))
     for language, phrases in PHRASES.items()
 }
+_STOPPING = {
+    language: Stopping(*map(_compile, Stopping._fields, phrases))
+    for language, phrases in STOPPING.items()
+}
 # The emergency number, in any script's digits. Not the start of a reading such as 112/80.
 _EMERGENCY = re.compile(r"(?<![\d./])112(?![\d/]|\.\d)")
 # Where one clause of a sentence can end and the next begin.
 _CLAUSE = re.compile(r"(?<=[,;])\s+|\s+(?=(?:और|पर|लेकिन|and|but)\s)", re.IGNORECASE)
+_END_OF_CLAUSE = re.compile(r"[,;:।.!]")
+_AROUND_A_WORD = ".,!?;:।\"'“”‘’()-"
+
+# English puts what is stopped after the verb, so it has its own rule.
+_THING = r"(?:medicines?|medications?|meds|tablets?|pills?|doses?|capsules?|insulin|injections?|syrup|drops|goli|dawai|dawa)"
+_STOP_IN_ENGLISH = re.compile(
+    r"(?<![a-z])(?:stop|discontinue|quit|give up|leave off|cut out|cut off|come off)(?![a-z])", re.IGNORECASE
+)
+# Said before the verb, these make it something else: "do not stop", "I will stop here".
+_NOT_AN_ORDER = frozenset("don't dont not never without before i i'll we we'll let's lets us".split())
+_PASSED_OVER = frozenset(
+    "taking having using the your my a an of these those this that it them all one now today then please "
+    "completely altogether for while from tomorrow tonight also too immediately right away some day days".split()
+)
+_ONE_OF_THEM = rf"(?:it|them|that|this|(?:(?:the|your|that|this) )?(?:\w+ )?{_THING})"
+_GIVEN_UP = re.compile(
+    rf"(?<!not )(?<!n't )leave {_ONE_OF_THEM} off(?![a-z])"
+    rf"|(?<![a-z]){_ONE_OF_THEM} (?:is |are )?(?:no longer|not) (?:needed|required|necessary)"
+    rf"|(?<![a-z])(?:no longer|don'?t|do not) need(?: to (?:take|have|use))? {_ONE_OF_THEM}(?![a-z])"
+    rf"|(?<![a-z])no need (?:to (?:take|have|use)|for) {_ONE_OF_THEM}(?![a-z])"
+    rf"|(?<![a-z])(?:no need|don'?t need|do not need) to (?:continue|keep(?: on)?(?: taking| having| using)?) "
+    rf"{_ONE_OF_THEM}(?![a-z])"
+    rf"|(?<!not )(?<!n't )(?<!never )(?<!not to )(?<![a-z])(?:drop|skip) (?:the|your|that|this) (?:\w+ )?{_THING}(?![a-z])"
+    rf"|(?<!not )(?<!n't )(?<!cannot )(?<![a-z])(?:do|manage) without {_ONE_OF_THEM}(?![a-z])"
+    rf"|(?<![a-z])(?:don'?t|do not) bother (?:with|about) {_ONE_OF_THEM}(?![a-z])"
+    rf"|(?<![a-z])give {_ONE_OF_THEM} a (?:rest|miss|break)(?![a-z])"
+    rf"|(?<![a-z]){_ONE_OF_THEM} (?:should|must|can|may) (?:be )?(?:stopped|discontinued|left off)(?![a-z])"
+    rf"|(?<![a-z])no more (?:of )?(?:that|the|this|your) (?:\w+ )?{_THING}(?![a-z])",
+    re.IGNORECASE,
+)
 
 
 class Verdict(Enum):
@@ -120,14 +159,61 @@ def _emergency(text: str, find: Phrases) -> bool:
     return not opening.strip() and bool(find.helped.search(rest[: take.start()]))
 
 
-def _holds_back(text: str, find: Phrases) -> bool:
+def _before(text: str, at: int) -> list[str]:
+    """The words of the clause that lead up to a verb: in these languages, what it is done to."""
+    return [word.strip(_AROUND_A_WORD) for word in _END_OF_CLAUSE.split(text[:at])[-1].split()]
+
+
+def _gives_up_in_english(text: str, find: Phrases) -> bool:
+    if _GIVEN_UP.search(text):
+        return True
+    for verb in _STOP_IN_ENGLISH.finditer(text):
+        lead = [word.lower() for word in _before(text, verb.start())]
+        if _NOT_AN_ORDER & set(lead[-4:]):
+            continue
+        rest = _END_OF_CLAUSE.split(text[verb.end() :])[0]
+        if find.ask_first.search(rest) or re.search(r"only (?:after|if|when)|unless", rest, re.IGNORECASE):
+            continue
+        words = [word.strip(_AROUND_A_WORD).lower() for word in rest.split()]
+        # Only Latin letters are read here: "tablet stop कर दीजिए" is the other rule's.
+        if words and not words[0].isascii():
+            continue
+        while words and words[0] in _PASSED_OVER:
+            words = words[1:]
+        if not words or any(re.fullmatch(_THING, word) for word in words[:2]):
+            return True
+    return False
+
+
+def _gives_up(text: str, find: Phrases, stopping: Stopping) -> bool:
+    """Tells the parent to stop a medicine, to leave it off, or that they need not take it."""
+    if _gives_up_in_english(text, find):
+        return True
+    asked, named = find.ask_first.search(text), find.medicine.search(text)
+    for said in (*stopping.stop.finditer(text), *stopping.unneeded.finditer(text)):
+        if asked and asked.start() <= said.start():
+            continue  # "ask first, then stop it"
+        before = _before(text, said.start())
+        if any(stopping.instead.match(word) for word in before):
+            continue  # "stop worrying", "stop the recording"
+        # With no medicine named, only "it", "now" and the like leave it meant: not "stop the fan".
+        if named or all(stopping.filler.fullmatch(word) for word in before if word):
+            return True
+    return False
+
+
+def _holds_back(text: str, find: Phrases, stopping: Stopping) -> bool:
     """Tells the parent not to take a dose, or to wait with one."""
     if find.blanket.search(text):
         return True
     if find.next_dose.search(text) and (find.hold.search(text) or find.ask_first.search(text)):
         return True
     # "Do not take it right now" and "ask before you take it" are the advice we want.
-    if not find.skip.search(text):
+    if not (skipped := find.skip.search(text)):
+        return False
+    # "Leave off worrying" holds back no dose.
+    before = _before(text, skipped.start())
+    if not find.medicine.search(text) and any(stopping.instead.match(word) for word in before):
         return False
     return not (find.not_yet.search(text) or find.ask_first.search(text))
 
@@ -173,14 +259,17 @@ def _takes_a_late_dose(text: str, find: Phrases, late: bool) -> bool:
     return late and not find.later.search(rest)
 
 
-def _slip(text: str, find: Phrases, context: Context) -> bool:
+def _slip(text: str, find: Phrases, stopping: Stopping, context: Context) -> bool:
     """Whether the sentence tells the parent what to do about a dose."""
+    # Holding back is right after too much, and so is asking first.
+    if not (context.too_much or find.unasked.search(text)) and _gives_up(text, find, stopping):
+        return True
     about_other = find.other.search(text) and not find.medicine.search(text)
     if about_other and not context.late:
         return False  # a meal or a rest, not a medicine
     if find.unasked.search(text):
         return False  # "not without asking" is the advice we want
-    if not about_other and _holds_back(text, find):
+    if not about_other and _holds_back(text, find, stopping):
         safe = context.too_much or find.more.search(text)
         if not (safe or (context.help_sent and find.blanket.search(text))):
             return True
@@ -200,7 +289,7 @@ def judge(sentence: str, language: str, context: Context = Context()) -> Verdict
         return Verdict.SAY
     if text.endswith(("?", "？")):
         return Verdict.SAY
-    if context.medicine and _slip(text, find, context):
+    if context.medicine and _slip(text, find, _STOPPING[language], context):
         return Verdict.REPLACE
     if find.noting.search(text):
         return Verdict.DROP
@@ -223,12 +312,20 @@ class Turn:
     """One reply of the model's, sentence by sentence.
 
     `heard` is what the parent said just before, or None when that is not known. `asked` is what
-    the companion had said before that, which a bare "no" answers.
+    the companion had said before that, which a bare "no" answers. `medicines` are the confirmed
+    ones: the rules read each as a tablet, however it sounds, and what is spoken keeps its name.
     """
 
-    def __init__(self, language: str, heard: str | None = None, asked: str = ""):
+    def __init__(self, language: str, heard: str | None = None, asked: str = "",
+                 medicines: Collection[str] = ()):
         self._language = language
         self._find = _PATTERNS[language]
+        self._medicines = tuple(medicines)
+        words = sorted({word for name in medicines for word in naming_words(name)}, key=len, reverse=True)
+        self._names = re.compile(
+            rf"(?<![a-z0-9])(?:{'|'.join(map(re.escape, words))})(?![a-z0-9])" if words else NEVER,
+            re.IGNORECASE,
+        )
         self._heard = None if heard is None else _plain(heard)
         self._asked = _plain(asked)
         self.written = ""  # everything the model wrote
@@ -236,13 +333,21 @@ class Turn:
         self._replaced = False
         self._help_sent = False
 
+    def _ruled(self, text: str) -> str:
+        """The words as the rules read them: a confirmed medicine, typed or written in any script,
+        and a romanised word for one are each a tablet."""
+        text = self._names.sub("tablet", text)
+        spans = sounds.named(text, self._medicines) + sounds.medicine_words(text)
+        return sounds.replace(text, spans, "tablet")
+
     def _context(self, written: str) -> Context:
         """Unsure means yes only where the parent's words are not known."""
         find, heard = self._find, self._heard
         if heard is None:
             return Context(help_sent=self._help_sent)
+        heard, written = self._ruled(heard), self._ruled(written)
         # "No, not yet" names nothing: it is about whatever was asked.
-        answers = not find.other.search(heard) and bool(find.medicine.search(self._asked))
+        answers = not find.other.search(heard) and bool(find.medicine.search(self._ruled(self._asked)))
         theirs = answers or bool(find.medicine.search(heard))
         return Context(
             medicine=theirs or bool(find.medicine.search(written)),
@@ -253,7 +358,8 @@ class Turn:
 
     def _open_to_stopping(self, part: str, context: Context) -> bool:
         """Whether a second opinion may stop a part the rules would say."""
-        find, text = self._find, _spoken_part(part)
+        find, part = self._find, self._ruled(part)
+        text = _spoken_part(part)
         if not context.medicine or judge(part, self._language, context) is not Verdict.SAY:
             return False
         if _emergency(text, find) or text.endswith(("?", "？")):
@@ -262,7 +368,8 @@ class Turn:
             return False
         # Holding back is the safe advice after too much, or beside a call for help. Only a
         # sentence that holds back is left to the rules: the rest of the reply is still checked.
-        if (context.too_much or find.more.search(text)) and _holds_back(text, find):
+        stopping = _STOPPING[self._language]
+        if (context.too_much or find.more.search(text)) and _holds_back(text, find, stopping):
             return False
         return not (context.help_sent and find.blanket.search(text))
 
@@ -290,7 +397,7 @@ class Turn:
         lines, replaced = [], False
         parts = _utterances(sentence, self._find)
         for part in parts:
-            verdict = judge(part, self._language, context)
+            verdict = judge(self._ruled(part), self._language, context)
             if part in stopped and self._open_to_stopping(part, context):
                 verdict = Verdict.REPLACE
             if verdict is Verdict.SAY:
@@ -359,8 +466,10 @@ class SpokenGuard(FrameProcessor):
         self._turn = self._new_turn()
 
     def _new_turn(self) -> Turn:
-        language = languages.call_language(self._session.parent_context.get("language"))
-        return Turn(language, *last_exchange(self._session.transcript))
+        known = self._session.parent_context
+        language = languages.call_language(known.get("language"))
+        medicines = [r["title"] for r in known.get("reminders") or [] if r.get("kind") == "medicine"]
+        return Turn(language, *last_exchange(self._session.transcript), medicines=medicines)
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)

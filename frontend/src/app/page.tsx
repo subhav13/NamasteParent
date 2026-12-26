@@ -1,8 +1,8 @@
-import { AudioLines, Brain, Ear, FileText, Languages, PhoneCall, Quote } from "lucide-react";
+import { AudioLines, Brain, Ear, FileText, Languages, Mic, PhoneCall, Quote } from "lucide-react";
 import Link from "next/link";
 import { Brand } from "@/components/BrandLogo";
 import { Moment } from "@/components/demo/Moment";
-import { OnePlayer, StoryActions } from "@/components/demo/StoryActions";
+import { StoryActions } from "@/components/demo/StoryActions";
 import { styles } from "@/components/ui/styles";
 import { HAS_SERVER, REPOSITORY_URL, RUN_YOUR_OWN } from "@/lib/hosting";
 
@@ -22,6 +22,7 @@ const STACK = [
   { Icon: Languages, name: "Mayura", text: "Translates notes for you, and your words for them." },
   { Icon: FileText, name: "Document AI", text: "Reads a prescription, so calls can ask about each medicine by name." },
   { Icon: Quote, name: "Sarvam Prism", text: "Finds their own words behind each worry in a note. Built to Sarvam's documentation, not yet tried live." },
+  { Icon: Mic, name: "Dictate", text: "Writes down your voice note, so Asha can ask your question. Built to Sarvam's documentation, not yet tried live." },
   { Icon: PhoneCall, name: "Piopiy", text: "Places the phone call." },
 ];
 
@@ -46,12 +47,12 @@ export default function LandingPage() {
             Know when to call home, and what to ask.
           </h1>
           {/* The first step of the demo, so that the first sound is one tap from here. */}
-          <OnePlayer className="mx-auto max-w-xl space-y-3 text-left">
+          <div className="mx-auto max-w-xl space-y-3 text-left">
             <Moment intro="Asha, an AI, rang Basanti, 70, in Odia, for her daughter. Both are invented." onward="/demo#how" />
             <div className="flex flex-wrap justify-center gap-2">
               <StoryActions />
             </div>
-          </OnePlayer>
+          </div>
           <p className="mx-auto max-w-xl text-lg text-slate-700">
             A friendly AI companion phones your parent for a short daily chat in their own language, one of 10
             Indian languages, and leaves you a check-in note in yours, so your own call starts with something real.

@@ -19,6 +19,7 @@ import httpx
 import jwt
 from pypdf import PdfWriter
 
+import browsers
 from isolation import EMAIL, JWT_SECRET, PASSWORD, USER_ID, WEBHOOK_SECRET
 from proof import leg, now
 
@@ -527,11 +528,8 @@ API_LEGS = [no_duplicate_calls, webhook_signature, no_answer_retry_cap, dropped_
 
 class Browser:
     def __init__(self, playwright, web: str, run: Path):
-        self.web, self.run, self.blocked = web, run, []
-        try:
-            self.browser = playwright.chromium.launch(headless=True)
-        except Exception:  # no bundled Chromium: use an installed Chrome
-            self.browser = playwright.chromium.launch(channel="chrome", headless=True)
+        self.playwright, self.web, self.run, self.blocked = playwright, web, run, []
+        self.browser = browsers.start(playwright)
         self.context = None
         self.fresh()
 
@@ -545,9 +543,11 @@ class Browser:
         self.page.set_default_timeout(30_000)
 
     def _guard(self, route):
-        """The dashboard may talk to this machine only."""
-        host = urlparse(route.request.url).hostname
-        if host in ("127.0.0.1", "localhost"):
+        """The dashboard may talk to this machine only. A `data:` or `blob:` address, which WebKit
+        routes for a player, is already in the page and goes nowhere."""
+        url = urlparse(route.request.url)
+        host = url.hostname
+        if url.scheme in ("data", "blob") or host in ("127.0.0.1", "localhost"):
             route.continue_()
         else:
             self.blocked.append(host)
@@ -1388,6 +1388,10 @@ def older_database_upgrade(run, api):
         talked = api.call("PUT", f"/api/parents/{parent['id']}/family-calls/{today}", headers=auth)
         record.equal("a call of the family's own can be counted",
                      (talked.status_code, len(api.rows("family_calls"))), (200, 1))
+        asked = api.call("POST", f"/api/parents/{parent['id']}/questions", headers=auth,
+                         json={"text": "Did the physio come?", "language": "en-IN"})
+        record.equal("a question of the family's own can be kept",
+                     (asked.status_code, len(api.rows("family_questions"))), (201, 1))
         sent = send_document(api, auth, parent)
         record.equal("a prescription can be added", (sent.status_code, len(api.rows("prescriptions"))),
                      (202, 1))
@@ -2303,8 +2307,343 @@ def dashboard_without_a_server(run, api, ui):
             shutil.rmtree(folder, ignore_errors=True)
 
 
+# --- ask her for me ------------------------------------------------------------
+
+ASK = "ask-her"
+# A marker no transcript or database could hold by chance: it stands for the recording.
+RECORDING = b"\x1aE\xdf\xa3" + b"verify-voice-note-marker" * 40
+PHYSIO = "Did the physio come?"
+THEIR_ANSWER = "haan, physio subah aaya tha"
+ASKED_CALL = "\n".join([
+    "Assistant: Aapke bete ne poochha hai: kya physio aaya tha?",
+    f"User: {THEIR_ANSWER}",
+    "Assistant: Aur neend kaisi rahi?",
+    "User: theek se soyi",
+])
+
+
+def confirmed_tablet(api: Api, parent: dict, name: str) -> None:
+    paper = api.seed("prescriptions", parent_id=parent["id"], kind="prescription", status="confirmed")
+    api.seed("care_reminders", parent_id=parent["id"], prescription_id=paper["id"], kind="medicine",
+             title=name, starts_on="2026-01-01", slots=["after_breakfast"])
+
+
+def ask_her(run, api):
+    """A question said or typed, checked, confirmed, asked on a call and answered in their words."""
+    with api.leg(run, "api-questions", ASK,
+                 [*BACKEND_LIVE, "the gate", "the Dictate client over a real socket", "saving after a call"],
+                 [*BACKEND_MOCKED, "Sarvam's Dictate and Decisions APIs (stand-ins built to their documentation)",
+                  "Sarvam 105B's note (a fixed answer)", "the end of the voice session is started by the harness"]
+                 ) as record:
+        _start(api, record)
+        auth = api.signed_in()
+        api.control("settings", {"SARVAM_LLM_BASE_URL": f"{api.base}/__verify__/sarvam/llm"})
+        parent = api.parent(name="Sunita", gender="female", language="od-IN")
+        confirmed_tablet(api, parent, "Cardace")
+        url = f"/api/parents/{parent['id']}/questions"
+
+        def note(language="od-IN", **dictate):
+            if dictate:
+                api.control("dictate", dictate)
+            return api.call("POST", f"{url}/note?language={language}", content=RECORDING,
+                            headers=auth | {"Content-Type": "audio/webm;codecs=opus"})
+
+        def add(text: str, **body) -> httpx.Response:
+            return api.call("POST", url, json={"text": text, "language": "en-IN", **body}, headers=auth)
+
+        def listed() -> list[dict]:
+            return api.call("GET", url, headers=auth).json()
+
+        sent = lambda: api.state()["dictations"]
+        heard = note()
+        record.equal("a voice note is heard", (heard.status_code, heard.json().get("questions")), (200, [PHYSIO]))
+        record.equal("one request to Dictate for one note", len(sent()), 1)
+        form = sent()[0] if sent() else {}
+        record.equal("Odia goes to Dictate as or-IN", form.get("language_code"), "or-IN")
+        record.equal("with her name, what she knows you by and her confirmed medicine, and nothing else of them",
+                     [w["word"] for w in json.loads(form.get("vocabulary") or "[]")], ["Sunita", "Ravi", "Cardace"])
+        record.equal("nothing heard is kept until you confirm it", api.rows("family_questions"), [])
+        kept = [path for path in api.state()["files"] if b"verify-voice-note-marker" in Path(path).read_bytes()]
+        record.equal("nor is the recording, anywhere in the database", kept, [])
+        about = note(transcript="ask her whether she took the BP tablet", text="Did you take the BP tablet?",
+                     questions=["Did you sleep?"]).json()
+        record.equal("a note about a tablet offers no question, and says why",
+                     (about.get("questions"), "Ring her, or ask the doctor" in (about.get("refused") or "")),
+                     ([], True))
+        before = len(sent())
+        failed = note(status=500, transcript="x", text="x", questions=[])
+        record.equal("a note Dictate could not read is sent once and not again",
+                     (failed.status_code, len(sent()) - before), (503, 1))
+        record.equal("each note sent is counted against the day's allowance",
+                     [row["characters"] for row in api.rows("translation_usage")], [125 * len(sent())])
+        api.control("dictate", {"status": 200})
+
+        record.equal("a typed question is kept", add(PHYSIO).status_code, 201)
+        for label, text in (("a tablet", "Did you take the BP tablet?"), ("a dose", "Is 500 mg enough?"),
+                            ("a confirmed medicine by name", "Is the Cardace finished?"),
+                            ("a medicine in Odia", "ଔଷଧ ଖାଇଲେ କି?"), ("a treatment in Tamil", "சிகிச்சை நடந்ததா?"),
+                            ("a medicine as people spell it", "Aushadh ghetla ka?"),
+                            ("a confirmed medicine in Hindi letters", "क्या कार्डेस ली?"),
+                            ("a dose without the word", "Can you skip tonight's and take two tomorrow?")):
+            record.equal(f"a question that names {label} is not saved", add(text).status_code, 422)
+        code = add("What is the OTP you just got?")
+        record.equal("a question that asks for a code is not saved, and says why",
+                     (code.status_code, "Asha never asks for codes" in code.json().get("detail", "")), (422, True))
+        record.equal("the gate reads what was heard as well as what was cleaned",
+                     add("Did you sleep well?", heard="goli kha li kya, aur neend?").status_code, 422)
+        record.equal("only the one that passed is stored", [q["text"] for q in api.rows("family_questions")], [PHYSIO])
+        add("How was the wedding?")
+        add("Did you water the plants?")
+        add("Did you call Meena?")
+        full = add("One too many?")
+        record.equal("four wait at most", (full.status_code, len(api.rows("family_questions"))), (409, 4))
+
+        start = api.control(f"start-call/{parent['id']}/none")
+        record.equal("a call is given the two that have waited longest",
+                     [q["text"] for q in start["context"]["questions"]], [PHYSIO, "How was the wedding?"])
+
+        def finished(picks: dict, put: dict | None = None) -> None:
+            """A call that had what was waiting, ended as the agent ends it. `put` is the line in
+            which Asha put each question: one she never got to has none."""
+            log = api.seed("call_logs", parent_id=parent["id"], status="in-progress")
+            api.control(f"start-call/{parent['id']}/{log['id']}")
+            api.control("decisions", {"answers": picks, "put": put or {}, "status": 200, "raw": None})
+            api.control("finalize", {"call_id": log["id"], "parent": parent, "transcript": ASKED_CALL})
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline:
+                if all(q["counted_call_id"] == log["id"] for q in api.rows("family_questions")
+                       if q["call_id"] == log["id"]):
+                    found = api.call("GET", f"/api/parents/{parent['id']}/logs", headers=auth).json()
+                    call = next(c for c in found if c["id"] == log["id"])
+                    if call["status"] == "completed" and not call["evidence_pending"]:
+                        return
+                time.sleep(0.2)
+            raise TimeoutError("the call was not finished")
+
+        by_text = lambda: {q["text"]: q for q in listed()}
+        first, second = ["line_0", 0.93], ["line_2", 0.93]  # Asha's two lines
+        finished({PHYSIO: ["line_1", 0.93]}, {PHYSIO: first, "How was the wedding?": second})
+        physio, wedding = by_text()[PHYSIO], by_text()["How was the wedding?"]
+        record.equal("the answer comes back as a line of the transcript",
+                     (physio["status"], physio["answer"]), ("answered", THEIR_ANSWER))
+        record.equal("with what it answered", physio["answer_to"],
+                     "Aapke bete ne poochha hai: kya physio aaya tha?")
+        record.equal("one with no answer waits for the next call",
+                     (wedding["status"], wedding["unanswered"]), ("waiting", 1))
+        finished({}, {"How was the wedding?": second})
+        record.equal("after two calls that asked and heard nothing it comes back to you",
+                     by_text()["How was the wedding?"]["status"], "returned")
+        water = by_text()["Did you water the plants?"]
+        record.equal("a question Asha never got to is not counted as asked",
+                     (water["status"], water["unanswered"], water["unreached"]), ("waiting", 0, 1))
+        api.control("settings", {"NOTE_EVIDENCE": False})
+        finished({})
+        water = by_text()["Did you water the plants?"]
+        record.equal("without the Decisions model it is kept for one more call",
+                     (water["status"], water["unchecked"]), ("waiting", 1))
+        finished({})
+        water = by_text()["Did you water the plants?"]
+        record.equal("and after that only that the calls had it is said",
+                     (water["status"], water["answer"]), ("had", None))
+        gone = api.call("DELETE", f"{url}/{physio['id']}", headers=auth)
+        record.equal("a question can be removed", (gone.status_code, PHYSIO in by_text()), (204, False))
+        stranger = api.register("other@example.com")
+        other = bearer(stranger.json()["access_token"])
+        record.equal("another family sees and adds none",
+                     (api.call("GET", url, headers=other).status_code,
+                      api.call("POST", url, json={"text": PHYSIO, "language": "en-IN"}, headers=other).status_code),
+                     (403, 403))
+        record.data["db_after"] = api.snapshot()
+
+
+def ask_her_in_the_browser(run, api, ui):
+    """Recorded in the page, checked, saved, and what came of earlier ones; and the demo's sample."""
+    with api.leg(run, "ui-ask-her", ASK,
+                 [*UI_LIVE, "the browser's own recorder, with Chrome's stand-in microphone"],
+                 [*UI_MOCKED, "Sarvam's Dictate API (a stand-in built to its documentation)",
+                  "the clock, moved on to where the recording stops by itself"]) as record:
+        _start(api, record)
+        parent = api.parent(name="Sunita", gender="female", language="hi-IN")
+        call = api.seed("call_logs", parent_id=parent["id"], status="completed", transcript=ASKED_CALL,
+                        summary="Slept well.")
+        question = lambda text, **more: api.seed("family_questions", parent_id=parent["id"], text=text,
+                                                 language="en-IN", **more)
+        question(PHYSIO, status="answered", call_id=call["id"], answer=THEIR_ANSWER,
+                 answer_to="Aapke bete ne poochha hai: kya physio aaya tha?")
+        question("How was the wedding?", status="returned", unanswered=2, call_id=call["id"])
+        question("Did you water the plants?", status="had", call_id=call["id"])
+        question("Did the plumber come?", status="returned", unreached=3, call_id=call["id"])
+        ui.fresh()
+        ui.context.grant_permissions(["microphone"], origin=ui.web)
+        page = ui.page
+        page.clock.install()
+        ui.dashboard()
+        region = ui.open_parent("Sunita")
+        box = region.get_by_role("region", name="Anything you want Asha to ask?")
+        card = region.get_by_role("region", name="Call Sunita")
+        ui.sees(record, "the box stands under the card", box)
+        ui.sees(record, "it says voice notes have not been tried live", box.get_by_text("not yet tried live"))
+        returned = card.get_by_text("No answer yet to your question")
+        wedding = returned.filter(has_text="How was the wedding?")
+        plumber = returned.filter(has_text="Did the plumber come?")
+        ui.sees(record, "a question two calls got no answer to is on the card", wedding)
+        ui.sees(record, "and so is one Asha never got to", plumber)
+        box.get_by_text("Earlier questions (1)").click()  # three finished ones stay in sight
+        ui.sees(record, "an answer is shown as her words", box.get_by_text(THEIR_ANSWER))
+        ui.sees(record, "one heard by no model says she had it, on two calls",
+                box.get_by_text("Asha had this on two calls. Read them to see if it came up."))
+        ui.sees(record, "one asked twice says so", box.get_by_text("Asha asked twice and got no answer."))
+        ui.sees(record, "and one she never got to says that instead",
+                box.get_by_text("Asha did not get to it in three calls."))
+        box.get_by_role("button", name="Read the call").first.click()
+        ui.sees(record, "and the call opens at its transcript",
+                region.locator(f"#call-{call['id']} details[open]").get_by_text("theek se soyi"))
+        wedding.locator("xpath=following-sibling::button").click()
+        record.check("asking it yourself takes it off the card", _gone(wedding))
+        record.check("and leaves the other one there", plumber.is_visible())
+
+        box.get_by_role("button", name="Record it").click()
+        ui.sees(record, "it records", box.get_by_text("Recording. It stops by itself after 25 seconds."))
+        page.clock.run_for(3_000)
+        record.check("and has not stopped on its own at three seconds",
+                     box.get_by_role("button", name="Stop recording").is_visible())
+        page.wait_for_timeout(800)  # the microphone's own sound, in real time
+        page.clock.run_for(23_000)
+        ui.sees(record, "it stops by itself at 25 seconds, and what was heard is shown",
+                box.get_by_text("Heard", exact=True))
+        sent = api.state()["dictations"]
+        record.check("the recording went to Dictate as the browser made it",
+                     len(sent) == 1 and sent[0]["file"]["type"] == "audio/webm" and sent[0]["file"]["bytes"] > 500,
+                     sent[0]["file"] if sent else sent)
+        field = box.get_by_label("The question Asha will ask")
+        record.equal("the question is in the box, to read before saving", field.input_value(), PHYSIO)
+        box.get_by_role("button", name="Ask this").click()
+        ui.sees(record, "it is saved", box.get_by_text("Saved. Asha asks it on the next call."))
+        ui.sees(record, "and is on the list for the next call", box.get_by_text("On the list for the next call."))
+        field.fill("Did you take the BP tablet?")
+        box.get_by_role("button", name="Ask this").click()
+        ui.sees(record, "a typed tablet question is refused with a way forward",
+                box.get_by_text("Ring her, or ask the doctor."))
+        record.equal("and is not saved",
+                     [q["text"] for q in api.rows("family_questions") if q["status"] == "waiting"], [PHYSIO])
+        field.fill("")
+
+        def record_note(**dictate) -> None:
+            api.control("dictate", dictate)
+            box.get_by_role("button", name="Record it").click()
+            box.get_by_role("button", name="Stop recording").wait_for()
+            page.wait_for_timeout(800)
+            box.get_by_role("button", name="Stop recording").click()
+
+        record_note(transcript="", text="", questions=[])
+        ui.sees(record, "a note with nothing in it says so",
+                box.get_by_text("Nothing was heard. Try again nearer the microphone, or type it."))
+        record.equal("and draws no empty quotation", box.get_by_text("Heard", exact=True).count(), 0)
+        two = ["Did Meena aunty ring?", "Did the gardener come?"]
+        record_note(transcript="ask if Meena rang and if the gardener came", text="Did Meena ring?", questions=two)
+        ui.sees(record, "a note with two questions offers both",
+                box.get_by_text("Two questions. Ask both, or pick one to change first."))
+        box.get_by_role("button", name=two[0]).click()
+        box.get_by_role("button", name="Ask this").click()
+        ui.sees(record, "saving one keeps the other", box.get_by_text("The other question in your note:"))
+        box.get_by_role("button", name=two[1]).click()
+        box.get_by_role("button", name="Ask this").click()
+        ui.sees(record, "a third waiting question is not promised for the next call",
+                box.get_by_text("Saved. Two are ahead of it, so it goes with a later call."))
+        record.equal("both of the note's questions are stored",
+                     [q["text"] for q in api.rows("family_questions") if q["status"] == "waiting"], [PHYSIO, *two])
+        record_note(transcript="fan and sari", text="Fan? Sari?",
+                    questions=["Did the fan get fixed?", "Did the sari arrive?"])
+        box.get_by_role("button", name="Ask both").click()
+        ui.sees(record, "with room for one, the first is kept and the list says it is full",
+                box.get_by_text("4 questions are already waiting"))
+        record.equal("and the other stays on the screen",
+                     box.get_by_role("button", name="Did the sari arrive?").count(), 1)
+        ui.shot(record, "ask-her")
+        page.set_viewport_size({"width": 360, "height": 780})
+        record.check("the box fits a phone", page.evaluate(
+            "document.documentElement.scrollWidth <= document.documentElement.clientWidth"))
+
+        ui.fresh()
+        page = ui.page
+        page.goto(f"{ui.web}/")
+        page.get_by_role("button", name=re.compile("^Play the moment")).click()
+        page.goto(f"{ui.web}/demo")
+        page.get_by_role("link", name="Go to the dashboard").first.click()
+        things = page.get_by_role("region", name="One more thing, 20 seconds")
+        things.get_by_text("Ask her for me", exact=True).click()
+        ui.sees(record, "the demo's sample says it is ours", things.get_by_text(
+            "Written by us to show the screen. Not tried live yet."))
+        ui.sees(record, "and shows one refused", things.get_by_text("Ring her, or ask the doctor."))
+        record.equal("with nothing to play until it has been tried", things.locator("audio").count(), 0)
+        box = page.get_by_role("region", name="Details for Sunita").get_by_role(
+            "region", name="Anything you want Asha to ask?")
+        ui.sees(record, "the sample question is on Sunita's next call", box.get_by_text("On the list for the next call."))
+        record.equal("and the demo offers no microphone", box.get_by_role("button", name="Record it").count(), 0)
+        record.equal("nothing left this machine", ui.blocked, [])
+
+
+def _gone(locator) -> bool:
+    try:
+        locator.first.wait_for(state="hidden", timeout=10_000)
+        return True
+    except Exception:
+        return False
+
+
+# --- the harness itself --------------------------------------------------------
+
+# What a page's own script could do to make a noise: a player never put on the page, one that
+# starts itself, and turning the sound back up.
+_MAKE_NOISE = """async () => {
+  const settle = () => new Promise((done) => setTimeout(done, 200));
+  const first = document.querySelector('audio');
+  const never = new Audio(first.src);
+  await never.play().catch(() => {});
+  const itself = Object.assign(document.createElement('audio'), { autoplay: true, src: first.src });
+  document.body.append(itself);
+  await settle();
+  first.muted = false;
+  first.volume = 1;
+  await settle();
+  return { 'a player never on the page': never, 'one that starts itself': itself, 'one turned back up': first };
+}"""
+
+
+def harness_quiet(run, api, ui):
+    """The demo's first tap, in both engines, with nothing coming out of the speakers."""
+    with leg(run, "harness-quiet", "test-harness",
+             ["Chrome and WebKit on this machine", "exported dashboard"],
+             ["Cloudflare Pages routing (a local static server)"]) as record:
+        for engine in browsers.ENGINES:
+            browser = browsers.start(ui.playwright, engine)
+            try:
+                context = browser.new_context(viewport={"width": 390, "height": 780})
+                context.route("**/*", ui._guard)
+                page = context.new_page()
+                page.set_default_timeout(30_000)
+                page.goto(f"{ui.web}/")
+                page.get_by_role("button", name=re.compile("^Play the moment")).click()
+                page.wait_for_function(
+                    "() => { const a = document.querySelector('audio'); return !!a && !a.paused && a.currentTime > 0 }",
+                    timeout=20_000)
+                heard = page.evaluate("[...document.querySelectorAll('audio')].map((a) => [a.muted, a.volume])")
+                record.check(f"{engine}: a recording plays, with its sound off",
+                             bool(heard) and all(muted and volume == 0 for muted, volume in heard), heard)
+                loud = page.evaluate(
+                    f"async () => Object.entries(await ({_MAKE_NOISE})()).filter(([, a]) => !a.muted).map(([n]) => n)")
+                record.equal(f"{engine}: nor can a page's own script turn it on", loud, [])
+                path = f"screenshots/quiet-{engine}.png"
+                page.screenshot(path=str(run / path))
+                record.data["artifacts"].append(path)
+            finally:
+                browser.close()
+        record.equal("no other file in the repository starts a browser",
+                     browsers.others_that_start_browsers(_REPOSITORY), [])
+
+
 API_LEGS += [older_database_upgrade, choose_languages, translate, prescriptions]
-API_LEGS += [family_calls, note_evidence, dose_answers, speech_and_letters]
+API_LEGS += [family_calls, note_evidence, dose_answers, speech_and_letters, ask_her]
 UI_LEGS = [status_today, status_stale, care_brief, care_truth, add_parent, change_schedule, check_in_now,
            register_and_sign_in, languages_in_the_browser, prescription_in_the_browser, judge_demo,
-           dashboard_without_a_server]
+           dashboard_without_a_server, harness_quiet, ask_her_in_the_browser]

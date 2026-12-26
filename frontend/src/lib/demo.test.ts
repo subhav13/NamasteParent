@@ -6,6 +6,7 @@ import { api } from "./api";
 import { asRecorded } from "./demo/fits";
 import { createDemoMode, demo } from "./demo/mode";
 import { familyLine, quoteFor } from "./herWords";
+import exhibit from "./demo/dictate.json";
 import moment from "./demo/moment.json";
 import { callTime, demoFetch, NOT_IN_DEMO, PEOPLE } from "./demo/server";
 import { CALL_LANGUAGES, READING_LANGUAGES } from "./languages";
@@ -79,6 +80,13 @@ describe("the demo", () => {
     await assert.rejects(api.deleteRecording(person.id, log.id), refused);
     await assert.rejects(api.deleteAccount(), refused);
     await assert.rejects(api.readDocument(person.id, "prescription", "en-IN", new Blob(["x"], { type: "image/png" })), refused);
+    // Our two sample questions are on her next call; a visitor can remove them, and add none.
+    const samples = await api.listQuestions(person.id);
+    assert.deepEqual(samples.map(({ text, status, next }) => [text, status, next]), exhibit.kept.map((text) => [text, "waiting", true]));
+    await assert.rejects(api.addQuestion(person.id, { text: "Did you sleep?", language: "en-IN" }), refused);
+    await assert.rejects(api.hearNote(person.id, "en-IN", new Blob(["x"], { type: "audio/webm" })), refused);
+    for (const sample of samples) await api.removeQuestion(person.id, sample.id);
+    assert.deepEqual(await api.listQuestions(person.id), []);
     assert.deepEqual(requested, [`/demo/${log.id}.m4a`], "only the sound file may be fetched");
 
     // Signing in is the one thing that leaves the demo, so it is the only method not tried here.
@@ -87,6 +95,7 @@ describe("the demo", () => {
       "createParent", "updateParent", "deleteParent", "pauseParent", "resumeParent", "deleteRecording",
       "deleteAccount", "getProfile", "updateProfile", "readDocument", "speak", "transliterate",
       "familyCalls", "recordFamilyCall", "removeFamilyCall",
+      "listQuestions", "hearNote", "addQuestion", "removeQuestion",
       // These have a test of their own, below.
       "listDocuments", "getDocument", "confirmDocument", "deleteDocument",
     ];

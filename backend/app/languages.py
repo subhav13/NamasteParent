@@ -35,6 +35,17 @@ DEFAULT_CALL_LANGUAGE = "hi-IN"
 DEFAULT_READING_LANGUAGE = "en-IN"
 
 
+# Where a service spells a code another way. Realtime speech to text, Dictate and dubbing ask for
+# `or-IN` for Odia; translation and speech ask for `od-IN`. A wrong code is not refused: it
+# comes back as nonsense.
+OR_IN = {"od-IN": "or-IN"}
+
+
+def with_or_in(code: str) -> str:
+    """The code as speech to text, Dictate and dubbing spell it."""
+    return OR_IN.get(code, code)
+
+
 def call_language(stored: str | None) -> str:
     """The language a parent is called in: their own, else SARVAM_LANGUAGE, else Hindi."""
     for code in (stored, settings.SARVAM_LANGUAGE):

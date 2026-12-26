@@ -48,6 +48,10 @@ COLUMNS = {
         "ends_on",
     ),
     "call_translations": ("call_log_id", "language", "summary", "concerns", "created_at"),
+    "family_questions": (
+        "id", "parent_id", "text", "language", "status", "unanswered", "call_id",
+        "counted_call_id", "answer", "answer_to", "created_at", "unchecked", "unreached",
+    ),
 }
 TIMESTAMPS = frozenset({
     "deleted_at", "consent_confirmed_at", "reschedule_window_start", "next_call_at",

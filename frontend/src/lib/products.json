@@ -1,0 +1,55 @@
+{
+  "of": 11,
+  "products": [
+    {
+      "name": "Saaras",
+      "job": "Hears the parent, in their language mixed with English",
+      "model": "saaras:v4",
+      "code": ["backend/app/voice/sarvam_services.py"],
+      "tried": "2026-12-25"
+    },
+    {
+      "name": "Sarvam 105B",
+      "job": "Holds the conversation and records answers; writes the check-in note and memory",
+      "model": "sarvam-105b-conversations, sarvam-105b",
+      "code": ["backend/app/voice/sarvam_services.py", "backend/app/services/llm_json.py"],
+      "tried": "2026-12-25"
+    },
+    {
+      "name": "Bulbul",
+      "job": "Speaks to the parent, with a voice for each language, and says your first sentence to you in that voice",
+      "model": "bulbul:v4-flash",
+      "code": ["backend/app/voice/sarvam_services.py"],
+      "tried": "2026-12-25"
+    },
+    {
+      "name": "Mayura / Sarvam Translate",
+      "job": "Turns check-in notes into your language, and what you want to say into theirs, with Transliterate writing it in English letters",
+      "model": "mayura:v1, sarvam-translate:v1, Transliterate API",
+      "code": ["backend/app/services/sarvam_translate.py", "backend/app/services/sarvam_transliterate.py"],
+      "tried": "2026-12-25",
+      "untried": "Transliterate"
+    },
+    {
+      "name": "Document AI",
+      "job": "Reads a photographed prescription or lab report into fields for the family to check",
+      "model": "Extract, basic mode",
+      "code": ["backend/app/services/document_ai.py"],
+      "tried": "2026-12-25"
+    },
+    {
+      "name": "Sarvam Prism",
+      "job": "Finds their own words behind each worry, the line their family would want to hear, and the answer to each question of yours. A second check on sentences about medicines, off by default",
+      "model": "sarvam-prism (Decisions API)",
+      "code": ["backend/app/services/evidence.py", "backend/app/voice/second_opinion.py", "backend/app/services/decisions.py"],
+      "tried": null
+    },
+    {
+      "name": "Dictate",
+      "job": "Turns your voice note into a clean question for the next call, with their name spelled right",
+      "model": "dictate-v1",
+      "code": ["backend/app/services/dictation.py"],
+      "tried": null
+    }
+  ]
+}
