@@ -1,18 +1,22 @@
 """A dose is a medicine, a meal and a day: what is asked, what is known and what it adds up to."""
 
-from datetime import date, datetime
+import json
+from datetime import date, datetime, timedelta
+from pathlib import Path
 
 import pytest
 import pytz
 
 from app.schemas import HealthReport
 from app.services import call_plan, doses, post_call, summarize
-from app.services.metrics_service import medication_score, merge_reports
+from app.services.metrics_service import medication_score, merge_reports, process_call_report
 from app.services.summarize import ExtractedReport
+from app.utils.scheduling import metrics_date
 from app.voice.agent import _load_parent_context
 from app.voice.prompts import build_system_prompt
 
 INDIA = "Asia/Kolkata"
+SHARED = json.loads((Path(__file__).parent / "fixtures" / "medicine_agreement.json").read_text())
 
 
 def at(text):
@@ -85,7 +89,7 @@ def test_an_answer_is_about_the_newest_dose_the_call_asked_about():
     confirmed = [medicine("Metformin", "after_breakfast", "after_dinner")]
     asked = doses.due(confirmed, at("2027-01-04T09:00"))  # both are yesterday's
     meals = {meal: doses.dated(said("Metformin", meal, "took it"), at("2027-01-04T09:00"), asked,
-                               ["Metformin"])
+                               confirmed)
              for meal in ("breakfast", "not said")}  # fmt: skip
     assert (meals["breakfast"]["day"], meals["not said"]["dose"], meals["not said"]["day"]) == (
         "2027-01-03", "dinner", "2027-01-03"
@@ -155,7 +159,7 @@ def test_an_answer_that_fitted_no_dose_does_not_settle_tonights():
     morning = call_plan.settle(
         heard(said("Iron", "not said", "took it")), at("2027-01-04T09:00"), {"reminders": [course]}
     )
-    context = {"reminders": [course], "doses_answered": [a.model_dump() for a in morning.medicine_answers]}
+    context = {"reminders": [course], "doses_asked": [a.model_dump() for a in morning.medicine_answers]}
     assert call_plan.plan_call(context, at("2027-01-04T22:00")).medicines == (
         "Iron (this evening after dinner)",
     )
@@ -180,7 +184,7 @@ def test_the_companion_is_told_which_doses_are_known_never_that_all_are():
     """#71: "Medicine taken" beside a request to ask about one let the model skip the question."""
     context = PARENT | {
         "timezone": INDIA,
-        "doses_answered": [said("Metformin", "breakfast", "took it", "2027-01-04")],
+        "doses_asked": [said("Metformin", "breakfast", "took it", "2027-01-04")],
         "today_metrics": {"coverage_report": {"known_today": ["Medicine taken"]}},
     }
     prompt = build_system_prompt(context, at("2027-01-04T15:00"))
@@ -196,7 +200,7 @@ def test_the_companion_is_told_which_doses_are_known_never_that_all_are():
     [("took it", False), ("forgot it", False), ("refused it", False), ("will take it later", True)],
 )
 def test_later_is_asked_again_and_an_answer_is_not(answer, asked_again):
-    context = PARENT | {"doses_answered": [said("Amlodipine", "breakfast", answer, "2027-01-04")]}
+    context = PARENT | {"doses_asked": [said("Amlodipine", "breakfast", answer, "2027-01-04")]}
     plan = call_plan.plan_call(context, at("2027-01-04T15:00"))
     assert any(entry.startswith("Amlodipine") for entry in plan.medicines) is asked_again
 
@@ -209,7 +213,7 @@ def test_an_earlier_calls_answers_are_dated_when_read():
             "extracted_data": {"medicine_answers": [said("metformin", "dinner", "took it")]},
         }
     ]
-    [answer] = doses.answered(calls, [medicine("Metformin", "after_dinner")], INDIA)
+    [answer] = doses.asked_before(calls, [medicine("Metformin", "after_dinner")], INDIA)
     assert (answer["name"], answer["day"]) == ("Metformin", "2027-01-03")
     assert date.fromisoformat(answer["day"]) < date(2027, 1, 4)
 
@@ -267,3 +271,254 @@ async def _nothing(*args):
 def _zone_where_it_is(hour):
     offset = (hour - datetime.now(pytz.UTC).hour + 11) % 24 - 11
     return f"Etc/GMT{-offset:+d}" if offset else "Etc/GMT"  # the sign is reversed in these names
+
+
+# --- Review 9 -----------------------------------------------------------------
+
+DAILY = [medicine("Amlodipine", "after_breakfast")]
+
+
+def daily_call(reminders, when, calls, *answers):
+    """A call of the daily schedule: what it asks about, and the note it leaves in `calls`."""
+    earlier = doses.asked_before(calls, reminders, INDIA)
+    context = {"medicines_confirmed": True, "reminders": reminders, "doses_asked": earlier}
+    asked = call_plan.plan_call(context, at(when)).medicines
+    report = call_plan.settle(heard(*answers), at(when), context)
+    calls.append(
+        {
+            "created_at": at(when).astimezone(pytz.UTC).isoformat(),
+            "extracted_data": report.model_dump(mode="json"),
+        }
+    )
+    return asked, report
+
+
+@pytest.mark.parametrize("clock", ["09:00", "10:00", "18:00"])
+@pytest.mark.parametrize("answers", [[said("Amlodipine", "breakfast", "will take it later")], []])
+def test_a_dose_left_open_is_asked_once_more_at_the_next_days_call(clock, answers):
+    """R9-1: with one call a day, nothing was ever asked twice."""
+    calls = []
+    first, _ = daily_call(DAILY, f"2027-01-04T{clock}", calls, *answers)
+    second, _ = daily_call(DAILY, f"2027-01-05T{clock}", calls)
+    third, _ = daily_call(DAILY, f"2027-01-06T{clock}", calls)
+    named = lambda asked: len(asked[0].split(", ")) if asked else 0
+    assert (named(first), named(second), named(third)) == (1, 2, 2)
+    # The third day asks about its own dose and the second day's, not about the first day's again.
+    oldest = doses.asked_before(calls, DAILY, INDIA)
+    days_of = {a["day"]: a["asked_on"] for a in oldest}
+    assert max(len(on) for on in days_of.values()) == 2
+
+
+def test_an_answered_dose_is_not_carried():
+    calls = []
+    daily_call(DAILY, "2027-01-04T10:00", calls, said("Amlodipine", "breakfast", "forgot it"))
+    asked, _ = daily_call(DAILY, "2027-01-05T10:00", calls)
+    assert asked == ("Amlodipine (this morning after breakfast)",)
+
+
+def test_two_answers_for_two_days_of_one_meal_reach_both_doses():
+    """The model's request has no day, so two entries for one meal are the two doses, older first."""
+    calls = []
+    daily_call(DAILY, "2027-01-04T10:00", calls)
+    asked, report = daily_call(
+        DAILY,
+        "2027-01-05T10:00",
+        calls,
+        said("Amlodipine", "breakfast", "forgot it"),
+        said("Amlodipine", "breakfast", "took it"),
+    )
+    assert asked == ("Amlodipine (yesterday after breakfast, this morning after breakfast)",)
+    assert sorted((a.day, a.answer) for a in report.medicine_answers) == [
+        ("2027-01-04", "forgot it"),
+        ("2027-01-05", "took it"),
+    ]
+
+
+async def test_the_next_days_call_reads_back_far_enough(backend, add_parent, add_log, monkeypatch):
+    zone = _zone_where_it_is(10)
+    parent = add_parent(timezone=zone, takes_medications=False)
+
+    async def confirmed(parent_id):
+        return DAILY
+
+    monkeypatch.setattr("app.database.get_confirmed_reminders", confirmed)
+    yesterday = datetime.now(pytz.timezone(zone)).date() - timedelta(days=1)
+    add_log(
+        parent,
+        created_at=(datetime.now(pytz.UTC) - timedelta(hours=24)).isoformat(),
+        extracted_data={
+            "medicine_answers": [said("Amlodipine", "breakfast", "no answer", yesterday.isoformat())]
+        },
+    )
+    prompt = build_system_prompt(await _load_parent_context(parent["id"]))
+    assert "Amlodipine (yesterday after breakfast, this morning after breakfast)" in prompt
+
+
+def test_ill_take_it_after_breakfast_is_about_todays_dose_and_yesterdays_stays_open():
+    """R9-2, at the default call time: the call asks about yesterday's."""
+    calls = []
+    asked, report = daily_call(
+        DAILY, "2027-01-04T09:00", calls, said("Amlodipine", "breakfast", "will take it later")
+    )
+    assert asked == ("Amlodipine (yesterday after breakfast)",)
+    assert sorted(note(report)) == [
+        ("Amlodipine", "breakfast", "due later", "2027-01-04"),
+        ("Amlodipine", "breakfast", "no answer", "2027-01-03"),
+    ]
+    assert (report.medicine_status, report.medicines_pending) == ("unknown", [])
+
+
+def test_the_night_one_ill_have_tonight_leaves_last_nights_open():
+    twice = [medicine("Metformin", "after_breakfast", "after_dinner")]
+    report = call_plan.settle(
+        heard(
+            said("Metformin", "breakfast", "took it"),
+            said("Metformin", "dinner", "will take it later"),
+        ),
+        at("2027-01-04T10:00"),
+        {"reminders": twice},
+    )
+    assert sorted(note(report)) == [
+        ("Metformin", "breakfast", "took it", "2027-01-04"),
+        ("Metformin", "dinner", "due later", "2027-01-04"),
+        ("Metformin", "dinner", "no answer", "2027-01-03"),
+    ]
+    assert report.medicine_status == "unknown"
+
+
+def test_a_dose_not_yet_due_does_not_turn_a_taken_day_into_pending():
+    twice = [medicine("Metformin", "after_breakfast", "after_dinner")]
+    calls = []
+    _, morning = daily_call(
+        twice,
+        "2027-01-04T10:00",
+        calls,
+        said("Metformin", "breakfast", "took it"),
+        said("Metformin", "dinner", "took it"),
+    )
+    _, evening = daily_call(
+        twice, "2027-01-04T18:30", calls, said("Metformin", "dinner", "will take it later")
+    )
+    merged = merge_reports(morning.model_dump(mode="json"), evening)
+    assert (merged.medicine_status, medication_score(merged), merged.medicines_pending) == (
+        "taken",
+        1.0,
+        [],
+    )
+
+
+@pytest.mark.parametrize(
+    "confirmed_as, heard_as",
+    [
+        ("Amlodipine", "Amlodipine tablet"),
+        ("Tab. Amlodipine", "Amlodipine"),
+        ("Tab Amlodipine", "Amlodipine"),
+        ("Amlodipine", "Tab Amlodipine"),
+        ("Telma 40", "Telma"),
+        ("Telma", "Telma 40"),
+        ("Vitamin D3 60K", "Vitamin D3"),
+        ("Thyronorm 50 mcg", "Thyronorm"),
+        ("B-12", "B12"),
+    ],
+)
+def test_a_form_or_a_missing_strength_does_not_change_the_medicine(confirmed_as, heard_as):
+    """R9-3."""
+    assert doses.confirmed_name(heard_as, [confirmed_as]) == confirmed_as
+
+
+@pytest.mark.parametrize(
+    "heard_as, confirmed",
+    [
+        ("Telma", ["Telma 40", "Telma 80"]),
+        ("Telma 80", ["Telma 40"]),
+        ("Ecosprin", ["Ecosprin AV"]),
+        ("Vitamin B 12", ["Vitamin B"]),
+        ("Metphormin", ["Metformin"]),
+    ],
+)
+def test_names_that_may_be_two_medicines_are_not_matched(heard_as, confirmed):
+    assert doses.confirmed_name(heard_as, confirmed) == heard_as
+
+
+@pytest.mark.parametrize("name", ["BP tablet", "blood pressure tablet", "the tablet", "Tablet"])
+def test_a_general_name_is_the_one_dose_left_to_hear_of(name):
+    report = call_plan.settle(
+        heard(said(name, "breakfast", "took it")), at("2027-01-04T10:30"), {"reminders": DAILY}
+    )
+    assert note(report) == [("Amlodipine", "breakfast", "took it", "2027-01-04")]
+    assert report.medicine_status == "taken"
+
+
+def test_a_general_name_is_never_a_guess_between_two():
+    report = call_plan.settle(
+        heard(said("BP tablet", "breakfast", "took it")), at("2027-01-04T10:30"), PARENT
+    )
+    assert sorted(name for name, *_ in note(report)) == ["Amlodipine", "BP tablet", "Metformin"]
+    assert report.medicine_status == "unknown"
+
+
+def test_a_general_name_is_the_medicine_not_already_named():
+    report = call_plan.settle(
+        heard(said("Metformin", "breakfast", "took it"), said("BP tablet", "breakfast", "took it")),
+        at("2027-01-04T10:30"),
+        PARENT,
+    )
+    assert sorted(name for name, *_ in note(report)) == ["Amlodipine", "Metformin"]
+    assert report.medicine_status == "taken"
+
+
+@pytest.mark.parametrize("case", SHARED["by_day"], ids=lambda case: case["name"])
+def test_each_answer_counts_on_the_day_of_its_dose(case):
+    """R9-5, on the cases the dashboard's test reads too."""
+    days: dict[str, dict] = {}
+    for call in case["calls"]:
+        status, taken, pending = doses.tally(call["answers"], call.get("heard"))
+        report = HealthReport(
+            medicine_status=status,
+            medicines_taken=taken,
+            medicines_pending=pending,
+            medicine_answers=call["answers"],
+        )
+        for day, part in doses.by_day(report, metrics_date(INDIA, datetime.fromisoformat(call["at"]))).items():
+            older = days.get(day)
+            days[day] = (merge_reports(older, part) if older else part).model_dump(mode="json")
+    assert {day: report["medicine_status"] for day, report in days.items()} == case["days"]
+
+
+async def test_a_late_answer_changes_the_row_of_its_dose(backend, add_parent):
+    """R9-5: said on Friday, forgotten on Thursday night. Thursday's row is the one that changes."""
+    parent = add_parent(timezone=INDIA)
+
+    def row(day):
+        return next(r for r in backend.db.rows("parent_daily_metrics") if r["date"] == day)
+
+    thursday = heard(
+        said("Metformin", "breakfast", "took it", "2027-01-07"), mood="Cheerful", mood_score=4
+    )
+    thursday.medicine_status = "taken"
+    await process_call_report(parent, thursday, at("2027-01-07T10:00"))
+    friday = heard(
+        said("Metformin", "breakfast", "took it", "2027-01-08"),
+        said("Metformin", "dinner", "forgot it", "2027-01-07"),
+        said("Metformin", "dinner", "forgot it", "2027-01-05"),
+    )
+    friday.medicine_status = "partial"
+    await process_call_report(parent, friday, at("2027-01-08T10:00"))
+
+    assert (row("2027-01-07")["medication_score"], row("2027-01-07")["mood_score"]) == (0.5, 4)
+    assert row("2027-01-07")["vitality_score"] == 85
+    assert (row("2027-01-08")["medication_score"], row("2027-01-08")["vitality_score"]) == (1.0, 100)
+    # A day nobody was called has its medicines and nothing made up about the rest of it.
+    assert (row("2027-01-05")["medication_score"], row("2027-01-05")["vitality_score"]) == (0.0, None)
+
+
+@pytest.mark.parametrize("meal", ["breakfast", "not said"])
+def test_a_general_name_is_still_the_one_medicine_when_yesterdays_dose_is_open_too(meal):
+    """R9-1 carries a dose over, so one medicine can have two open: the name is no less certain."""
+    calls = []
+    daily_call(DAILY, "2027-01-04T10:00", calls)
+    _, report = daily_call(DAILY, "2027-01-05T10:00", calls, said("BP tablet", meal, "took it"))
+    assert sorted(note(report)) == [
+        ("Amlodipine", "breakfast", "no answer", "2027-01-04"),
+        ("Amlodipine", "breakfast", "took it", "2027-01-05"),
+    ]

@@ -3,10 +3,10 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { after, before, describe, it, mock } from "node:test";
 import { api } from "./api";
-import { brief, byDay, isUrgent, medicineSummary, talkedSince, topicOf, weekOf, weeklyCount, type BriefInput } from "./brief";
+import { brief, isUrgent, medicineSummary, talkedSince, topicOf, weekOf, weeklyCount, type BriefInput } from "./brief";
 import { demo } from "./demo/mode";
 import { DEMO_PHRASES } from "./demo/phrases";
-import { careDay, newerWins, tally } from "./doses";
+import { addToDay, careDay, medicineDays, newerWins, tally, type MedicineDay } from "./doses";
 import { confirmation, reviewForm } from "./prescriptions";
 import { zonedDay } from "./schedule";
 import type { CallLog, MedicineAnswer } from "./types";
@@ -290,7 +290,8 @@ describe("a dose is a medicine, a meal and a day", () => {
       state: "gap",
       text: "not known",
     });
-    assert.deepEqual(brief(input([call(0, { medicine_status: "unknown", medicine_answers: answers })])).reasons, []);
+    const card = brief(input([call(0, { medicine_status: "unknown", medicine_answers: answers })]));
+    assert.deepEqual([card.level, card.nice], ["unknown", null]);
   });
 
   it("is counted as not known, never as not asked", () => {
@@ -308,7 +309,7 @@ describe("a dose is a medicine, a meal and a day", () => {
 
   it("keeps a miss that was heard of without a dose", () => {
     const saved = call(0, { medicine_status: "missed", medicine_answers: [dose("Amlodipine", "no answer")] });
-    assert.deepEqual(titles([saved]), ["Missed a medicine today"]);
+    assert.deepEqual(titles([saved]), ["Missed a medicine today", "We don't know if they took Amlodipine this morning"]);
   });
 
   it("keeps a miss that named no dose through a later call that heard nothing", () => {
@@ -319,7 +320,7 @@ describe("a dose is a medicine, a meal and a day", () => {
       created_at: "2027-01-08T11:00:00.000Z",
     };
     assert.equal(weekOf(input([evening, morning])).at(-1)!.medicines.text, "missed");
-    assert.deepEqual(titles([evening, morning]), ["Missed a medicine today"]);
+    assert.deepEqual(titles([evening, morning]), ["Missed a medicine today", "We don't know if they took Amlodipine this morning"]);
   });
 
   it("keeps last night's forgotten tablet when tonight's is taken", () => {
@@ -451,8 +452,34 @@ const agreement = JSON.parse(
 ) as {
   cases: { said: MedicineAnswer["answer"][]; status: string; pending: string[]; vitality: number; headline: string }[];
   merges: { calls: MedicineAnswer[][]; status: string; taken: string[]; pending: string[] }[];
+  by_day: {
+    name: string;
+    calls: { at: string; answers: MedicineAnswer[]; heard?: string }[];
+    days: Record<string, string>;
+  }[];
   days: [moment: string, timeZone: string, day: string][];
 };
+
+describe("each answer counts on the day of its dose, as on the server", () => {
+  for (const { name, calls, days } of agreement.by_day) {
+    it(name, () => {
+      const logs = calls.map(({ at, answers, heard }, index) => {
+        const { status, taken, pending } = tally(answers, heard);
+        return {
+          ...call(0),
+          id: String(index),
+          created_at: new Date(at).toISOString(),
+          medicine_answers: answers,
+          medicine_status: status,
+          medicines_taken: taken,
+          medicines_pending: pending,
+        };
+      });
+      const found = [...medicineDays(logs, ZONE)].map(([day, { status }]) => [day, status]);
+      assert.deepEqual(Object.fromEntries(found), days);
+    });
+  }
+});
 
 describe("the card's flag agrees with the chart", () => {
   for (const { said, status, pending, vitality, headline } of agreement.cases) {
@@ -472,18 +499,87 @@ describe("the card adds calls up as the server does", () => {
       const together = calls.reduce((older, newer) => newerWins(older, newer), [] as MedicineAnswer[]);
       const found = tally(together);
       assert.deepEqual([found.status, found.taken, found.pending], [status, taken, pending]);
-      const logs = calls.map((answers, index) => ({
-        ...call(0),
-        id: String(index),
-        created_at: new Date(NOW - (calls.length - index) * 60_000).toISOString(),
-        medicine_answers: answers,
-        ...(({ status: s, taken: t, pending: p }) => ({ medicine_status: s, medicines_taken: t, medicines_pending: p }))(tally(answers)),
-      }));
-      assert.equal(byDay(logs.toReversed(), ZONE)[0].medicineStatus, status);
+      const day = calls.reduce<MedicineDay | undefined>((older, answers, index) => {
+        const sum = tally(answers);
+        const part = {
+          medicine_answers: answers.map((one) => ({ ...one, saidOn: "2027-01-04", heardAt: index })),
+          medicine_status: sum.status,
+          medicines_taken: sum.taken,
+          medicines_pending: sum.pending,
+        };
+        return addToDay(older, part, "2027-01-04", index);
+      }, undefined)!;
+      assert.deepEqual([day.status, day.taken, day.pending], [status, taken, pending]);
     });
   }
 
   it("counts a call before 4 AM towards the day before", () => {
     for (const [moment, timeZone, day] of agreement.days) assert.equal(careDay(new Date(moment), timeZone), day, moment);
+  });
+});
+
+describe("a dose nobody knows about", () => {
+  const dose = (answer: MedicineAnswer["answer"], day = "2027-01-08", name = "Amlodipine"): MedicineAnswer =>
+    ({ name, dose: "breakfast", answer, day });
+  const fine = { mood: "cheerful", mood_score: 4, breakfast_items: ["poha"] };
+  const card = (logs: CallLog[], more?: Partial<BriefInput>) => brief(input(logs, { gender: "female", ...more }));
+
+  it("is named, with what to say first, and the card is never green", () => {
+    const open = card([call(0, { ...fine, medicine_status: "unknown", medicine_answers: [dose("no answer")] })]);
+    assert.deepEqual([open.level, open.nice], ["unknown", null]);
+    assert.deepEqual(open.reasons.map(({ kind, title, say }) => [kind, title, say]), [
+      ["open-dose", "We don't know if she took Amlodipine this morning", "Did you take your morning medicine after breakfast?"],
+    ]);
+  });
+
+  it("is named when it was still to be taken", () => {
+    const later = card([call(0, { ...fine, medicine_status: "pending", medicine_answers: [dose("will take it later")] })]);
+    assert.deepEqual([later.level, later.reasons.map(({ title }) => title)], [
+      "unknown",
+      ["We don't know if she took Amlodipine this morning"],
+    ]);
+  });
+
+  it("comes below one that was forgotten", () => {
+    const both = card([
+      call(0, {
+        medicine_status: "missed",
+        medicine_answers: [dose("forgot it", "2027-01-08", "Metformin"), dose("no answer")],
+      }),
+    ]);
+    assert.equal(both.level, "follow-up");
+    assert.deepEqual(both.reasons.map(({ kind }) => kind), ["missed-dose", "open-dose"]);
+  });
+
+  it("is left alone once it is answered, or once the news is old", () => {
+    const asked = call(1, { ...fine, medicine_status: "unknown", medicine_answers: [dose("no answer", "2027-01-07")] });
+    const told = call(0, { ...fine, medicine_status: "taken", medicine_answers: [dose("took it", "2027-01-07")] });
+    assert.deepEqual(card([told, asked]).reasons, []);
+    assert.deepEqual(card([asked], { now: NOW + 5 * 86_400_000 }).reasons, []);
+  });
+});
+
+describe("a later answer reaches the day of its dose", () => {
+  const night = (answer: MedicineAnswer["answer"]): MedicineAnswer => ({ name: "Metformin", dose: "dinner", answer, day: "2027-01-07" });
+  const at = (created_at: string, values: Partial<CallLog>): CallLog => ({ ...call(0, values), id: created_at, created_at });
+
+  it("closes what was left for later", () => {
+    const logs = [
+      at("2027-01-08T03:30:00.000Z", { medicine_status: "taken", medicine_answers: [night("took it")] }),
+      at("2027-01-07T16:15:00.000Z", { medicine_status: "pending", medicine_answers: [night("will take it later")] }),
+    ];
+    const week = weekOf(input(logs));
+    assert.deepEqual(week.slice(-2).map(({ medicines }) => medicines.text), ["taken", "not asked"]);
+    assert.deepEqual(brief(input(logs)).reasons, []);
+  });
+
+  it("puts a miss on the day it happened, also one nobody was called on", () => {
+    const logs = [at("2027-01-08T05:00:00.000Z", { medicine_status: "missed", medicine_answers: [night("forgot it")] })];
+    const week = weekOf(input(logs));
+    assert.deepEqual(week.slice(-2).map(({ call: rang, medicines }) => [rang, medicines.text]), [
+      ["no call", "missed"],
+      ["answered", "not asked"],
+    ]);
+    assert.deepEqual(titles(logs), ["Forgot Metformin last night"]);
   });
 });

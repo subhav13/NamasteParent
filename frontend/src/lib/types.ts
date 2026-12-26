@@ -53,8 +53,11 @@ export interface Parent {
 export interface MedicineAnswer {
   name: string;
   dose: "breakfast" | "lunch" | "dinner" | "bedtime" | "not said";
-  /** "no answer": a call had to ask about this dose and did not hear of it. */
-  answer: "took it" | "forgot it" | "will take it later" | "refused it" | "no answer";
+  /**
+   * "no answer": a call had to ask about this dose and did not hear of it. "due later": spoken of
+   * before its time, so it says nothing of the day yet.
+   */
+  answer: "took it" | "forgot it" | "will take it later" | "refused it" | "no answer" | "due later";
   /** The day the dose was due, as 2027-01-04. The server gives it. */
   day?: string | null;
 }

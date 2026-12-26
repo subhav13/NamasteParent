@@ -7,6 +7,7 @@
  * scores) is worked out again by its own rules: scripts/rebuild_demo.py.
  */
 
+import { medicineDays } from "../doses";
 import { DEFAULT_TIME_ZONE, zonedDay, zonedParts, zonedTimeToUtc } from "../schedule";
 import type {
   CallLog,
@@ -151,12 +152,18 @@ function toParent(recordedPerson: RecordedPerson, now: Date): Parent {
   };
 }
 
+const SCORES: Record<string, number> = { taken: 1, partial: 0.5, missed: 0 };
+
 function toTrends(person: RecordedPerson, now: Date): TrendPoint[] {
-  return happened(person)
+  const calls = happened(person);
+  // Each answer counts on the day of its dose, as in the server's rows.
+  const medicines = medicineDays(calls.map((call) => toLog(person, call, now)), DEFAULT_TIME_ZONE);
+  return calls
     .flatMap((call) => {
       if (!call.trend) return [];
       const { year, month, day } = zonedParts(callTime(person, call, now), DEFAULT_TIME_ZONE);
-      return [{ date: new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10), ...call.trend }];
+      const date = new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10);
+      return [{ date, ...call.trend, medication_score: SCORES[medicines.get(date)?.status ?? ""] ?? null }];
     })
     .reverse();
 }

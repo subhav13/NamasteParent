@@ -207,10 +207,13 @@ class MedicineAnswer(BaseModel):
 class DoseAnswer(MedicineAnswer):
     """An answer as it is kept. Code gives it its day: the model is never asked for one.
 
-    "no answer" is a dose a call had to ask about and did not hear of.
+    "no answer" is a dose a call had to ask about and did not hear of. "due later" is what was
+    said of a dose whose time had not come: it says nothing of the day yet.
     """
 
-    answer: Literal["took it", "forgot it", "will take it later", "refused it", "no answer"]
+    answer: Literal[
+        "took it", "forgot it", "will take it later", "refused it", "no answer", "due later"
+    ]
     day: str | None = None  # the day the dose was due, such as 2027-01-04
 
 

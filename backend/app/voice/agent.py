@@ -186,9 +186,9 @@ async def _load_parent_context(parent_id: str) -> dict:
     except Exception as e:
         logger.warning(f"[Voice] No medicine reminders for this call ({type(e).__name__}).")
     try:
-        since = (utc_now() - doses.LOOK_BACK).isoformat()
+        since = (utc_now() - doses.CARRY).isoformat()
         calls = await database.get_calls_since(parent_id, since)
-        context["doses_answered"] = doses.answered(
+        context["doses_asked"] = doses.asked_before(
             calls, context.get("reminders") or [], context.get("timezone")
         )
     except Exception as e:  # without it the call asks about every due dose again

@@ -10,11 +10,15 @@
 import { zonedParts } from "./schedule";
 import type { CallLog, MedicineAnswer } from "./types";
 
+export const DUE_LATER = "due later";
+export const LATER = "will take it later";
 const MISSED = new Set(["forgot it", "refused it"]);
-const NOT_YET = new Set(["forgot it", "will take it later"]);
+const NOT_YET = new Set(["forgot it", LATER]);
 const BAD_NEWS = new Set(["missed", "partial", "pending"]);
 export const ANY_MEAL = "not said";
 export const NO_ANSWER = "no answer";
+// What says nothing yet of what happened. A real answer outweighs both, and "no answer" the other.
+const RANK: Partial<Record<MedicineAnswer["answer"], number>> = { [DUE_LATER]: 0, [NO_ANSWER]: 1 };
 /** A call before this hour belongs to the day before. */
 export const DAY_STARTS_HOUR = 4;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -26,7 +30,8 @@ export interface Tally {
 }
 
 /** "Taken" needs an answer for every dose, and it must be that one. `heard` is bad news that names no dose. */
-export function tally(answers: MedicineAnswer[], heard?: string | null): Tally {
+export function tally(all: MedicineAnswer[], heard?: string | null): Tally {
+  const answers = all.filter(({ answer }) => answer !== DUE_LATER);
   const byName = new Map<string, { name: string; said: Set<string> }>();
   for (const { name, answer } of answers) {
     const entry = byName.get(name.toLowerCase()) ?? { name, said: new Set<string>() };
@@ -53,11 +58,15 @@ function sameDose(one: MedicineAnswer, other: MedicineAnswer): boolean {
   );
 }
 
-/** A newer answer replaces an older one about the same dose. Hearing nothing of a dose replaces nothing. */
-export function newerWins(older: MedicineAnswer[], newer: MedicineAnswer[]): MedicineAnswer[] {
-  const heard = newer.filter(({ answer }) => answer !== NO_ANSWER);
-  const kept = older.filter((old) => !heard.some((one) => sameDose(old, one)));
-  const silent = newer.filter((one) => one.answer === NO_ANSWER && !kept.some((old) => sameDose(old, one)));
+const rank = ({ answer }: MedicineAnswer) => RANK[answer] ?? 2;
+
+/** A newer answer replaces an older one about the same dose. Hearing nothing of a dose replaces nothing that was heard of it. */
+export function newerWins<T extends MedicineAnswer>(older: T[], newer: T[]): T[] {
+  const kept = older.filter(
+    (old) => !newer.some((one) => sameDose(old, one) && (rank(one) === 2 || rank(one) > rank(old))),
+  );
+  const heard = newer.filter((one) => rank(one) === 2);
+  const silent = newer.filter((one) => rank(one) < 2 && !kept.some((old) => sameDose(old, one)));
   return [...kept, ...heard, ...silent];
 }
 
@@ -82,7 +91,97 @@ export function answersOf(log: Said) {
 /** Bad news in a report that says of no dose what happened to it. */
 export function unexplained(log: Said & Pick<CallLog, "medicine_status">): string | null {
   const status = log.medicine_status ?? "";
-  return answersOf(log).some(({ answer }) => answer !== NO_ANSWER) || !BAD_NEWS.has(status) ? null : status;
+  return answersOf(log).some((one) => rank(one) === 2) || !BAD_NEWS.has(status) ? null : status;
+}
+
+// --- each dose on its own day ---------------------------------------------------
+
+/** A stored answer, with the day and moment of the call it was heard on. */
+export type Heard = MedicineAnswer & { saidOn: string; heardAt: number };
+
+type Note = Said & Pick<CallLog, "medicine_status">;
+type Part = Omit<Note, "medicine_answers"> & { medicine_answers: Heard[] };
+
+/** What is known of one day's medicines, from every call that spoke of them. */
+export interface MedicineDay {
+  answers: Heard[];
+  status: string;
+  taken: string[];
+  pending: string[];
+  /** The newest call that said anything of them. */
+  saidOn: string;
+  heardAt: number;
+}
+
+/**
+ * A call's note as the days it is about, as `doses.by_day` gives it on the server: each answer
+ * goes to the day of its dose.
+ */
+function byDoseDay(log: Note, callDay: string, heardAt: number): [day: string, part: Part][] {
+  const answers = (log.medicine_answers ?? []).map((one) => ({ ...one, saidOn: callDay, heardAt }));
+  const dayOf = (one: Heard) => (one.answer === DUE_LATER ? callDay : (one.day ?? callDay));
+  const others = [...new Set(answers.map(dayOf))].filter((day) => day !== callDay).toSorted();
+  if (!others.length) return [[callDay, { ...log, medicine_answers: answers }]];
+  const part = (day: string, heard: string | null): Part => {
+    const mine = answers.filter((one) => dayOf(one) === day);
+    const { status, taken, pending } = tally(mine, heard);
+    return { medicine_answers: mine, medicine_status: status, medicines_taken: taken, medicines_pending: pending };
+  };
+  return [[callDay, part(callDay, unexplained(log))], ...others.map((day): [string, Part] => [day, part(day, null)])];
+}
+
+const union = (first: string[], second: string[]) => [...first, ...second.filter((item) => !first.includes(item))];
+
+/** Two calls about one day's medicines, put together as `merge_reports` does on the server. */
+export function addToDay(older: MedicineDay | undefined, part: Part, saidOn: string, heardAt: number): MedicineDay {
+  if (!older) {
+    return {
+      answers: part.medicine_answers,
+      status: part.medicine_status || "unknown",
+      taken: part.medicines_taken ?? [],
+      pending: part.medicines_pending ?? [],
+      saidOn,
+      heardAt,
+    };
+  }
+  const before = {
+    medicine_answers: older.answers,
+    medicines_taken: older.taken,
+    medicines_pending: older.pending,
+    medicine_status: older.status,
+  };
+  const answers = newerWins(answersOf(before), answersOf(part));
+  const sum = tally(answers, unexplained(part) ?? unexplained(before));
+  const byDose = answers.length > 0;
+  const status = part.medicine_status && part.medicine_status !== "unknown" ? part.medicine_status : older.status;
+  const said = saysSomething(part);
+  return {
+    answers: newerWins(older.answers, part.medicine_answers),
+    status: byDose ? sum.status : status,
+    taken: byDose ? sum.taken : union(older.taken, part.medicines_taken ?? []),
+    pending: byDose ? sum.pending : union(older.pending, part.medicines_pending ?? []),
+    saidOn: said ? saidOn : older.saidOn,
+    heardAt: said ? heardAt : older.heardAt,
+  };
+}
+
+const saysSomething = (part: Part) =>
+  part.medicine_answers.some((one) => rank(one) === 2) || (part.medicine_status || "unknown") !== "unknown";
+
+/** Every day's medicines, from completed calls. */
+export function medicineDays(logs: CallLog[], timeZone: string): Map<string, MedicineDay> {
+  const days = new Map<string, MedicineDay>();
+  const oldestFirst = logs
+    .filter((log) => log.status === "completed")
+    .toSorted((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+  for (const log of oldestFirst) {
+    const heardAt = Date.parse(log.created_at);
+    const callDay = careDay(new Date(heardAt), timeZone);
+    for (const [day, part] of byDoseDay(log, callDay, heardAt)) {
+      days.set(day, addToDay(days.get(day), part, callDay, heardAt));
+    }
+  }
+  return days;
 }
 
 /** The day, as 2027-01-04, that a moment counts towards for someone in `timeZone`. */

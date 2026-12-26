@@ -6,6 +6,7 @@
  * it, so the browser cannot show a plan the server would not make.
  */
 
+import { DAY_STARTS_HOUR } from "./doses";
 import { zonedParts } from "./schedule";
 import type { MedicineAnswer, Reminder, Slot } from "./types";
 
@@ -28,6 +29,14 @@ const SLOTS: [slot: Slot, at: number][] = [
 ];
 const TODAY: Record<string, string> = { breakfast: "this morning", lunch: "this afternoon", dinner: "this evening", bedtime: "tonight" };
 const YESTERDAY: Record<string, string> = { breakfast: "yesterday", lunch: "yesterday", dinner: "last night", bedtime: "last night" };
+const EARLIER: Record<string, string> = {
+  breakfast: "the day before yesterday",
+  lunch: "the day before yesterday",
+  dinner: "the night before last",
+  bedtime: "the night before last",
+};
+/** On how many days a dose is asked about at most. */
+const ASKS = 2;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const FOLLOW_UP_DAYS = 3;
 const MAX_MEDICINES = 8;
@@ -37,8 +46,8 @@ export interface CallContext {
   takes_medications?: boolean;
   medicines_confirmed?: boolean;
   reminders?: Pick<Reminder, "kind" | "title" | "slots" | "starts_on" | "ends_on">[];
-  /** The doses earlier calls settled. */
-  doses_answered?: MedicineAnswer[];
+  /** What earlier calls know of each dose, and on which days one of them asked about it. */
+  doses_asked?: (MedicineAnswer & { asked_on?: string[] })[];
   /** What today's earlier calls established. */
   today_metrics?: {
     coverage_report?: { known_today?: string[] } | null;
@@ -63,9 +72,9 @@ function wall(at: Date, timeZone: string): number {
 
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
-function doseWords(slot: Slot, today: boolean): string {
+function doseWords(slot: Slot, ago: number): string {
   const [relation, meal] = slot === "bedtime" ? ["", "bedtime"] : slot.split("_");
-  const day = (today ? TODAY : YESTERDAY)[meal];
+  const day = [TODAY, YESTERDAY, EARLIER][Math.min(Math.max(ago, 0), 2)][meal];
   return relation ? `${day} ${relation} ${meal}` : `${day} at bedtime`;
 }
 
@@ -77,15 +86,17 @@ interface Dose {
   slots: Slot[];
 }
 
-function dosesDue(reminders: NonNullable<CallContext["reminders"]>, now: number): Dose[] {
+/** Every confirmed dose whose time came in the last `days` days, on the parent's clock. */
+function dosesDue(reminders: NonNullable<CallContext["reminders"]>, now: number, days = 1): Dose[] {
   const due = new Map<string, Dose>();
   for (const reminder of reminders) {
     if (reminder.kind !== "medicine") continue;
-    for (const day of [isoDay(now - DAY_MS), isoDay(now)]) {
+    for (let ago = days; ago >= 0; ago -= 1) {
+      const day = isoDay(now - ago * DAY_MS);
       for (const [slot, minutes] of SLOTS) {
         const at = Date.parse(day) + minutes * 60_000;
         const running = reminder.starts_on <= day && (!reminder.ends_on || day <= reminder.ends_on);
-        if (!reminder.slots.includes(slot) || !running || !(now - DAY_MS < at && at <= now)) continue;
+        if (!reminder.slots.includes(slot) || !running || !(now - days * DAY_MS < at && at <= now)) continue;
         const meal = slot.split("_").at(-1)!;
         const key = `${reminder.title.toLowerCase()} ${meal} ${day}`;
         const dose = due.get(key) ?? { name: reminder.title, meal, day, slots: [] };
@@ -97,18 +108,39 @@ function dosesDue(reminders: NonNullable<CallContext["reminders"]>, now: number)
   return [...due.values()];
 }
 
+const sameDose = (dose: Dose, { name, dose: meal, day }: MedicineAnswer) =>
+  name.toLowerCase() === dose.name.toLowerCase() && meal === dose.meal && (day === dose.day || !day);
+
 /** What has settled this dose, if anything has. An answer still without a meal fitted none. */
 function answerTo(dose: Dose, answers: MedicineAnswer[]): string | undefined {
-  return answers.findLast(
-    ({ name, dose: meal, day, answer }) =>
-      SETTLED.has(answer) &&
-      name.toLowerCase() === dose.name.toLowerCase() &&
-      meal === dose.meal &&
-      (day === dose.day || !day),
-  )?.answer;
+  return answers.findLast((given) => SETTLED.has(given.answer) && sameDose(dose, given))?.answer;
 }
 
-const words = (dose: Dose, now: number) => dose.slots.map((slot) => doseWords(slot, dose.day === isoDay(now)));
+/** On how many days before this one an earlier call asked about a dose. */
+function timesAsked(dose: Dose, answers: NonNullable<CallContext["doses_asked"]>, before: string): number {
+  const days = answers.filter((given) => sameDose(dose, given)).flatMap(({ asked_on }) => asked_on ?? []);
+  return new Set(days.filter((day) => day < before)).size;
+}
+
+/**
+ * The doses a call is about, and those of them it has to ask about: the last day's, and any that
+ * the day before's call asked about and left open. None is asked about on a third day.
+ */
+function toCall(reminders: NonNullable<CallContext["reminders"]>, now: number, answers: NonNullable<CallContext["doses_asked"]>) {
+  const today = isoDay(now - DAY_STARTS_HOUR * 60 * 60 * 1000);
+  const window = dosesDue(reminders, now);
+  const inWindow = (dose: Dose) => window.some((one) => one.name === dose.name && one.meal === dose.meal && one.day === dose.day);
+  const carried = dosesDue(reminders, now, ASKS).filter(
+    (dose) => !inWindow(dose) && timesAsked(dose, answers, today) === 1 && !answerTo(dose, answers),
+  );
+  const doses = [...carried, ...window];
+  return { doses, asked: doses.filter((dose) => !answerTo(dose, answers) && timesAsked(dose, answers, today) < ASKS) };
+}
+
+const words = (dose: Dose, now: number) => {
+  const ago = (Date.parse(isoDay(now)) - Date.parse(dose.day)) / DAY_MS;
+  return dose.slots.map((slot) => doseWords(slot, ago));
+};
 
 function toAsk(doses: Dose[], now: number): string[] {
   const named = new Map<string, { name: string; times: string[] }>();
@@ -151,9 +183,8 @@ export function nextCall(parent: CallContext, at: Date, timeZone: string): CallP
   const notYet = open.filter(([, from]) => clock < from).map(([name]) => name);
 
   const reminders = parent.reminders ?? [];
-  const answers = parent.doses_answered ?? [];
-  const doses = dosesDue(reminders, now);
-  const asked = doses.filter((dose) => !answerTo(dose, answers));
+  const answers = parent.doses_asked ?? [];
+  const { doses, asked } = toCall(reminders, now, answers);
   const medicines = toAsk(asked, now);
   const visit = upcomingVisit(reminders, now);
   const takes = Boolean(parent.takes_medications || parent.medicines_confirmed);

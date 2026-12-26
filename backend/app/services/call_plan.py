@@ -67,7 +67,7 @@ def settle(
         report.model_copy(update=changes),
         called_at,
         parent.get("reminders") or [],
-        parent.get("doses_answered") or [],
+        parent.get("doses_asked") or [],
         heard_out,
     )
 
@@ -108,9 +108,8 @@ def plan_call(parent: dict, local: datetime) -> CallPlan:
     # Only what the family confirmed is ever in here, never what was merely read.
     confirmed = parent.get("reminders") or []
     today = local.date()
-    due = doses.due(confirmed, local)
-    answers = parent.get("doses_answered") or []
-    asked = doses.outstanding(due, answers)
+    answers = parent.get("doses_asked") or []
+    due, asked = doses.to_call(confirmed, local, answers)
     medicines = doses.to_ask(asked, today)
     visit = reminders.upcoming_follow_up(confirmed, local)
     takes = takes_medicines(parent)

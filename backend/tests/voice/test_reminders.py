@@ -157,7 +157,7 @@ def test_a_taken_covers_only_the_dose_it_was_said_about():
         "reminders": [medicine("Metformin", ("after_breakfast", "after_dinner"))],
         "today_metrics": {"coverage_report": {"known_today": ["Medicine taken"]}},
         # Heard at 10:00: last night's dose and this morning's.
-        "doses_answered": [
+        "doses_asked": [
             {"name": "Metformin", "dose": "dinner", "answer": "took it", "day": "2026-10-04"},
             {"name": "Metformin", "dose": "breakfast", "answer": "took it", "day": "2026-10-05"},
         ],

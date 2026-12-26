@@ -165,5 +165,8 @@ async def test_a_call_learns_which_doses_are_answered(db, add_parent, add_log):
     for hours, (name, answer) in heard.items():
         add_log(parent, created_at=ago[hours], extracted_data={"medicine_answers": answers((name, "breakfast", answer))})
     context = await _load_parent_context(parent["id"])
-    # Forgotten is an answer. Later is not one, and a call of the day before is past.
-    assert [(a["name"], a["answer"]) for a in context["doses_answered"]] == [("Calcium", "forgot it")]
+    # Forgotten is an answer and later is not one. A call of the day before still counts, for the
+    # dose it may have left open.
+    assert sorted((a["name"], a["answer"]) for a in context["doses_asked"]) == [
+        ("Calcium", "forgot it"), ("Iron", "took it"), ("Zinc", "will take it later")
+    ]  # fmt: skip

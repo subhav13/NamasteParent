@@ -59,7 +59,12 @@ def answer(name: str, meal: str, said: str, offset: int = 0) -> dict:
 
 
 def heard(*answers: dict) -> dict:
-    return {"doses_answered": list(answers)}
+    return {"doses_asked": list(answers)}
+
+
+def left(name: str, meal: str, said: str, offset: int, *asked: int) -> dict:
+    """A dose of the day `offset` that calls asked about `asked` days from today."""
+    return answer(name, meal, said, offset) | {"asked_on": [day(n) for n in asked]}
 
 
 BASANTI = [medicine("Metformin", "after_dinner", starts=-1), medicine("Amlodipine", "after_breakfast", starts=-1)]
@@ -197,6 +202,43 @@ def inputs() -> list[tuple[str, str, dict]]:
             "a dose line does not stand for its meal",
             "10:30",
             {**taking, **heard(answer("Amlodipine", "breakfast", "took it"))},
+        ),
+        *[
+            (
+                f"left open by yesterday's call: {said}",
+                "10:00",
+                {"reminders": TWO_AFTER_BREAKFAST, **heard(left("Metformin", "breakfast", said, -1, -1))},
+            )
+            for said in ("no answer", "will take it later", "took it")
+        ],
+        (
+            "asked on two days already, so left alone",
+            "10:00",
+            {
+                "reminders": [medicine("Metformin", "after_dinner")],
+                **heard(left("Metformin", "dinner", "no answer", -2, -2, -1)),
+            },
+        ),
+        (
+            "first asked this morning: not carried until tomorrow",
+            "18:00",
+            {
+                "reminders": TWO_AFTER_BREAKFAST,
+                **heard(left("Metformin", "breakfast", "no answer", -1, 0)),
+            },
+        ),
+        (
+            "a dose nobody asked about is not carried",
+            "10:00",
+            {"reminders": [medicine("Iron", "after_breakfast")]},
+        ),
+        (
+            "the night before last, left open by yesterday's call",
+            "10:00",
+            {
+                "reminders": [medicine("Metformin", "after_dinner")],
+                **heard(left("Metformin", "dinner", "no answer", -2, -1)),
+            },
         ),
         (
             "medicine taken, and no dose has come round",
