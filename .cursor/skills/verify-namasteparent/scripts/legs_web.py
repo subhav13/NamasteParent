@@ -43,6 +43,12 @@ def zone_near(hour: int) -> str:
     return min(ZONES, key=distance)
 
 
+def zone_at(hour: int) -> str:
+    """A time zone in which it is that hour now, so that a leg's clock is the same at any time."""
+    offset = (hour - datetime.now(timezone.utc).hour + 11) % 24 - 11
+    return f"Etc/GMT{-offset:+d}" if offset else "Etc/GMT"  # the sign is reversed in these names
+
+
 def ago(**delta) -> str:
     return (datetime.now(timezone.utc) - timedelta(**delta)).isoformat()
 
@@ -656,6 +662,141 @@ def family_calls(run, api):
         record.data["db_after"] = api.snapshot()
 
 
+def dose_answers(run, api):
+    """A dose is a medicine, a meal and a day: from the end of one call to the next one's instructions."""
+    with api.leg(run, "api-dose-answers", "prescriptions-and-reminders",
+                 [*BACKEND_LIVE, "saving after a call", "loading what a call knows", "building its instructions"],
+                 [*BACKEND_MOCKED, "Sarvam 105B's reading of the transcript (a fixed answer)",
+                  "the end of the voice session is started by the harness"]) as record:
+        _start(api, record)
+        auth = api.signed_in()
+        api.control("settings", {"SARVAM_LLM_BASE_URL": f"{api.base}/__verify__/sarvam/llm"})
+
+        def family(number: int, hour: int, **medicines) -> dict:
+            """A parent with a confirmed prescription, where it is about `hour` o'clock."""
+            parent = api.parent(name=f"Asha {number}", phone_number=f"+9199999000{number:02}",
+                                timezone=zone_at(hour), takes_medications=False)
+            paper = api.seed("prescriptions", parent_id=parent["id"], kind="prescription",
+                             status="confirmed", draft={})
+            for title, slots in medicines.items():
+                api.seed("care_reminders", parent_id=parent["id"], prescription_id=paper["id"],
+                         kind="medicine", title=title.replace("_", " "), slots=slots,
+                         starts_on="2026-01-01")
+            return parent
+
+        def next_call(parent: dict) -> dict:
+            return api.control(f"next-call/{parent['id']}")
+
+        def told(parent: dict, label: str) -> str:
+            prompt = next_call(parent)["prompt"]
+            return next((line for line in prompt.splitlines() if line.startswith(f"{label}:")), "")
+
+        def heard(parent: dict, *answers) -> dict:
+            """A call in which the model reads these answers, as the family then reads it."""
+            medicines = [dict(zip(("name", "dose", "answer"), answer)) for answer in answers]
+            api.control("note", {"concerns": [], "medicines": medicines})
+            context = next_call(parent)["context"]
+            log = api.seed("call_logs", parent_id=parent["id"], status="in-progress")
+            api.control("finalize", {"call_id": log["id"], "parent": context,
+                                     "transcript": "Assistant: dawai li?\nUser: haan maine dawai le li hai"})
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline:
+                listed = api.call("GET", f"/api/parents/{parent['id']}/logs", headers=auth).json()
+                found = next(call for call in listed if call["id"] == log["id"])
+                if found["status"] == "completed":
+                    return found
+                time.sleep(0.2)
+            raise TimeoutError("the call was not finished")
+
+        def day_row(parent: dict) -> dict:
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                rows = [r for r in api.rows("parent_daily_metrics") if r["parent_id"] == parent["id"]]
+                if rows:
+                    return rows[0]
+                time.sleep(0.2)
+            raise TimeoutError("the day has no row")
+
+        def settled(parent: dict, status: str) -> dict:
+            """The day's row, once it says `status` or a few seconds have passed."""
+            deadline = time.monotonic() + 10
+            while (row := day_row(parent))["raw_report"].get("medicine_status") != status:
+                if time.monotonic() > deadline:
+                    break
+                time.sleep(0.2)
+            return row
+
+        doses = lambda log: [[a["name"], a["answer"]] for a in log["medicine_answers"]]
+
+        # Two medicines after breakfast, one answered (#72), its name spelled a little differently.
+        both = family(1, 10, Metformin=["after_breakfast"], Amlodipine=["after_breakfast"])
+        log = heard(both, ("Medformin", "breakfast", "took it"))
+        record.equal("a name spelled a little differently is the confirmed medicine, and the other has no answer",
+                     doses(log), [["Metformin", "took it"], ["Amlodipine", "no answer"]])
+        record.equal("one of two answered is not 'taken'", log["medicine_status"], "unknown")
+        row = day_row(both)
+        record.equal("and the chart leaves the day open", row["medication_score"], None)
+        asked = told(both, "medicines_to_ask_about")
+        record.check("the next call asks about the other, and not the one answered",
+                     "Amlodipine" in asked and "Metformin" not in asked, asked)
+
+        log = heard(both, ("Amlodipine", "breakfast", "will take it later"))
+        record.check("'later' is not an answer: it is asked again",
+                     "Amlodipine" in told(both, "medicines_to_ask_about"),
+                     told(both, "medicines_to_ask_about"))
+        heard(both, ("Amlodipine", "breakfast", "took it"))
+        row = settled(both, "taken")
+        record.equal("once every dose is answered the day is taken",
+                     (row["raw_report"]["medicine_status"], row["medication_score"]), ("taken", 1.0))
+        record.equal("and nothing is left to ask", told(both, "medicines_to_ask_about"), "")
+
+        # A morning dose taken and an evening one due (#71), with the day's row saying "Medicine taken".
+        twice = family(2, 22, BP_tablet=["after_breakfast", "after_dinner"])
+        today = datetime.now(ZoneInfo(twice["timezone"])).date()
+        api.seed("call_logs", parent_id=twice["id"], status="completed", created_at=ago(hours=12),
+                 extracted_data={"medicine_status": "taken", "medicine_answers": [
+                     {"name": "BP tablet", "dose": "breakfast", "answer": "took it"}]})
+        api.seed("parent_daily_metrics", parent_id=twice["id"], date=today.isoformat(),
+                 coverage_report={"known_today": ["Medicine taken"]}, raw_report={})
+        asked, known = told(twice, "medicines_to_ask_about"), told(twice, "already_known_today")
+        record.check("the evening dose is asked about", "this evening after dinner" in asked, asked)
+        record.check("and the morning one is named as known",
+                     "BP tablet (this morning after breakfast): took it" in known, known)
+        record.check("never 'Medicine taken' beside a request to ask", "Medicine taken" not in known, known)
+
+        # Last night's tablet forgotten, tonight's taken (#75).
+        night = family(3, 22, BP_tablet=["after_dinner"])
+        today = datetime.now(ZoneInfo(night["timezone"])).date()
+        yesterday = (today - timedelta(days=1)).isoformat()
+        forgot = {"name": "BP tablet", "dose": "dinner", "answer": "forgot it"}
+        earlier = api.seed("call_logs", parent_id=night["id"], status="completed",
+                           created_at=ago(hours=12), extracted_data={"medicine_answers": [forgot]})
+        api.seed("parent_daily_metrics", parent_id=night["id"], date=today.isoformat(),
+                 raw_report={"medicine_status": "missed",
+                             "medicine_answers": [forgot | {"day": yesterday}]})
+        listed = api.call("GET", f"/api/parents/{night['id']}/logs", headers=auth).json()
+        record.equal("a call saved without days is given them when read",
+                     [a["day"] for c in listed if c["id"] == earlier["id"] for a in c["medicine_answers"]],
+                     [yesterday])
+        record.check("a forgotten dose is not asked again, and tonight's is",
+                     "this evening after dinner" in told(night, "medicines_to_ask_about")
+                     and "last night" not in told(night, "medicines_to_ask_about"),
+                     told(night, "medicines_to_ask_about"))
+        heard(night, ("BP tablet", "dinner", "took it"))
+        row = settled(night, "partial")
+        record.equal("last night's forgotten tablet is still there, beside tonight's",
+                     [[a["day"], a["answer"]] for a in row["raw_report"]["medicine_answers"]],
+                     [[yesterday, "forgot it"], [today.isoformat(), "took it"]])
+        record.equal("and the day's score says one of two", row["medication_score"], 0.5)
+
+        # Two confirmed names as close as each other (#66 must not make #51 worse).
+        close = family(4, 10, Losar=["after_breakfast"], Losac=["after_breakfast"])
+        log = heard(close, ("Losat", "breakfast", "took it"))
+        record.equal("two confirmed names as close as each other: neither is matched",
+                     sorted(doses(log)), [["Losac", "no answer"], ["Losar", "no answer"], ["Losat", "took it"]])
+        record.data["db_after"] = {"metrics": api.rows("parent_daily_metrics")}
+
+
 CALL_112 = "If this is happening now, call 112."
 KNEE, CHEST = "knee pain since yesterday", "chest pain"
 SAID = "\n".join([
@@ -860,14 +1001,16 @@ def care_brief(run, api, ui):
     with leg(run, "ui-care-brief", "dashboard-family-status", UI_LIVE, UI_MOCKED) as record:
         _start(api, record)
         ui.fresh()
-        parent = api.parent(language="ta-IN")
+        parent = api.parent(language="ta-IN", takes_medications=True)
         for when, worries, summary in (
             (ago(days=1, hours=1), ["knee pain"], "Knee pain since the morning."),
             (ago(hours=1), ["knee pain", "a cough"],
              "Takes Amlodipine 5 mg. Says to ring the neighbour on +91 99999 00002."),
         ):
             api.seed("call_logs", parent_id=parent["id"], status="completed", created_at=when,
-                     summary=summary, extracted_data={"concerns": worries, "breakfast_items": ["idli"]})
+                     summary=summary, extracted_data={"concerns": worries, "breakfast_items": ["idli"]} | (
+                         {"medicine_answers": [{"name": "Amlodipine", "dose": "breakfast", "answer": "no answer"}]}
+                         if "a cough" in worries else {}))
         record.data["db_before"] = api.snapshot()
         ui.dashboard()
         region = ui.open_parent("Asha")
@@ -877,6 +1020,9 @@ def care_brief(run, api, ui):
         record.equal("and is not called recurring",
                      card.get_by_text(re.compile(r"cough.*(running|of the last)", re.I)).count(), 0)
         week = region.get_by_role("region", name="Seven days at a glance")
+        ui.sees(record, "a dose asked about and not answered is not known",
+                week.get_by_role("cell", name="not known"))
+        ui.sees(record, "and the call says which", region.get_by_text("no answer about Amlodipine"))
         record.equal("five days without a call say so, and nothing else",
                      week.get_by_role("row").filter(has_text="no call").count(), 5)
         card.get_by_role("button", name="Say it in Tamil").first.click()
@@ -902,6 +1048,27 @@ def care_brief(run, api, ui):
         width = ui.page.evaluate("document.documentElement.scrollWidth")
         record.check("fits a phone without sideways scrolling", width <= 360, width)
         ui.shot(record, "care-phone")
+
+        # The history cannot be loaded: the button to call is still there, and still counts (#81).
+        ui.page.set_viewport_size({"width": 1280, "height": 900})
+        api.restore()
+        parent = api.parent(language="ta-IN")
+        ui.page.route("**/api/parents/*/logs*", lambda route: route.fulfill(
+            status=503, content_type="application/json", body='{"detail": "The history is not available."}'))
+        ui.dashboard()
+        card = ui.open_parent("Asha").get_by_role("region", name="Call Asha")
+        ui.sees(record, "without its history the card says why it has no reasons",
+                card.get_by_text("Their call history could not be loaded"))
+        dial = card.get_by_role("link", name="Call Asha yourself")
+        record.equal("and still dials", dial.get_attribute("href", timeout=5000) if dial.count() else None,
+                     "tel:+919999900001")
+        record.equal("without saying there was no check-in",
+                     card.get_by_text("no completed check-in").count(), 0)
+        if card.count():
+            card.get_by_role("button", name="We talked today").click()
+        ui.sees(record, "and a call of your own is still counted", card.get_by_text("You talked on 1 day this week."))
+        ui.shot(record, "care-without-history")
+        ui.page.unroute("**/api/parents/*/logs*")
         record.check("no request left this machine", not ui.blocked, sorted(set(ui.blocked)))
         record.data["db_after"] = api.snapshot()
 
@@ -1653,6 +1820,6 @@ def judge_demo(run, api, ui):
 
 
 API_LEGS += [older_database_upgrade, choose_languages, translate, prescriptions]
-API_LEGS += [family_calls, note_evidence]
+API_LEGS += [family_calls, note_evidence, dose_answers]
 UI_LEGS = [status_today, status_stale, care_brief, care_truth, add_parent, change_schedule, check_in_now,
            register_and_sign_in, languages_in_the_browser, prescription_in_the_browser, judge_demo]

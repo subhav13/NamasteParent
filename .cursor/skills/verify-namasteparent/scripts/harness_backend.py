@@ -8,6 +8,7 @@ Document AI endpoints, and with `--db d1` a local server in place of Cloudflare 
 
 import argparse
 import asyncio
+import importlib.util
 import json
 import os
 import re
@@ -86,10 +87,21 @@ from app.db.query import COLUMNS, DatabaseError, Query, Statement, decode  # noq
 from app.security import passwords  # noqa: E402
 from app.services import auth_service, call_manager, local_scheduler, post_call  # noqa: E402
 from app.services import summarize  # noqa: E402
+from app.voice import prompts  # noqa: E402
 from app.services.sarvam_translate import MODES  # noqa: E402
 from config import settings  # noqa: E402
 from main import app  # noqa: E402
 
+def _real_voice_agent():
+    """The voice agent's own module, beside the stand-in above, for what it loads of a parent."""
+    path = Path(__file__).parents[4] / "backend/app/voice/agent.py"
+    spec = importlib.util.spec_from_file_location("verify_voice_agent", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+voice_agent = _real_voice_agent()
 DIALS: list[dict] = []
 FINISHING: set[asyncio.Task] = set()
 KEYS = {"user_credentials": "user_id", "parent_dynamic_memory": "parent_id"}
@@ -106,7 +118,7 @@ DOCUMENT_ANSWER = {"status": 200, "job": "completed"}
 # What the Decisions model was asked, how it answers each worry, and how it fails.
 DECISIONS: list[dict] = []
 DECIDING = {"answers": {}, "status": 200, "raw": None}
-NOTE = {"concerns": []}  # what the stand-in for Sarvam 105B writes of a call
+NOTE = {"concerns": [], "medicines": []}  # what the stand-in for Sarvam 105B writes of a call
 READ = json.loads((Path(__file__).parent / "read_document.json").read_text())
 LISTS = json.loads(
     (Path(__file__).parents[4] / "backend/tests/fixtures/sarvam_lists.json").read_text()
@@ -370,7 +382,9 @@ async def sarvam_llm(body: dict = Body(...)) -> dict:
     """Stands where Sarvam 105B does after a call: the note a leg asked for, or a memory."""
     if body["response_format"]["json_schema"]["name"] == summarize.ExtractedReport.__name__:
         written = summarize.ExtractedReport(
-            medicines=[], summary="Asha has said what she feels today.", concerns=NOTE["concerns"]
+            medicines=NOTE["medicines"],
+            summary="Asha has said what she feels today.",
+            concerns=NOTE["concerns"],
         ).model_dump_json()
     else:
         written = json.dumps({"context": "Asha had a call."})
@@ -381,6 +395,13 @@ async def sarvam_llm(body: dict = Body(...)) -> dict:
 async def note(changes: dict = Body(...)) -> dict:
     NOTE.update(changes)
     return NOTE
+
+
+@app.post("/__verify__/next-call/{parent_id}")
+async def next_call(parent_id: str) -> dict:
+    """What the next call to them would know and be told, loaded as the voice agent loads it."""
+    context = await voice_agent._load_parent_context(parent_id)
+    return {"context": context, "prompt": prompts.build_system_prompt(context)}
 
 
 @app.post("/__verify__/sarvam/decisions")

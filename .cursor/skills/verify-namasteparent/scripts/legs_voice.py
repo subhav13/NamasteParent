@@ -235,7 +235,8 @@ async def call_plan_leg() -> None:
                       slots=["after_breakfast", "after_dinner"])
             morning_call = (datetime.now(timezone.utc) - timedelta(hours=12)).isoformat()
             await add("call_logs", id="earlier", parent_id="evening", status="completed",
-                      created_at=morning_call, extracted_data={"medicine_status": "taken"})
+                      created_at=morning_call, extracted_data={"medicine_status": "taken", "medicine_answers": [
+                          {"name": "Metformin", "dose": "breakfast", "answer": "took it"}]})
 
             early = await told_to_the_model(await agent._load_parent_context("morning"))
             record.check("a meal that is due is asked about", "breakfast (due)" in early)
