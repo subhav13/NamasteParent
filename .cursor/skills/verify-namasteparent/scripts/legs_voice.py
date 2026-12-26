@@ -275,8 +275,10 @@ async def call_plan_leg() -> None:
             record.equal("breakfast stays", note.get("breakfast_items"), ["poha"])
             record.equal('a lunch is not "skipped" at half past ten', note.get("skipped_meals"), [])
             record.equal("nor a dinner eaten", note.get("dinner_items"), [])
-            record.equal("a forgotten dose is drawn as 0, not left blank",
-                         [row["medication_score"] for row in rows], [0.0])
+            # At half past ten a forgotten lunch is yesterday's: it is drawn there, and today is left open.
+            rows.sort(key=lambda row: row["date"])
+            record.equal("a forgotten dose is drawn as 0 on its own day, not left blank",
+                         [row["medication_score"] for row in rows], [0.0, None])
             record.equal("and saved as missed, which is what the headline reads",
                          note.get("medicine_status"), "missed")
             record.equal("the vitality score counts it", note.get("vitality_score"), 70)

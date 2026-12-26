@@ -943,6 +943,8 @@ def care_truth(run, api, ui):
             region = ui.open_parent("Asha")
             card = region.get_by_role("region", name=re.compile("^Call Asha"))
             card.get_by_text(re.compile("^You talked on")).wait_for()
+            # The card is drawn before the history arrives, and the week only after it (#81).
+            region.get_by_role("region", name="Seven days at a glance").wait_for()
             return parent, region, card
 
         def green(cell) -> bool:
