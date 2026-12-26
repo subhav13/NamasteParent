@@ -11,7 +11,7 @@ import { styles } from "../ui/styles";
  * A recorded call with each turn shown as it is heard. Nothing is downloaded, sound or words,
  * until the visitor presses play.
  */
-export function CaptionedCall({ callKey, label }: { callKey: string; label: string }) {
+export function CaptionedCall({ callKey, label, compact = false }: { callKey: string; label: string; compact?: boolean }) {
   const audio = useRef<HTMLAudioElement>(null);
   const [recording, setRecording] = useState<CaptionedRecording | null>(null);
   const [current, setCurrent] = useState(0);
@@ -46,9 +46,10 @@ export function CaptionedCall({ callKey, label }: { callKey: string; label: stri
   const line = lines[current];
 
   return (
-    <div className="space-y-3">
+    // Compact, it is a button in a row of others until it is pressed.
+    <div className={compact && !started ? "contents" : "w-full space-y-3"}>
       {!started && (
-        <button type="button" className={`${styles.primary} w-full`} onClick={start}>
+        <button type="button" className={compact ? styles.beside : `${styles.primary} w-full`} onClick={start}>
           <Play size={18} aria-hidden="true" /> {label}
         </button>
       )}

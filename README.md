@@ -13,32 +13,48 @@ their own language, mixed with English as they normally would. The point is your
    language.
 5. **Your call.** You ring them yourself. The app counts your calls against a weekly goal, not its own.
 
-![The demo's dashboard: Sunita forgot a tablet and has had knee pain two days running, each with a first sentence to say](docs/images/dashboard.png)
+<p>
+  <img src="docs/images/card.png" alt="The demo's last step: Basanti forgot her Amlodipine. The first thing to say is Asha's own question in Odia, with a button to hear it, and your own calls are counted below" width="300">
+  <img src="docs/images/moment.png" alt="The demo's first step after the call has played: Asha's question, Basanti's answer as Saaras wrote it, the sentence check, the reply, and the missed dose in the note" width="300">
+</p>
 
 Built for the Sarvam Year-End Hackathon, Resolution 06: *Call Family More*. It works in **10 Indian languages**
 and uses **7 Sarvam AI products** (two of them not yet tried live), with Piopiy for the phone line.
 
 ## Try the demo
 
-The landing page plays a whole call with captions in one click. **Try the live demo** then tells one story in
-six steps, in about two minutes: a clue in a check-in note, the prescription, your own confirmation, what the
-next call will be told, the recorded call, and the card to ring about. Then the whole dashboard is yours. There
-is no account, key or phone; it runs in your browser and asks no server for anything. From a fresh clone:
+The landing page is the demo's first step. One tap plays 22 seconds of a recorded call: Asha asks Basanti about
+a tablet by name, Basanti says she forgot it, and Asha says to ask the doctor first. While it plays you see who
+is at work (Saaras writing, Sarvam 105B and the sentence check, Bulbul speaking), and **What if it says the wrong
+thing?** swaps in a real slip from a test call, so you can watch the check stop it. Then:
+
+1. **How did she know?** The prescription beside what Document AI read. Change a time and see what Asha will ask,
+   then confirm.
+2. **What reached Ananya.** The check-in note, in any of 11 languages.
+3. **Your turn.** The first thing to say, in Odia, to hear and say aloud, and the week that counts your call.
+
+The four steps take **about 114 seconds**: every word on screen at 238 words a minute, plus 26 seconds of sound.
+Captions are read while their turn plays and are not counted again. `npm test` draws each step and measures
+this, and fails above 120 seconds, or if more than 40 words come before the first play button.
+
+Then the whole dashboard is yours. There is no account, key or phone; it runs in your browser and asks no server
+for anything. From a fresh clone:
 
 ```bash
-cd frontend && npm ci && npm run dev      # then http://localhost:3000/demo
+cd frontend && npm ci && npm run dev      # then http://localhost:3000
 ```
 
-<img src="docs/images/card.png" alt="Call Basanti about this: a forgotten tablet, the first thing to say, and the family's own calls counted" width="320">
+![The demo's dashboard: Sunita forgot a tablet and has had knee pain two days running, each with a first sentence to say](docs/images/dashboard.png)
 
 The three people are invented. The calls, notes and translations are unedited Sarvam output, mistakes included.
 What the app makes of them (which meals count, the scores on the charts) is worked out by the app's own rules.
+The 22 seconds are cut from the recording of the whole call (`scripts/cut_moment.py`): nothing is spoken again.
 Ours, and labelled where they show: the English under each recorded turn (not checked by a fluent speaker), the
 answers about each dose in two calls made before the app saved them, the line quoted under each of Sunita's
 worries and her line for the family (picked by hand: the model that picks them has not been run), and the days
-the family already rang. Beside the recorded call, "How it
-works" shows the requests this code sends each Sarvam product, captured on local stand-ins, and "Slips we
-caught" shows real replies the sentence check would now replace.
+the family already rang. Folded under **For engineers** in the first step are the requests this code sends each
+Sarvam product, captured on local stand-ins, what happens when each fails, and replies from recorded calls that
+the sentence check would now replace.
 
 ![A prescription as Sarvam read it, waiting for the family to check and confirm it](docs/images/prescription.png)
 
@@ -289,7 +305,8 @@ npx wrangler pages deploy out
 
 Or connect the repository in the Cloudflare dashboard: root directory `frontend`, build command
 `npm run build`, output directory `out`, and `NEXT_PUBLIC_API_URL` as a build variable. Then set the backend's
-`CORS_ORIGINS` to the Pages address.
+`CORS_ORIGINS` to the Pages address. Built without `NEXT_PUBLIC_API_URL`, the site is the demo alone: it offers
+"Run your own copy" where it would offer a sign-in.
 
 **Backend behind a Tunnel.** The backend keeps a live connection for calls, so it runs on your own machine or
 server rather than on Pages. A [named tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/local-management/create-local-tunnel/)
@@ -359,9 +376,10 @@ CI runs all of this on every pull request.
   language it was uneven, and sometimes came back as Hindi in Latin letters.
 - The dashboard's own labels and status messages are in English.
 - The first sentences held in a parent's language are machine translated and no fluent speaker has checked them, and
-  the card says so. The Kannada knee-and-stairs one is left out until a speaker writes it.
-  The demo has no server, so it shows only English where a visitor's own changes to the sample prescription call
-  for a sentence it does not hold. English letters have not been tried on the real service.
+  the card says so. The Kannada knee-and-stairs one is left out until a speaker writes it. English letters have
+  not been tried on the real service.
+- The demo's recorded call was made with the sample prescription confirmed as it was read. Confirm something else
+  and the demo does not show that call's card: it offers to take the sample as recorded instead.
 - What to call about is worked out by rules over the English note. About a dozen kinds of worry are matched by
   keyword, and so are the urgent ones: a worry worded another way is shown as the note has it, may not be joined
   with the day before, and may not be marked urgent. It can only be as right as the note.

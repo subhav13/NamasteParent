@@ -40,6 +40,7 @@ from app.services.metrics_service import (  # noqa: E402
 
 DATA = ROOT / "frontend" / "src" / "lib" / "demo" / "data.json"
 SOUNDS = ROOT / "frontend" / "public" / "demo"
+MOMENT = ROOT / "frontend" / "src" / "lib" / "demo" / "moment.json"
 DAY = date(2027, 1, 4)  # any day: only the time of a call matters to the rules
 # The parts of a note that the clock can take out.
 SETTLED = ("breakfast_items", "lunch_items", "dinner_items", "skipped_meals")
@@ -178,6 +179,26 @@ def asked_problems(person: dict) -> list[str]:
     return problems
 
 
+def moment_problems(person: dict) -> list[str]:
+    """The stretch of a call that the first step plays is cut from the recording there is now."""
+    moment = json.loads(MOMENT.read_text(encoding="utf-8"))
+    call = next((c for c in person["calls"] if c["key"] == moment["call"]), None)
+    if not call:
+        return []
+    problems = [
+        f"{MOMENT.name}: {name} has changed since it was cut. Run scripts/cut_moment.py."
+        for name, wanted in ((f"{moment['call']}.m4a", "recording_sha256"), (f"{moment['call']}-moment.m4a", "sha256"))
+        if hashlib.sha256((SOUNDS / name).read_bytes()).hexdigest() != moment[wanted]
+    ]
+    spans = call["captions"]["spans"]
+    first, last = moment["turns"][0], moment["turns"][-1]
+    before = spans[first - 1][1] if first else 0
+    after = spans[last + 1][0] if last + 1 < len(spans) else float("inf")
+    if not (before < moment["from"] <= spans[first][0] and spans[last][1] <= moment["to"] < after):
+        problems.append(f"{MOMENT.name}: the cut must hold turns {first} to {last}, and no other turn")
+    return problems
+
+
 CHOOSERS = ("hand", "sarvam-prism", "clef")
 
 
@@ -216,7 +237,7 @@ def main(check: bool) -> int:
     problems = [
         problem
         for person in data["people"]
-        for find in (story_problems, caption_problems, asked_problems, quote_problems)
+        for find in (story_problems, caption_problems, moment_problems, asked_problems, quote_problems)
         for problem in find(person)
     ]
 

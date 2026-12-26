@@ -2,10 +2,11 @@ import { captionedRecording, replyWaits } from "@/lib/demo/captions";
 import data from "@/lib/demo/data.json";
 import { QUOTES_BY_HAND } from "@/lib/demo/server";
 import trace from "@/lib/demo/trace.json";
+import { REPOSITORY_URL } from "@/lib/hosting";
 import { htmlLang } from "@/lib/translation";
 import { styles } from "../ui/styles";
 
-const CODE = "https://github.com/subhav13/NamasteParent/blob/main/backend/app/";
+const CODE = `${REPOSITORY_URL}/blob/main/backend/app/`;
 
 const basanti = data.people.find((person) => person.id === "basanti")!;
 const call = basanti.calls.find((candidate) => candidate.key === trace.call)!;
@@ -106,7 +107,7 @@ export function Pipeline() {
 
   return (
     <section aria-labelledby="how-it-works" className="space-y-3">
-      <h3 id="how-it-works" className="text-xl font-extrabold text-brand-navy">How it works</h3>
+      <h3 id="how-it-works" className="text-lg font-extrabold text-brand-navy">What each Sarvam product was sent</h3>
       <p className="text-sm text-slate-700">
         On this call Asha&apos;s {waits.length} replies began {Math.min(...waits).toFixed(1)} to {Math.max(...waits).toFixed(1)} seconds
         after Basanti&apos;s last word, measured on the recording, with three Sarvam services in a row in that time.

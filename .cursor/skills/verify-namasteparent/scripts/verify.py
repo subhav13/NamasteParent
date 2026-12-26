@@ -104,13 +104,13 @@ def wait_for(url: str, seconds: float, processes: list[dict]) -> bool:
     return False
 
 
-def build_dashboard(run: Path, scratch: Path, api: str, env: dict) -> bool:
+def build_dashboard(run: Path, scratch: Path, api: str, env: dict, log_name: str = "build") -> bool:
     """`next build` writes frontend/out; it is moved aside, and any earlier one put back."""
     out, earlier = REPO / "frontend" / "out", scratch / "earlier-out"
     if out.exists():
         shutil.move(out, earlier)
     try:
-        with (run / "logs" / "build.log").open("w") as log:
+        with (run / "logs" / f"{log_name}.log").open("w") as log:
             code = subprocess.run(
                 ["npm", "run", "build"], cwd=REPO / "frontend", stdout=log,
                 stderr=subprocess.STDOUT, timeout=600,
@@ -123,7 +123,7 @@ def build_dashboard(run: Path, scratch: Path, api: str, env: dict) -> bool:
             shutil.rmtree(out, ignore_errors=True)  # only ever this build's own leftovers
             shutil.move(earlier, out)
     ledger(run, "launch", "npm run build (static export)", code, "ok" if code == 0 else "fail",
-           "logs/build.log")
+           f"logs/{log_name}.log")
     return code == 0
 
 
@@ -286,7 +286,7 @@ def drive(names: list[str]) -> bool:
         ("ui-care-truth", status),
         ("ui-add-parent", family), ("ui-change-schedule", family), ("ui-check-in-now", family),
         ("ui-register-and-sign-in", accounts), ("ui-languages-and-translate", translation),
-        ("ui-prescription", documents), ("ui-judge-demo", "judge-demo")],
+        ("ui-prescription", documents), ("ui-judge-demo", "judge-demo"), ("ui-no-server", "judge-demo")],
         strict=True))
 
     known = {n for pair in (*api_names.values(), *ui_names.values()) for n in pair}
@@ -310,6 +310,8 @@ def drive(names: list[str]) -> bool:
 
         with sync_playwright() as playwright:
             ui = legs_web.Browser(playwright, state["web"], run)
+            base = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "TMPDIR") if k in os.environ}
+            ui.build_without_server = lambda folder: build_dashboard(run, folder, "", base, "build-no-server")
             for function in chosen:
                 function(run, api, ui)
             ui.browser.close()

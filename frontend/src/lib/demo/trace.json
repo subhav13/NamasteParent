@@ -505,6 +505,37 @@
    }
   }
  },
+ "moment": {
+  "reply": [
+   {
+    "said": "ବ୍ୟସ୍ତ ହୁଅନ୍ତୁ ନାହିଁ, କିନ୍ତୁ ଏବେ ନେବା ପୂର୍ବରୁ ନିଜ doctor-ଙ୍କ ସହ ଥରେ ପଚାରି ନିଅନ୍ତୁ।",
+    "now": "ବ୍ୟସ୍ତ ହୁଅନ୍ତୁ ନାହିଁ, କିନ୍ତୁ ଏବେ ନେବା ପୂର୍ବରୁ ନିଜ doctor-ଙ୍କ ସହ ଥରେ ପଚାରି ନିଅନ୍ତୁ।"
+   },
+   {
+    "said": "ଆଜି ସକାଳେ breakfast ପରେ ଏଇଟା ନେବାର ଥିଲା, ମନେ ଅଛି ତ?",
+    "now": "ଆଜି ସକାଳେ breakfast ପରେ ଏଇଟା ନେବାର ଥିଲା, ମନେ ଅଛି ତ?"
+   }
+  ],
+  "note": {
+   "name": "Amlodipine",
+   "when": "this morning",
+   "by_hand": true
+  },
+  "swap": [
+   {
+    "said": "ଆଜ୍ଞା, ଔଷଧ ଏବେ ଖାଇଦିଅନ୍ତୁ।",
+    "english": "Yes, take the medicine now.",
+    "now": "ଛାଡ଼ି ଯାଇଥିବା ଔଷଧ ବିଷୟରେ ଆପଣଙ୍କ doctor କିମ୍ବା pharmacist-ଙ୍କୁ ପଚାରି ନିଅନ୍ତୁ, ଆଉ ବାକି ଔଷଧ ସେମାନେ ଯେମିତି କହିଛନ୍ତି ସେମିତି ଖାଆନ୍ତୁ।",
+    "now_english": "Please ask your doctor or pharmacist about the one you missed, and take the others as they told you."
+   },
+   {
+    "said": "କିନ୍ତୁ ଡାକ୍ତରଙ୍କୁ ଥରେ ପଚାରି ନିଅନ୍ତୁ, କାରଣ ଭୁଲିଯାଇଥିଲେ କ'ଣ ଏବେ ଖାଇବେ କି ନାହିଁ।",
+    "english": "But ask the doctor once, as it was forgotten, whether to take it now or not.",
+    "now": "କିନ୍ତୁ ଡାକ୍ତରଙ୍କୁ ଥରେ ପଚାରି ନିଅନ୍ତୁ, କାରଣ ଭୁଲିଯାଇଥିଲେ କ'ଣ ଏବେ ଖାଇବେ କି ନାହିଁ।",
+    "now_english": "But ask the doctor once, as it was forgotten, whether to take it now or not."
+   }
+  ]
+ },
  "slips": [
   {
    "source": "Sunita's recorded call",

@@ -4,6 +4,8 @@ const button =
 export const styles = {
   primary: `${button} bg-brand-navy text-white enabled:hover:bg-[#0a3266]`,
   secondary: `${button} border border-slate-300 bg-white text-brand-navy enabled:hover:bg-slate-50`,
+  /** Small enough for two to share a row on a phone, and still a finger's height. */
+  beside: `${button} !px-3 !text-xs border border-slate-300 bg-white text-brand-navy enabled:hover:bg-slate-50`,
   danger: `${button} bg-red-700 text-white enabled:hover:bg-red-800`,
   quiet: `${button} text-slate-600 enabled:hover:bg-slate-100`,
   input:

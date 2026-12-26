@@ -3,6 +3,11 @@
 import io
 import json
 import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -1911,18 +1916,42 @@ def prescription_in_the_browser(run, api, ui):
         record.data["db_after"] = api.snapshot()
 
 
-def _demo_story(ui, record, sounds: list) -> bool:
-    """From the landing page through all six steps, on a small phone. False if it could not start."""
-    page = ui.page
-    trace = json.loads((_REPOSITORY / "frontend/src/lib/demo/trace.json").read_text(encoding="utf-8"))
-    button = lambda name: page.get_by_role("button", name=name, exact=True)
-    told = page.get_by_role("region", name="What Asha is told")
-    playing = "() => { const a = document.querySelector('audio'); return !!a && !a.paused && a.currentTime > 0.5 }"
+def _clip(label: str) -> str:
+    """The page's script for the player of that name."""
+    return f"document.querySelector('audio[aria-label=\"{label}\"]')"
 
-    def plays(name: str, label: str):
-        button(label).click()
+
+def _checks_of_the_demo(record) -> None:
+    """The two checks CI also runs: the two minutes, and that the demo's verdicts are the check's."""
+    budget = subprocess.run(["npx", "tsx", "--test", "src/lib/budget.test.ts"], cwd=_REPOSITORY / "frontend",
+                            capture_output=True, text=True, timeout=180)
+    measured = [line.lstrip("# ") for line in budget.stdout.splitlines() if "demo budget:" in line]
+    record.check("the story fits its two minutes, by the test CI runs", budget.returncode == 0,
+                 measured[0] if measured else budget.stdout[-600:])
+    trace = subprocess.run([sys.executable, str(_REPOSITORY / "scripts/build_demo_trace.py"), "--check"],
+                           cwd=_REPOSITORY, capture_output=True, text=True, timeout=180)
+    record.check("the demo's verdicts are what the sentence check gives today", trace.returncode == 0,
+                 trace.stderr[-300:])
+
+
+def _demo_story(ui, record, sounds: list) -> bool:
+    """From the landing page through all four steps, on a small phone. False if it could not start."""
+    page = ui.page
+    demo = _REPOSITORY / "frontend/src/lib/demo"
+    trace = json.loads((demo / "trace.json").read_text(encoding="utf-8"))
+    moment = json.loads((demo / "moment.json").read_text(encoding="utf-8"))
+    button = lambda name: page.get_by_role("button", name=name, exact=True)
+    play_moment = lambda: page.get_by_role("button", name=re.compile("^Play the moment"))
+    main = page.locator("main")
+    stages = page.get_by_role("list", name="Inside the call")
+    reply = trace["moment"]["reply"]
+    stopped = lambda sentences: sum(s["said"] != s["now"] for s in sentences)
+    verdict = lambda count: f"stopped {count} sentence{'' if count == 1 else 's'}" if count else "passed"
+
+    def playing(name: str, label: str, after: float = 0.5):
         try:
-            page.wait_for_function(playing, timeout=15_000)
+            page.wait_for_function(
+                f"() => {{ const a = {_clip(label)}; return !!a && !a.paused && a.currentTime > {after} }}", timeout=15_000)
             record.check(name, True)
         except Exception as error:
             record.check(name, False, type(error).__name__)
@@ -1936,70 +1965,112 @@ def _demo_story(ui, record, sounds: list) -> bool:
         ui.sees(record, f"reaches '{title}'", page.get_by_role("heading", level=1, name=title))
         width = page.evaluate("document.documentElement.scrollWidth")
         record.check(f"'{title}' fits a phone without sideways scrolling", width <= 360, width)
+        record.equal(f"'{title}' has both the whole call and the dashboard in reach",
+                     (button("Play the whole call").count(), page.get_by_role("link", name="Go to the dashboard").count()),
+                     (1, 1))
 
     record.check("the landing page opens", page.goto(f"{ui.web}/").ok)
     record.equal("the landing page downloads no sound by itself", sounds, [])
-    plays("one click plays a call", "Play the call, with captions")
-    ui.sees(record, "with its words in step", page.get_by_role("figure").get_by_text("calling for Ananya"))
-
-    page.get_by_role("link", name="Try the live demo").first.click()
     try:
-        button("See the prescription").wait_for(timeout=10_000)
+        play_moment().click(timeout=10_000)
     except Exception as error:
-        record.check("one click from the landing page to the story", False, type(error).__name__)
+        record.check("one click plays the moment", False, type(error).__name__)
         return False
-    on("A clue")
+    playing("one click plays the moment", "The moment")
+    record.equal("and only its own stretch of the call is fetched",
+                 sorted({url.rsplit("/", 1)[1] for url in sounds}), [f"{moment['call']}-moment.m4a"])
+    ui.sees(record, "who is at work is shown as it plays", stages.get_by_text("Bulbul asks"))
+    button("Pause").click()
+    record.check("it can be paused", page.evaluate(f"{_clip('The moment')}.paused"))
+    button("Play on").click()
+    record.equal("nothing is in the note before the reply ends",
+                 stages.get_by_text("this morning: forgot").count(), 0)
+    try:
+        stages.get_by_text("I have not taken that one yet").wait_for(timeout=20_000)
+        record.check("her words arrive when she says them", True)
+    except Exception as error:
+        record.check("her words arrive when she says them", False, type(error).__name__)
+    try:
+        stages.get_by_text("Amlodipine, this morning: forgot").wait_for(timeout=40_000)
+        record.check("the missed dose drops into the note when the reply ends", True,
+                     page.evaluate(f"{_clip('The moment')}.currentTime"))
+    except Exception as error:
+        record.check("the missed dose drops into the note when the reply ends", False, type(error).__name__)
+    record.check("the timeline's verdict is the check's",
+                 f"Sentence check {verdict(stopped(reply))}" in stages.inner_text(), stages.inner_text())
+    ui.shot(record, "demo-moment")
+    button("What if it says the wrong thing?").click()
+    said = stages.inner_text()
+    record.check("a slip swapped in is stopped, and the fixed line takes its place",
+                 f"Sentence check {verdict(stopped(trace['moment']['swap']))}" in said
+                 and trace["moment"]["swap"][0]["now"] in said, said)
+    record.equal("and nothing swapped in is given a voice", stages.get_by_role("button", name="Hear it").count(), 0)
+    ui.shot(record, "demo-wrong-thing")
+    button("Back to what Asha said").click()
+    page.get_by_text("For engineers").click()
+    ui.sees(record, "the requests and the code are folded under For engineers",
+            page.get_by_text("The request our code sends"))
+    page.get_by_text("For engineers").click()
+
+    button("Play the whole call").click()
+    playing("the whole call is one tap away", "Play the whole call")
+    record.check("and one sound plays at a time", page.evaluate(f"{_clip('The moment')}.paused"))
+
+    page.get_by_role("link", name="How did she know?").click()
+    on("How did she know?")
     ui.sees(record, "says that the people are invented", page.get_by_text("are invented"))
-    ui.sees(record, "the first note has the clue", page.locator("main article").get_by_text("new medicine"))
-    record.equal("no call names a medicine before it is confirmed",
-                 [m for m in ("Metformin", "Amlodipine") if m in page.locator("main").inner_text()], [])
-    press("See the prescription")
-    on("The paper")
-    record.equal("a keyboard is taken to the new step", page.evaluate("document.activeElement.tagName"), "H1")
     ui.sees(record, "shows the page that was read", page.get_by_role("img", name=re.compile("sample")))
     ui.sees(record, "and where the reading was not sure", page.get_by_text("Not sure of the frequency"))
-    press("Check it yourself")
-    on("You decide")
-    press("This is right, confirm")
-    on("What Asha will be told")
-    record.check("she is told what the server would tell her",
-                 "; ".join(trace["asked_about"]) in told.inner_text(), told.inner_text())
-    record.check("no meal is due at 9:45", "breakfast, lunch, dinner" in told.inner_text(), told.inner_text())
-    button("A call at 14:30").click()
-    record.check("two meals are by 14:30", "breakfast (due), lunch (due)" in told.inner_text(), told.inner_text())
-    ui.shot(record, "demo-told")
+    asks = page.get_by_text("Asha will ask about")
+    ui.sees(record, "what Asha will ask is shown before confirming", asks)
+    record.check("what Asha will ask is what the recording asked",
+                 " and ".join(trace["asked_about"]) in asks.inner_text(), asks.inner_text())
+    amlodipine = page.get_by_role("list", name="What was read").get_by_label("Amlodipine")
+    amlodipine.select_option("")
+    record.check("a change shows at once in what she will ask", "Amlodipine" not in asks.inner_text(), asks.inner_text())
+    ui.shot(record, "demo-paper")
 
-    press("Back")
-    amlodipine = page.get_by_role("group", name="Medicine 2").get_by_label("After breakfast")
-    amlodipine.uncheck()
     press("This is right, confirm")
-    on("What Asha will be told")
-    record.check("a medicine switched off is not asked about", "Amlodipine" not in told.inner_text(), told.inner_text())
-    press("Hear the call")
-    ui.sees(record, "and the recording says it was made otherwise", page.get_by_text("You confirmed something else"))
-    press("Back")
-    press("Back")
-    amlodipine.check()
+    on("What reached Ananya")
+    record.equal("a keyboard is taken to the new step", page.evaluate("document.activeElement.tagName"), "H1")
+    ui.sees(record, "a confirmation the recording was not made with is said so",
+            page.get_by_text("You confirmed something else"))
+    press("Your turn")
+    on("Your turn")
+    text = main.inner_text()
+    record.check("a medicine left out is not 'forgotten'",
+                 "You confirmed something else" in text and "Forgot Amlodipine" not in text, text)
+    page.get_by_role("link", name="Go to the dashboard").click()
+    region = ui.open_parent("Basanti")
+    region.locator("li > article").first.wait_for()  # the card is read from the history
+    record.check("nor on the dashboard", "Forgot Amlodipine" not in region.inner_text(), region.inner_text()[:600])
+    region.get_by_role("button", name="Medicines", exact=True).click()
+    ui.sees(record, "which offers the recording's medicines instead",
+            region.get_by_role("button", name="Use both, as recorded"))
+
+    page.get_by_role("link", name="Follow the story").click()
+    page.get_by_role("button", name="How did she know?").click()
     press("This is right, confirm")
-    press("Hear the call")
-    on("The call")
-    record.equal("with both confirmed, it matches", page.get_by_text("You confirmed something else").count(), 0)
-    plays("the call is heard", "Play Basanti's call")
-    ui.sees(record, "how it works is shown", page.get_by_role("heading", name="How it works"))
-    ui.sees(record, "and the slips that were caught", page.get_by_role("heading", name="Slips we caught"))
-    ui.shot(record, "demo-call")
+    on("What reached Ananya")
+    press("Use both, as recorded")
+    try:
+        page.get_by_text("You confirmed something else").wait_for(state="hidden", timeout=15_000)
+        record.check("both can be taken up as recorded", True)
+    except Exception as error:
+        record.check("both can be taken up as recorded", False, type(error).__name__)
+    page.get_by_role("button", name=re.compile("^Hindi")).click()
+    ui.sees(record, "the note is read in Hindi", page.locator('main p[lang="hi-IN"]'))
+    ui.shot(record, "demo-note-hindi")
 
     press("Your turn")
     on("Your turn")
-    page.get_by_role("button", name=re.compile("^Hindi")).click()
-    ui.sees(record, "the note is read in Hindi", page.locator('main p[lang="hi-IN"]'))
     ui.sees(record, "what to ring about", page.get_by_role("heading", name="Call Basanti about this"))
     ui.sees(record, "names the missed tablet", page.get_by_text("Forgot Amlodipine"))
-    ui.sees(record, "the first thing to say is Asha's own question", page.get_by_text("Asha's own question, from this call"))
+    ui.sees(record, "the first thing to say is Asha's own question", page.get_by_text("Asha's own question."))
     ui.sees(record, "which is where you ring her", page.get_by_text("This is where you ring her."))
     record.equal("and nothing says it is not in the demo", page.get_by_text("not in the demo").count(), 0)
     button("Hear it").click()
-    clip = "document.querySelector('audio[aria-label=\\'Hear it\\']')"
+    clip = _clip("Hear it")
     try:
         page.wait_for_function(f"() => {{ const a = {clip}; return !!a && !a.paused && a.currentTime > 30 }}", timeout=15_000)
         record.check("it plays from where she asks", True, page.evaluate(f"{clip}.currentTime"))
@@ -2011,6 +2082,8 @@ def _demo_story(ui, record, sounds: list) -> bool:
         record.check("and can be heard again", True)
     except Exception as error:
         record.check("it plays from where she asks", False, type(error).__name__)
+    button("We talked today").click()
+    ui.sees(record, "saying that you talked moves the week", page.get_by_text("You talked on 1 day this week."))
     ui.shot(record, "demo-story-end")
     page.get_by_role("link", name="Explore the whole dashboard").click()
     ui.sees(record, "and the dashboard is one click away", page.get_by_role("heading", name="Your family"))
@@ -2029,6 +2102,7 @@ def judge_demo(run, api, ui):
         sounds = []
         page.on("request", lambda r: sounds.append(r.url) if r.url.endswith(".m4a") else None)
         page.set_viewport_size({"width": 360, "height": 780})
+        _checks_of_the_demo(record)
         opened = _demo_story(ui, record, sounds)
         record.equal("nothing was asked of the API or anyone else", asked, [])
         if not opened:
@@ -2088,12 +2162,60 @@ def judge_demo(run, api, ui):
         ui.shot(record, "demo-phone")
         page.get_by_role("button", name="Exit demo").click()
         page.wait_for_url(f"{ui.web}/")
+        page.get_by_role("link", name="Go to the dashboard").click()
+        ui.sees(record, "the landing page leads straight to the demo's dashboard",
+                page.get_by_text("these people are invented"))
+        page.get_by_role("button", name="Exit demo").click()
+        page.wait_for_url(f"{ui.web}/")
         page.goto(f"{ui.web}/dashboard")
         ui.sees(record, "leaving it asks for a sign-in again", page.get_by_label("Password"))
         record.equal("still nothing was asked of the API or anyone else", asked, [])
 
 
+def dashboard_without_a_server(run, api, ui):
+    with leg(run, "ui-no-server", DEMO, ["a dashboard built with no server address, in Chrome"],
+             ["Cloudflare Pages routing (a local static server)"]) as record:
+        folder = Path(tempfile.mkdtemp(prefix="namasteparent-noserver-"))
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        server = None
+        try:
+            if not ui.build_without_server(folder):
+                record.check("it builds", False, "see logs/build-no-server.log")
+                return
+            server = subprocess.Popen(
+                [sys.executable, str(Path(__file__).with_name("pages_server.py")), "--root", str(folder / "site"),
+                 "--port", str(port)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            web = f"http://127.0.0.1:{port}"
+            for _ in range(100):
+                with socket.socket() as probe:
+                    if probe.connect_ex(("127.0.0.1", port)) == 0:
+                        break
+                time.sleep(0.1)
+            ui.fresh()
+            page = ui.page
+            sign = lambda: [page.get_by_role("link", name=name, exact=True).count() for name in ("Sign in", "Get started")]
+            page.goto(f"{web}/")
+            ui.sees(record, "the landing page offers your own copy", page.get_by_role("link", name="Run your own copy"))
+            record.equal("and no sign-in that could not work", sign(), [0, 0])
+            page.goto(f"{web}/dashboard")
+            page.wait_for_url(f"{web}/login")
+            ui.sees(record, "a dashboard says how to run one",
+                    page.get_by_role("link", name="How to run it"))
+            record.equal("a build without a server offers no sign-in", page.get_by_label("Password").count(), 0)
+            ui.shot(record, "no-server")
+            page.get_by_role("link", name="Just looking? Try the demo").click()
+            ui.sees(record, "and the demo works all the same", page.get_by_role("heading", level=1, name="The moment"))
+        finally:
+            if server:
+                server.terminate()
+                server.wait(timeout=10)
+            shutil.rmtree(folder, ignore_errors=True)
+
+
 API_LEGS += [older_database_upgrade, choose_languages, translate, prescriptions]
 API_LEGS += [family_calls, note_evidence, dose_answers, speech_and_letters]
 UI_LEGS = [status_today, status_stale, care_brief, care_truth, add_parent, change_schedule, check_in_now,
-           register_and_sign_in, languages_in_the_browser, prescription_in_the_browser, judge_demo]
+           register_and_sign_in, languages_in_the_browser, prescription_in_the_browser, judge_demo,
+           dashboard_without_a_server]
