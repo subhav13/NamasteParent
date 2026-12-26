@@ -2,12 +2,14 @@
 """The real backend with stand-ins at its outside edges, for verification only.
 
 Real: routes, sign-in, the database layer and its schema, scheduler tick and timers, webhook
-check, call rules. Stand-ins: Piopiy dialler, voice agent connection, Sarvam's translate and
-Document AI endpoints, and with `--db d1` a local server in place of Cloudflare D1.
+check, call rules. Stand-ins: Piopiy dialler, voice agent connection, Sarvam's translate,
+transliterate, speech and Document AI endpoints, and with `--db d1` a local server in place of
+Cloudflare D1.
 """
 
 import argparse
 import asyncio
+import base64
 import importlib.util
 import json
 import os
@@ -56,6 +58,7 @@ isolate(
         "SARVAM_TRANSLATE_URL": f"http://127.0.0.1:{args.port}/__verify__/sarvam/translate",
         "SARVAM_DOCUMENT_URL": f"http://127.0.0.1:{args.port}/__verify__/sarvam/document",
         "SARVAM_DECISIONS_URL": f"http://127.0.0.1:{args.port}/__verify__/sarvam/decisions",
+        "SARVAM_TRANSLITERATE_URL": f"http://127.0.0.1:{args.port}/__verify__/sarvam/transliterate",
         "VOICE_AGENT_ENABLED": "false",
         "SCHEDULER_BACKEND": "local",
         "CORS_ORIGINS": f"http://127.0.0.1:{args.web_port}",
@@ -78,7 +81,7 @@ import piopiy.voice.client  # noqa: E402
 import uvicorn  # noqa: E402
 from d1_server import D1StandIn  # noqa: E402
 from fakes import chosen, refusal_of  # noqa: E402
-from fastapi import Body, HTTPException, Request  # noqa: E402
+from fastapi import Body, HTTPException, Request, WebSocket  # noqa: E402
 from fastapi.responses import JSONResponse, Response  # noqa: E402
 
 from app import database, languages  # noqa: E402
@@ -86,7 +89,7 @@ from app.db import backends  # noqa: E402
 from app.db.query import COLUMNS, DatabaseError, Query, Statement, decode  # noqa: E402
 from app.security import passwords  # noqa: E402
 from app.services import auth_service, call_manager, local_scheduler, post_call  # noqa: E402
-from app.services import summarize  # noqa: E402
+from app.services import speech, summarize  # noqa: E402
 from app.voice import prompts  # noqa: E402
 from app.services.sarvam_translate import MODES  # noqa: E402
 from config import settings  # noqa: E402
@@ -102,6 +105,8 @@ def _real_voice_agent():
 
 
 voice_agent = _real_voice_agent()
+# Bulbul's address is not a setting: the stand-in takes its place in the module.
+speech.TTS_URL = f"ws://127.0.0.1:{args.port}/__verify__/sarvam/speech"
 DIALS: list[dict] = []
 FINISHING: set[asyncio.Task] = set()
 KEYS = {"user_credentials": "user_id", "parent_dynamic_memory": "parent_id"}
@@ -118,6 +123,10 @@ DOCUMENT_ANSWER = {"status": 200, "job": "completed"}
 # What the Decisions model was asked, how it answers each worry, and how it fails.
 DECISIONS: list[dict] = []
 DECIDING = {"answers": {}, "status": 200, "raw": None}
+# What Bulbul and Transliterate were asked, and how they fail.
+SPEECHES: list[dict] = []
+TRANSLITERATIONS: list[dict] = []
+FAILING = {"speech": False, "letters": 200}
 NOTE = {"concerns": [], "medicines": []}  # what the stand-in for Sarvam 105B writes of a call
 READ = json.loads((Path(__file__).parent / "read_document.json").read_text())
 LISTS = json.loads(
@@ -235,6 +244,9 @@ def reset() -> None:
     DOCUMENTS.clear()
     DECISIONS.clear()
     DECIDING.update(answers={}, status=200, raw=None)
+    SPEECHES.clear()
+    TRANSLITERATIONS.clear()
+    FAILING.update(speech=False, letters=200)
     NOTE.update(concerns=[])
     DOCUMENT_ANSWER.update(status=200, job="completed")
 
@@ -266,6 +278,8 @@ async def state() -> dict:
         "translations": TRANSLATIONS,
         "documents": DOCUMENTS,
         "decisions": DECISIONS,
+        "speeches": SPEECHES,
+        "transliterations": TRANSLITERATIONS,
         "timers": sorted(local_scheduler._timers),
     }
 
@@ -339,6 +353,52 @@ async def sarvam_translate(request: Request) -> JSONResponse:
     return JSONResponse({"translated_text": f"{native} · {body['input']}"})
 
 
+@app.post("/__verify__/sarvam/transliterate")
+async def sarvam_transliterate(request: Request) -> JSONResponse:
+    """Stands where Sarvam's transliterate endpoint does, with a fixed line in Latin letters."""
+    body = await request.json()
+    TRANSLITERATIONS.append(body)
+    wrong = (
+        request.headers.get("api-subscription-key") != "verify-sarvam-key"
+        or body.get("source_language_code") not in languages.CALL_LANGUAGES
+        or body.get("target_language_code") != "en-IN"
+        or not 0 < len(body.get("input", "")) <= 1000
+    )
+    if status := 400 if wrong else (FAILING["letters"] if FAILING["letters"] != 200 else None):
+        return JSONResponse({"error": {"message": "refused"}}, status_code=status)
+    return JSONResponse({"transliterated_text": f"romanised {body['source_language_code']}"})
+
+
+@app.websocket("/__verify__/sarvam/speech")
+async def sarvam_speech(socket: WebSocket) -> None:
+    """Stands where Bulbul does: half a second of tone for whatever it is asked to say."""
+    wrong = (
+        socket.headers.get("api-subscription-key") != "verify-sarvam-key"
+        or socket.query_params.get("model") != settings.SARVAM_TTS_MODEL
+    )
+    if wrong:
+        await socket.close()
+        return
+    await socket.accept()
+    config = (await socket.receive_json())["data"]
+    text = (await socket.receive_json())["data"]["text"]
+    await socket.receive_json()  # the flush
+    SPEECHES.append({"text": text, **config})
+    if FAILING["speech"]:
+        await socket.send_json({"type": "error", "data": {"code": 500}})
+    else:
+        tone = (b"\x00\x20" * 20 + b"\x00\xe0" * 20) * 200
+        await socket.send_json({"type": "audio", "data": {"audio": base64.b64encode(tone).decode()}})
+        await socket.send_json({"type": "event", "data": {"event_type": "final"}})
+    await socket.close()
+
+
+@app.post("/__verify__/failing")
+async def failing(changes: dict = Body(...)) -> dict:
+    FAILING.update(changes)
+    return FAILING
+
+
 @app.post("/__verify__/sarvam-status")
 async def sarvam_status(status: int = Body(..., embed=True)) -> dict:
     TRANSLATE_STATUS[0] = status
@@ -407,7 +467,7 @@ async def next_call(parent_id: str) -> dict:
 @app.post("/__verify__/sarvam/decisions")
 async def sarvam_decisions(request: Request) -> JSONResponse:
     """Stands where Sarvam's Decisions API does: it refuses what the documentation says the real
-    one would, and picks for each worry the option a leg has set."""
+    one would, and picks for each worry, and for the family, the option a leg has set."""
     body = await request.json()
     DECISIONS.append(body)
     wrong = refusal_of(body, request.headers)
@@ -417,7 +477,8 @@ async def sarvam_decisions(request: Request) -> JSONResponse:
         return Response(DECIDING["raw"], media_type="application/json")
     answers = {}
     for key, question in body["questions"].items():
-        picked = next(
+        # The question for the family names no worry: a leg sets it under "family".
+        picked = DECIDING["answers"].get("family", ["none", 0.99]) if key == "family" else next(
             (pick for worry, pick in DECIDING["answers"].items() if f'"{worry}"' in question["instructions"]),
             ["none", 0.99],
         )

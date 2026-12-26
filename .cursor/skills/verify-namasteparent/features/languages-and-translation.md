@@ -1,6 +1,7 @@
 # Languages and translation
 
-Ten call languages, check-in notes in the family's reading language, and "Say it in their language".
+Ten call languages, check-in notes in the family's reading language, "Say it in their language", and a sentence
+of theirs heard and written in English letters.
 
 ## Sub-features
 
@@ -9,10 +10,13 @@ Ten call languages, check-in notes in the family's reading language, and "Say it
 - Choosing a parent's language and a reading language; calls are not offered in English.
 - Translation on request: saved per call and language, limited per account per day.
 - Translation after a call, without a request.
+- A sentence of the family's spoken by Bulbul and written in English letters, counted against the daily
+  translation allowance and never stored. A parent's quoted words are never given a voice.
 
 Code: `backend/app/languages.py`, `voice/spoken.py`, `services/sarvam_translate.py`,
-`services/translation.py`, `services/call_notes.py`; `frontend/src/components/translate/`,
-`components/history/CallNote.tsx`.
+`services/translation.py`, `services/call_notes.py`, `services/speech.py`, `services/sarvam_transliterate.py`,
+`routers/speech.py`; `frontend/src/components/translate/`, `components/speech/Spoken.tsx`,
+`components/history/CallNote.tsx`, `lib/first_sentences.json`.
 
 ## How to get to it (user POV)
 
@@ -31,11 +35,13 @@ python $V drive languages-and-translation   # the api and ui legs, and the voice
 | `api-older-database-upgrade` | New columns and tables are removed, up to the weekly goal and the family's calls; the server restarts and the old rows are used |
 | `api-languages` | Set, change and refuse languages; another account |
 | `api-translate` | Success, saved note, after-call note, ownership, daily limit, outage, no key |
-| `ui-languages-and-translate` | Add a Tamil speaker, translate by keyboard, read a note in Bengali and Odia, the card showing the same, a translation that arrives late, a failure, a phone |
+| `api-speech` | Sound and English letters for a sentence: the voice for its language, counted and not stored, signed out, over the allowance, no key, a failure at Sarvam |
+| `ui-languages-and-translate` | Add a Tamil speaker, translate by keyboard, its English letters and sound, without the letters when they fail, read a note in Bengali and Odia, a parent's quote with no play button and its letters on request, the card showing the same, a translation that arrives late, a failure, a phone |
 
 ## Gotchas
 
-- **Sarvam is not contacted.** The translate stand-in answers with the target language's name in front
+- **Sarvam is not contacted.** Bulbul's stand-in plays a tone and Transliterate's answers with a fixed word:
+  neither says anything about how the real ones sound or spell. The translate stand-in answers with the target language's name in front
   of the text: it shows where a translation goes, not whether it is any good.
 - Nothing here says how a voice sounds or whether a greeting reads well. `scripts/check_languages_live.py`
   makes audio with a real key; a fluent speaker has to listen.
