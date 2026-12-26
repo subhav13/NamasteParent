@@ -14,6 +14,7 @@ import type {
   DocumentConfirmation,
   DocumentKind,
   DocumentDraft,
+  FamilyCalls,
   NoteTranslation,
   Parent,
   Profile,
@@ -124,6 +125,7 @@ function toParent(recordedPerson: RecordedPerson, now: Date): Parent {
     medicines_confirmed: medicinesConfirmed(recordedPerson.id, now),
     timezone: DEFAULT_TIME_ZONE,
     ...(person as Omit<RecordedPerson, "calls" | "document">),
+    weekly_call_goal: WEEKLY_GOAL,
     call_logs: [{ ...latest, extracted_data: { mood: latest.mood } }],
   };
 }
@@ -136,6 +138,31 @@ function toTrends(person: RecordedPerson, now: Date): TrendPoint[] {
       return [{ date: new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10), ...call.trend }];
     })
     .reverse();
+}
+
+const WEEKLY_GOAL = 3;
+/** Part of the invented story: how many days ago the family last rang, where they did. */
+const RANG_DAYS_AGO: Record<string, number> = { sunita: 3, meenakshi: 2 };
+const familyDays = new Map<string, Set<string>>();
+
+/** The days this visitor's family has rung, starting from the story's. */
+function rang(parentId: string, now: Date): Set<string> {
+  let days = familyDays.get(parentId);
+  if (!days) {
+    const ago = RANG_DAYS_AGO[parentId];
+    days = new Set(ago === undefined ? [] : [addDays(zonedDay(now, DEFAULT_TIME_ZONE), -ago)]);
+    familyDays.set(parentId, days);
+  }
+  return days;
+}
+
+function familyCalls(change?: (days: Set<string>, day: string) => void): Handler {
+  return ([id, day]) => {
+    if (!PEOPLE.some((person) => person.id === id)) return refuse("Parent not found.", 404);
+    const days = rang(id, new Date());
+    change?.(days, day);
+    return json({ goal: WEEKLY_GOAL, days: [...days].toSorted() } satisfies FamilyCalls);
+  };
 }
 
 /** What the visitor has confirmed or removed, until the page reloads. */
@@ -256,6 +283,9 @@ const ROUTES: [method: string, path: RegExp, handler: Handler][] = [
       return new Response(null, { status: 204 });
     }),
   ],
+  ["GET", /^\/parents\/([^/]+)\/family-calls$/, familyCalls()],
+  ["PUT", /^\/parents\/([^/]+)\/family-calls\/([^/]+)$/, familyCalls((days, day) => void days.add(day))],
+  ["DELETE", /^\/parents\/([^/]+)\/family-calls\/([^/]+)$/, familyCalls((days, day) => void days.delete(day))],
   ["POST", /^\/calls\/trigger\/([^/]+)$/, notInDemo],
 ];
 

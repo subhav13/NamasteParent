@@ -1,16 +1,17 @@
 "use client";
 
 import { ArrowLeft, Pencil, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { languageName } from "@/lib/languages";
 import { DEFAULT_TIME_ZONE } from "@/lib/schedule";
 import type { CallLog, Parent } from "@/lib/types";
 import { useCallLogs } from "@/lib/useCallLogs";
-import { HealthStatusHero } from "../HealthStatusHero";
+import { useDocuments } from "@/lib/useDocuments";
+import { CallAboutThis } from "../brief/CallAboutThis";
+import { WeekGrid } from "../brief/WeekGrid";
 import { HealthTrends } from "../HealthTrends";
 import { CallHistory } from "../history/CallHistory";
 import { Medicines } from "../prescriptions/Medicines";
-import { CallThemCard } from "./CallThemCard";
 import { styles } from "../ui/styles";
 
 interface Props {
@@ -37,6 +38,12 @@ export function DetailPane(props: Props) {
   const { onDocumentsChanged, onLatestCall } = props;
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("history");
   const { logs, error, reload, addTranslation } = useCallLogs(parent.id, readingLanguage, refreshKey, onCallSettled);
+  // One copy of the documents, for the card and for the Medicines tab.
+  const care = useDocuments(parent.id);
+  const reminders = useMemo(
+    () => (care.documents ?? []).filter(({ status }) => status === "confirmed").flatMap((document) => document.reminders),
+    [care.documents],
+  );
   const zone = parent.timezone || DEFAULT_TIME_ZONE;
   const latest = logs?.[0];
 
@@ -66,9 +73,12 @@ export function DetailPane(props: Props) {
         </div>
       </div>
 
-      {logs && <HealthStatusHero logs={logs} timeZone={zone} />}
-
-      <CallThemCard parent={parent} logs={logs ?? []} />
+      {logs && (
+        <>
+          <CallAboutThis parent={parent} logs={logs} reminders={reminders} onGoalChanged={onDocumentsChanged} />
+          <WeekGrid parent={parent} logs={logs} />
+        </>
+      )}
 
       <div className="flex flex-wrap gap-2" role="group" aria-label="View">
         {TABS.map(({ id, label }) => (
@@ -95,6 +105,7 @@ export function DetailPane(props: Props) {
           parentId={parent.id}
           parentName={parent.name}
           timeZone={zone}
+          care={care}
           onChanged={() => {
             reload();
             onDocumentsChanged();

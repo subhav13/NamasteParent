@@ -6,6 +6,7 @@ import type {
   CareDocument,
   DocumentConfirmation,
   DocumentKind,
+  FamilyCalls,
   NoteTranslation,
   Parent,
   ParentPayload,
@@ -103,6 +104,12 @@ export const api = {
     client.request<CareDocument>(`${documentPath(parentId, id)}/confirm`, { method: "PUT", body }),
   deleteDocument: (parentId: string, id: string) =>
     client.request<void>(documentPath(parentId, id), { method: "DELETE" }),
+
+  familyCalls: (id: string) => client.request<FamilyCalls>(`${parentPath(id)}/family-calls`),
+  recordFamilyCall: (id: string, day: string) =>
+    client.request<FamilyCalls>(`${parentPath(id)}/family-calls/${day}`, { method: "PUT" }),
+  removeFamilyCall: (id: string, day: string) =>
+    client.request<FamilyCalls>(`${parentPath(id)}/family-calls/${day}`, { method: "DELETE" }),
 
   callNow: (id: string) =>
     client.request<TriggerCallResult>(`/api/calls/trigger/${encodeURIComponent(id)}`, {

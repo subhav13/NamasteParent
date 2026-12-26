@@ -1,0 +1,588 @@
+/**
+ * What to call a parent about, and their last seven days, worked out from answers already saved.
+ * No model and no request. The demo and the app run this same code.
+ *
+ * Every reason carries the days it comes from, and the type has no way to write one without them.
+ * A day with no answer is a gap, never good news.
+ */
+
+import { addDays, answersOf, careDay, daysBetween, newerWins, tally } from "./doses";
+import { checkInState, latestCheckIn } from "./health";
+import { zonedParts } from "./schedule";
+import type { CallLog, Gender, MedicineAnswer, Reminder } from "./types";
+
+/** A day in the parent's time zone, as 2027-01-04. */
+export type Day = string;
+export type Days = [Day, ...Day[]];
+
+export type ReasonKind =
+  | "urgent"
+  | "missed-dose"
+  | "recurring"
+  | "new-worry"
+  | "visit"
+  | "skipped-meal"
+  | "low-mood";
+
+export interface Reason {
+  kind: ReasonKind;
+  title: string;
+  /** The check-ins (or, for a visit, the appointment) this comes from. Oldest first. */
+  days: Days;
+  /** The first thing to say, as a question. It never tells anyone to take or skip a medicine. */
+  say: string;
+}
+
+export const MAX_REASONS = 3;
+export const WEEK = 7;
+
+export interface BriefInput {
+  /** Newest first, as the API lists them. */
+  logs: CallLog[];
+  timeZone: string;
+  gender?: Gender | null;
+  /** From confirmed documents only. */
+  reminders?: Reminder[];
+  now?: number;
+}
+
+export type Level = "follow-up" | "watch" | "clear" | "unknown" | "stale" | "none";
+
+export interface Brief {
+  level: Level;
+  reasons: Reason[];
+  /** Something pleasant to ask about, when there is no reason to worry. */
+  nice: string | null;
+  /** That the latest try did not reach them, or that the news is old. */
+  notes: string[];
+}
+
+// --- one day, from all of its calls -----------------------------------------
+
+interface DayFacts {
+  day: Day;
+  /** When the day's last completed call was made. */
+  at: Date;
+  answers: MedicineAnswer[];
+  medicineStatus: string;
+  medicinesTaken: string[];
+  medicinesPending: string[];
+  eaten: string[];
+  skipped: string[];
+  mood: string | null;
+  sleep: string | null;
+  /** Worries and difficulties, in the note's own words. */
+  worries: string[];
+  company: string | null;
+  dishes: string[];
+}
+
+const MEALS = ["breakfast", "lunch", "dinner"] as const;
+const said = (value: string | null | undefined) =>
+  value && !/^(unknown|not mentioned|none|n\/a)?$/i.test(value.trim()) ? value.trim() : null;
+const union = (first: string[], second: string[]) => [...first, ...second.filter((item) => !first.includes(item))];
+
+function factsOf(log: CallLog, day: Day): DayFacts {
+  return {
+    day,
+    at: new Date(log.created_at),
+    answers: log.medicine_answers ?? [],
+    medicineStatus: log.medicine_status || "unknown",
+    medicinesTaken: log.medicines_taken ?? [],
+    medicinesPending: log.medicines_pending ?? [],
+    eaten: MEALS.filter((meal) => log[`${meal}_items`]?.length),
+    skipped: (log.skipped_meals ?? []).map((meal) => meal.toLowerCase()),
+    mood: said(log.mood),
+    sleep: said(log.sleep),
+    worries: union(log.concerns ?? [], log.mobility_issues ?? []),
+    company: said(log.social_isolation_check),
+    dishes: MEALS.flatMap((meal) => log[`${meal}_items`] ?? []).filter((item) => item !== "eaten"),
+  };
+}
+
+/** As the server puts two calls of a day together: newer answers win, and nothing is forgotten. */
+function merge(older: DayFacts, log: CallLog): DayFacts {
+  const newer = factsOf(log, older.day);
+  const before = answersOf({
+    medicine_answers: older.answers,
+    medicines_taken: older.medicinesTaken,
+    medicines_pending: older.medicinesPending,
+  });
+  const together = tally(newerWins(before, answersOf(log)));
+  const known = together.status !== "unknown";
+  return {
+    day: older.day,
+    at: newer.at,
+    answers: newerWins(older.answers, newer.answers),
+    medicineStatus: known
+      ? together.status
+      : newer.medicineStatus !== "unknown"
+        ? newer.medicineStatus
+        : older.medicineStatus,
+    medicinesTaken: known ? together.taken : union(older.medicinesTaken, newer.medicinesTaken),
+    medicinesPending: known ? together.pending : union(older.medicinesPending, newer.medicinesPending),
+    eaten: union(older.eaten, newer.eaten),
+    skipped: union(older.skipped, newer.skipped),
+    mood: newer.mood ?? older.mood,
+    sleep: newer.sleep ?? older.sleep,
+    worries: union(older.worries, newer.worries),
+    company: newer.company ?? older.company,
+    dishes: union(older.dishes, newer.dishes),
+  };
+}
+
+/** Completed calls, one entry per day, newest day first. */
+export function byDay(logs: CallLog[], timeZone: string): DayFacts[] {
+  const days = new Map<Day, DayFacts>();
+  const oldestFirst = logs
+    .filter((log) => log.status === "completed")
+    .toSorted((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+  for (const log of oldestFirst) {
+    const day = careDay(new Date(log.created_at), timeZone);
+    const earlier = days.get(day);
+    days.set(day, earlier ? merge(earlier, log) : factsOf(log, day));
+  }
+  return [...days.values()].reverse();
+}
+
+// --- words for a day ----------------------------------------------------------
+
+const weekday = (day: Day) => new Intl.DateTimeFormat("en-IN", { weekday: "long", timeZone: "UTC" }).format(new Date(day));
+const date = (day: Day) =>
+  new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(day));
+
+/** "Today", "Yesterday", "Tuesday", or "20 Dec". */
+export function dayName(day: Day, today: Day): string {
+  const ago = daysBetween(day, today);
+  if (ago === 0) return "Today";
+  if (ago === 1) return "Yesterday";
+  return ago > 1 && ago < WEEK ? weekday(day) : date(day);
+}
+
+// --- medicines ----------------------------------------------------------------
+
+type Dose = MedicineAnswer["dose"];
+
+// From when each dose can have been asked about (backend/app/services/dose_times.py).
+const DOSE_AT: Record<Exclude<Dose, "not said">, { before: number; after: number }> = {
+  breakfast: { before: 8.5, after: 9.5 },
+  lunch: { before: 13.5, after: 14.5 },
+  dinner: { before: 20.5, after: 21.5 },
+  bedtime: { before: 22.5, after: 22.5 },
+};
+
+interface Missed {
+  name: string;
+  dose: Dose;
+  verb: "Forgot" | "Did not take" | "Missed";
+  /** The check-in that said so. */
+  saidOn: Day;
+  /** The day the dose was due. */
+  dueOn: Day;
+  /** Confirmed as taken before the meal, which changes the question. */
+  beforeMeal: boolean;
+}
+
+function missedOn(facts: DayFacts, timeZone: string, reminders: Reminder[]): Missed[] {
+  const { year, month, day, hour, minute } = zonedParts(facts.at, timeZone);
+  const calendarDay = new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10);
+  const place = (name: string, dose: Dose, verb: Missed["verb"]): Missed => {
+    const slots = reminders
+      .filter((r) => r.kind === "medicine" && r.title.toLowerCase() === name.toLowerCase())
+      .flatMap((r) => r.slots);
+    const beforeMeal = slots.includes(`before_${dose}` as never) && !slots.includes(`after_${dose}` as never);
+    let dueOn = facts.day;
+    if (dose !== "not said") {
+      // The latest time this dose had come round when the call was made.
+      const due = DOSE_AT[dose][beforeMeal ? "before" : "after"];
+      dueOn = hour + minute / 60 >= due ? calendarDay : addDays(calendarDay, -1);
+    }
+    return { name, dose, verb, saidOn: facts.day, dueOn, beforeMeal };
+  };
+
+  const answered = facts.answers
+    .filter(({ answer }) => answer === "forgot it" || answer === "refused it")
+    .map(({ name, dose, answer }) => place(name, dose, answer === "forgot it" ? "Forgot" : "Did not take"));
+  if (answered.length || facts.answers.length || facts.medicineStatus !== "missed") return answered;
+  // A call saved before the answer about each dose was kept: only that something was missed.
+  const names = facts.medicinesPending.length ? facts.medicinesPending : ["a medicine"];
+  return names.map((name) => place(name, "not said", "Missed"));
+}
+
+function whenDue({ dose, dueOn }: Missed, today: Day): string {
+  const ago = daysBetween(dueOn, today);
+  const evening = dose === "dinner" || dose === "bedtime";
+  if (ago === 0) {
+    return { breakfast: "this morning", lunch: "this afternoon", dinner: "this evening", bedtime: "tonight", "not said": "today" }[dose];
+  }
+  if (ago === 1) {
+    if (evening) return "last night";
+    return { breakfast: "yesterday morning", lunch: "yesterday afternoon" }[dose as "breakfast"] ?? "yesterday";
+  }
+  return `on ${dayName(dueOn, today)}${evening ? " night" : ""}`;
+}
+
+const POSSESSIVE: Record<string, string> = { female: "her", male: "his" };
+/** "her blood pressure tablet", but "Amlodipine". */
+function theirs(name: string, gender: Gender | null | undefined): string {
+  if (name === "a medicine" || name[0] !== name[0].toLowerCase()) return name;
+  return `${POSSESSIVE[gender ?? ""] ?? "their"} ${name}`;
+}
+
+/** About the dose itself, which comes round every day. Old news gets the general question. */
+function doseQuestion({ dose, beforeMeal }: Missed, stale: boolean): string {
+  const meal = beforeMeal ? "before" : "after";
+  if (stale || dose === "not said") return "Did you remember your medicines?";
+  return {
+    breakfast: `Did you take your morning medicine ${meal} breakfast?`,
+    lunch: `Did you take your afternoon medicine ${meal} lunch?`,
+    dinner: `Did you take your evening medicine ${meal} dinner?`,
+    bedtime: "Did you take your medicine at bedtime?",
+  }[dose];
+}
+
+const lowerFirst = (text: string) => text[0].toLowerCase() + text.slice(1);
+
+function missedReason(
+  days: DayFacts[],
+  latest: Day,
+  today: Day,
+  stale: boolean,
+  { timeZone, gender, reminders = [] }: BriefInput,
+): Reason | null {
+  const missed = days.flatMap((facts) => missedOn(facts, timeZone, reminders)); // newest day first
+  const daysMissed = new Set(missed.map(({ saidOn }) => saidOn));
+  // One old miss is history, and shows in the week. A new or repeated one is worth a call.
+  if (!daysMissed.has(latest) && daysMissed.size < 2) return null;
+
+  const names = [...new Set(missed.map(({ name }) => name))];
+  const said = (name: string) => {
+    const mine = missed.filter((one) => one.name === name);
+    const onDays = new Set(mine.map(({ saidOn }) => saidOn)).size;
+    const what = `${mine[0].verb} ${theirs(name, gender)}`;
+    return onDays > 1 ? `${what} on ${onDays} of the last ${WEEK} days` : `${what} ${whenDue(mine[0], today)}`;
+  };
+  return {
+    kind: "missed-dose",
+    title: names.map((name, index) => (index ? lowerFirst(said(name)) : said(name))).join("; "),
+    days: [...daysMissed].toSorted() as Days,
+    say: doseQuestion(missed[0], stale),
+  };
+}
+
+// --- worries ------------------------------------------------------------------
+
+export type Topic =
+  | "chest"
+  | "breathing"
+  | "fall"
+  | "dizziness"
+  | "fever"
+  | "head"
+  | "knee"
+  | "back"
+  | "stomach"
+  | "sleep"
+  | "tired"
+  | "sad";
+
+// The first that matches names the worry, so the graver ones come first.
+const TOPICS: [Topic, RegExp, label: string, ask: string][] = [
+  ["chest", /\bchest\b/i, "Chest discomfort", "How does your chest feel now?"],
+  ["breathing", /breath|wheez|asthma/i, "Breathing trouble", "How is your breathing today?"],
+  ["fall", /\bfell\b(?! asleep)|\b(a|had a) fall\b|\bfallen\b(?! asleep)|\bslipped\b/i, "A fall", "Are you all right after the fall?"],
+  ["dizziness", /dizz|giddi|vertigo|light-?headed/i, "Dizziness", "Are you still feeling dizzy?"],
+  ["fever", /\bfever/i, "Fever", "Do you still have a fever?"],
+  ["head", /head ?ache|migraine|head (pain|hurt)|pain in [\w ]*head\b/i, "Headache", "Are you still getting headaches?"],
+  ["knee", /\bknees?\b/i, "Knee pain", "How is your knee today?"],
+  ["back", /back ?ache|back pain|(lower|upper|my|her|his) back\b|back (is )?(hurt|sore|stiff)/i, "Back pain", "How is your back today?"],
+  ["stomach", /stomach|abdom|indigestion|acidity|constipat|diarrh|nausea|vomit|loose motion/i, "Stomach trouble", "How is your stomach today?"],
+  ["sleep", /\bsleep|\bslept\b|insomnia/i, "Trouble sleeping", "Did you sleep better last night?"],
+  ["tired", /tired|fatigue|weakness|exhaust/i, "Tiredness", "Are you still feeling tired?"],
+  ["sad", /\bsad|lonel|low mood|feeling low|depress|upset|anxi/i, "Feeling low or lonely", "How are you feeling today?"],
+];
+
+export function topicOf(worry: string): Topic | null {
+  return TOPICS.find(([, pattern]) => pattern.test(worry))?.[0] ?? null;
+}
+
+/** Trouble getting about, which is added to the ache it goes with. */
+const MOVING: [RegExp, what: string][] = [
+  [/stairs?\b/i, "stairs are"],
+  [/\bwalk|getting up|standing up/i, "walking is"],
+];
+const ACHES: Topic[] = ["knee", "back", "dizziness", "fall"];
+
+const URGENT =
+  /chest (pain|tight|pressure|heaviness)|pain in (the |her |his |my )?chest|(difficult\w*|trouble|hard|unable|cannot|can't) (in |to )?breath|breathless|short(ness)? of breath|faint|unconscious|passed out|collapsed|\bfell\b(?! asleep)|had a fall|heavy bleeding|bleeding (heavily|a lot)|face [\w ]*droop|slurred|(weak|numb)\w* (on|in|down) one side|\bstroke\b|suicid|wants? to die|harm (her|him|them)self/i;
+const DENIED = /\b(no|not|without|denie[sd])\b[^,.;]{0,20}$/i;
+
+export function isUrgent(worry: string): boolean {
+  const found = URGENT.exec(worry);
+  return found !== null && !DENIED.test(worry.slice(0, found.index));
+}
+
+const sentence = (text: string) => {
+  const trimmed = text.trim().replace(/[.\s]+$/, "");
+  return trimmed ? trimmed[0].toUpperCase() + trimmed.slice(1) : trimmed;
+};
+const COUNTS = ["", "one", "two", "three", "four", "five", "six", "seven"];
+
+interface Worry {
+  topic: Topic | null;
+  words: string;
+  days: Set<Day>;
+  /** The newest words for it. */
+  latest: string;
+}
+
+/** Worries of the week, grouped by topic, or by their own words when there is none. */
+function worries(days: DayFacts[]): Worry[] {
+  const groups = new Map<string, Worry>();
+  for (const { day, worries: mentioned } of days) {
+    for (const words of mentioned) {
+      const topic = topicOf(words);
+      const key = topic ?? words.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").trim();
+      if (!key) continue;
+      const group = groups.get(key) ?? { topic, words, days: new Set<Day>(), latest: words };
+      group.days.add(day);
+      groups.set(key, group);
+    }
+  }
+  return [...groups.values()];
+}
+
+/** How far back from `latest` a worry has been there without a break. */
+function running(days: Set<Day>, latest: Day): number {
+  let count = 0;
+  while (days.has(addDays(latest, -count))) count += 1;
+  return count;
+}
+
+function worryReasons(days: DayFacts[], latest: Day, stale: boolean) {
+  const all = worries(days);
+  const movingNow = MOVING.find(([pattern]) =>
+    days.find(({ day }) => day === latest)?.worries.some((words) => pattern.test(words)),
+  );
+  const movedBefore = movingNow && days.some(({ day, worries: w }) => day !== latest && w.some((words) => movingNow[0].test(words)));
+  // Trouble with stairs or walking rides on the ache it belongs to, where there is one.
+  const ache = movingNow && all.find((worry) => worry.topic && ACHES.includes(worry.topic) && worry.days.size > 1);
+  const isMoving = (worry: Worry) => !worry.topic && movingNow !== undefined && movingNow[0].test(worry.words);
+
+  const recurring: Reason[] = [];
+  const fresh: Reason[] = [];
+  for (const worry of all) {
+    if (ache && isMoving(worry)) continue;
+    const [, , label, ask] = TOPICS.find(([topic]) => topic === worry.topic) ?? [null, null, null, "How have you been since we last spoke?"];
+    const sorted = [...worry.days].toSorted() as Days;
+    if (worry.days.size > 1) {
+      const inARow = running(worry.days, latest);
+      const name = label ?? sentence(worry.latest);
+      let title =
+        inARow === worry.days.size
+          ? `${name}, ${COUNTS[inARow]} days running`
+          : `${name} on ${worry.days.size} ${stale ? "days" : `of the last ${WEEK} days`}`;
+      let say = ask;
+      if (worry === ache) {
+        title += `; ${movingNow![1]} ${movedBefore ? "still" : "now"} difficult`;
+        if (worry.topic === "knee" && movingNow![1] === "stairs are") {
+          say = "How is your knee today? Does it still hurt when you climb stairs?";
+        }
+      }
+      recurring.push({ kind: "recurring", title, days: sorted, say });
+    } else if (worry.days.has(latest)) {
+      fresh.push({ kind: "new-worry", title: sentence(worry.latest), days: sorted, say: ask });
+    }
+  }
+  return { recurring: recurring.toSorted((a, b) => b.days.length - a.days.length), fresh };
+}
+
+// --- the card -----------------------------------------------------------------
+
+const LOW_MOOD = /\b(sad|low|lonely|upset|worried|unhappy|anxious|down)\b/i;
+const NOT_COMPANY = /lonel|alone|isolat|nobody|no one|\bmiss/i;
+
+function visitReason(reminders: Reminder[], today: Day): Reason | null {
+  const visit = reminders
+    .filter((r) => r.kind === "follow_up" && r.ends_on && daysBetween(today, r.ends_on) >= 0 && daysBetween(today, r.ends_on) <= 3)
+    .toSorted((a, b) => a.ends_on!.localeCompare(b.ends_on!))[0];
+  if (!visit) return null;
+  const ahead = daysBetween(today, visit.ends_on!);
+  const when = ["today", "tomorrow"][ahead] ?? `on ${weekday(visit.ends_on!)}`;
+  return {
+    kind: "visit",
+    title: `A visit to the doctor ${when}${visit.title ? `: ${visit.title.replace(/[.\s]+$/, "")}` : ""}`,
+    days: [visit.ends_on!],
+    say: "Your visit to the doctor is coming up. Do you need any help getting there?",
+  };
+}
+
+export function brief(input: BriefInput): Brief {
+  const { logs, timeZone, reminders = [], now = Date.now() } = input;
+  const today = careDay(new Date(now), timeZone);
+  const checkIn = latestCheckIn(logs, now);
+  const notes: string[] = [];
+  const newest = logs[0];
+  if (newest?.status === "failed" && newest.failure_reason === "not_answered") {
+    notes.push("The latest check-in did not reach them.");
+  }
+  const visit = visitReason(reminders, today);
+  if (!checkIn) {
+    const reasons = visit ? [visit] : [];
+    return { level: visit ? "watch" : "none", reasons, nice: null, notes };
+  }
+
+  const stale = checkIn.stale;
+  if (stale) notes.push(`The last check-in was ${checkIn.daysAgo} days ago.`);
+  const all = byDay(logs, timeZone);
+  const latest = all[0];
+  // The seven days that end with the newest check-in.
+  const week = all.filter(({ day }) => daysBetween(day, latest.day) < WEEK);
+
+  const urgentWords = latest.worries.filter(isUrgent);
+  const urgent: Reason | null = urgentWords.length
+    ? {
+        kind: "urgent",
+        title: urgentWords.map(sentence).join("; "),
+        days: [latest.day],
+        say: "Are you all right? How do you feel right now?",
+      }
+    : null;
+  const { recurring, fresh } = worryReasons(week, latest.day, stale);
+  // What was said about today's meals and mood is no longer a question a few days later.
+  const skipped: Reason | null =
+    !stale && latest.skipped.length
+      ? {
+          kind: "skipped-meal",
+          title: `Skipped ${latest.skipped.join(" and ")}`,
+          days: [latest.day],
+          say: "What have you eaten today?",
+        }
+      : null;
+  const low: Reason | null =
+    !stale && latest.mood && LOW_MOOD.test(latest.mood) && !week.some((f) => f.worries.some((w) => topicOf(w) === "sad"))
+      ? { kind: "low-mood", title: "Sounded low", days: [latest.day], say: "How are you feeling today?" }
+      : null;
+
+  const said = (reason: Reason) => urgentWords.length > 0 && urgentWords.some((words) => reason.title === sentence(words));
+  const reasons = [
+    urgent,
+    missedReason(week, latest.day, today, stale, input),
+    ...recurring,
+    ...fresh.filter((reason) => !said(reason)),
+    visit,
+    skipped,
+    low,
+  ]
+    .filter((reason): reason is Reason => reason !== null)
+    .slice(0, MAX_REASONS);
+
+  const flagged = checkInState(checkIn.log);
+  let level: Level = flagged.level;
+  if (urgent) level = "follow-up";
+  else if (reasons.length && (level === "clear" || level === "unknown")) level = "watch";
+  else if (stale && !reasons.length) level = "stale";
+  // A flag is never left unexplained, and old good news is not passed off as today's.
+  if (!reasons.length) {
+    if (flagged.level === "follow-up" || flagged.level === "watch") notes.push(flagged.message);
+    else if (stale) {
+      notes.push(
+        flagged.level === "clear" ? "Nothing worrying was mentioned in it." : "Not enough was said in it to tell how they were.",
+      );
+    }
+  }
+
+  let nice: string | null = null;
+  if (!reasons.length && !stale && level === "clear") {
+    if (latest.company && !NOT_COMPANY.test(latest.company)) nice = sentence(latest.company);
+    else if (latest.dishes[0]) nice = `The ${latest.dishes[0]}`;
+  }
+  return { level, reasons, nice, notes };
+}
+
+// --- the week -----------------------------------------------------------------
+
+export type CellState = "good" | "watch" | "bad" | "gap";
+export interface Cell {
+  state: CellState;
+  text: string;
+}
+
+export interface DayView {
+  day: Day;
+  call: "answered" | "no answer" | "no call";
+  mood: Cell;
+  meals: Cell;
+  medicines: Cell;
+  sleep: Cell;
+}
+
+const gap = (text: string): Cell => ({ state: "gap", text });
+
+function moodCell(mood: string | null): Cell {
+  if (!mood) return gap("not asked");
+  if (/unwell|sick|pain|\bill\b/i.test(mood)) return { state: "watch", text: "unwell" };
+  if (LOW_MOOD.test(mood)) return { state: "watch", text: "low" };
+  if (/tired|fatigue/i.test(mood)) return { state: "watch", text: "tired" };
+  if (/happy|good|well|great|cheerful|fine|joy/i.test(mood)) return { state: "good", text: "good" };
+  return { state: "good", text: "okay" };
+}
+
+function mealsCell({ eaten, skipped }: DayFacts): Cell {
+  if (skipped.length) return { state: "watch", text: `skipped ${skipped.join(", ")}` };
+  if (!eaten.length) return gap("not asked");
+  return { state: "good", text: eaten.length === 1 ? "1 meal" : `${eaten.length} meals` };
+}
+
+const MEDICINE_CELLS: Record<string, Cell> = {
+  taken: { state: "good", text: "taken" },
+  missed: { state: "bad", text: "missed" },
+  partial: { state: "watch", text: "partly" },
+  pending: { state: "watch", text: "not yet" },
+};
+
+function sleepCell(sleep: string | null): Cell {
+  if (!sleep) return gap("not asked");
+  if (/not (so |very )?(good|well)|poor|little|bad|hardly|late|disturb|woke|couldn|could not/i.test(sleep)) {
+    return { state: "watch", text: "poorly" };
+  }
+  if (/well|good|sound|fine|okay|peaceful/i.test(sleep)) return { state: "good", text: "well" };
+  return { state: "watch", text: "mentioned" };
+}
+
+/** The last seven days up to today, oldest first. */
+export function weekOf({ logs, timeZone, now = Date.now() }: BriefInput): DayView[] {
+  const today = careDay(new Date(now), timeZone);
+  const facts = new Map(byDay(logs, timeZone).map((day) => [day.day, day]));
+  const unanswered = new Set(
+    logs
+      .filter((log) => log.status === "failed" && log.failure_reason === "not_answered")
+      .map((log) => careDay(new Date(log.created_at), timeZone)),
+  );
+  return Array.from({ length: WEEK }, (_, index) => {
+    const day = addDays(today, index - (WEEK - 1));
+    const known = facts.get(day);
+    if (!known) {
+      const call = unanswered.has(day) ? "no answer" : "no call";
+      const empty = gap(call);
+      return { day, call, mood: empty, meals: empty, medicines: empty, sleep: empty };
+    }
+    return {
+      day,
+      call: "answered",
+      mood: moodCell(known.mood),
+      meals: mealsCell(known),
+      medicines: MEDICINE_CELLS[known.medicineStatus] ?? gap("not asked"),
+      sleep: sleepCell(known.sleep),
+    };
+  });
+}
+
+/** "Taken on 3 of the 4 days we asked": never a bare percentage, and unasked days are left out. */
+export function medicineSummary(week: DayView[]): string {
+  const asked = week.filter(({ medicines }) => medicines.state !== "gap");
+  const taken = asked.filter(({ medicines }) => medicines.state === "good").length;
+  if (!asked.length) return "Not asked about medicines on any of these days.";
+  if (asked.length === 1) return taken ? "Taken on the one day we asked." : "Not fully taken on the one day we asked.";
+  return `Taken on ${taken} of the ${asked.length} days we asked.`;
+}

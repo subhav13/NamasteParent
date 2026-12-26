@@ -35,6 +35,9 @@ export interface Parent {
   child_name?: string | null;
   medical_context?: string | null;
   takes_medications: boolean;
+  gender?: Gender | null;
+  /** On how many days a week the family means to ring. */
+  weekly_call_goal?: number;
   /** A medicine confirmed from a prescription is running. Worked out by the server. */
   medicines_confirmed: boolean;
   daily_call_time: string;
@@ -44,6 +47,13 @@ export interface Parent {
   next_call_at?: string | null;
   ad_hoc_calls_remaining?: number | null;
   call_logs?: LatestCall[];
+}
+
+/** What a parent said about one dose. */
+export interface MedicineAnswer {
+  name: string;
+  dose: "breakfast" | "lunch" | "dinner" | "bedtime" | "not said";
+  answer: "took it" | "forgot it" | "will take it later" | "refused it";
 }
 
 export interface CallLog {
@@ -60,6 +70,7 @@ export interface CallLog {
   medicine_status?: string | null;
   medicines_taken?: string[];
   medicines_pending?: string[];
+  medicine_answers?: MedicineAnswer[];
   breakfast_items?: string[];
   lunch_items?: string[];
   dinner_items?: string[];
@@ -68,11 +79,18 @@ export interface CallLog {
   sleep?: string | null;
   concerns?: string[];
   mobility_issues?: string[];
+  social_isolation_check?: string | null;
   vitality_score?: number | null;
   dynamic_reschedule?: DynamicReschedule | null;
   translation?: NoteTranslation | null;
   /** Only the demo sends this: why an answer in the recording was added by hand. */
   marked_by_hand?: string | null;
+}
+
+/** The days the family says they talked with a parent, oldest first, and how many a week they aim for. */
+export interface FamilyCalls {
+  goal: number;
+  days: string[];
 }
 
 export interface TrendPoint {
@@ -117,7 +135,7 @@ export interface ParentPayload {
   consent_confirmed: boolean;
 }
 
-export type ParentUpdate = Partial<Omit<ParentPayload, "name">>;
+export type ParentUpdate = Partial<Omit<ParentPayload, "name"> & { weekly_call_goal: number }>;
 
 export interface TriggerCallResult {
   message: string;

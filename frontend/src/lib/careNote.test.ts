@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { brief, weekOf } from "./brief";
+import { AI_LINE, careNote, scrub, type CareNoteInput } from "./careNote";
+import type { CallLog } from "./types";
+
+const NOW = Date.parse("2027-01-08T14:30:00Z");
+const log: CallLog = {
+  id: "1",
+  created_at: "2027-01-08T05:00:00Z",
+  status: "completed",
+  vitality_score: 70,
+  transcript: "User: my number is +91 99999 43210",
+  medicine_status: "missed",
+  medicine_answers: [{ name: "Amlodipine 5 mg", dose: "breakfast", answer: "forgot it" }],
+};
+
+function note(more: Partial<CareNoteInput> = {}): string {
+  const input = { logs: [log], timeZone: "Asia/Kolkata", now: NOW };
+  return careNote({ name: "Basanti", today: "2027-01-08", brief: brief(input), week: weekOf(input), rang: 1, ...more });
+}
+
+describe("the note for the family", () => {
+  it("says what to ask, how the week went and that an AI wrote it", () => {
+    const text = note({ visit: { date: "2027-01-10", note: "Sugar test." } });
+    assert.match(text, /• Forgot Amlodipine this morning\n/);
+    assert.match(text, /a check-in on 1 of 7/);
+    assert.match(text, /Next visit: Sunday \(Sugar test\)\./);
+    assert.match(text, /We talked on 1 of the last 7 days\./);
+    assert.ok(text.endsWith(AI_LINE));
+  });
+
+  it("holds no phone number, no strength and no transcript", () => {
+    const text = note({
+      latest: { day: "2027-01-08", summary: "She takes Metformin 500 mg. Ring 99999 12345 or +91-99999-00001.", concerns: ["ସେ ୫୦୦ mg ନେଲେ"] },
+    });
+    for (const banned of ["12345", "99999", "500", "5 mg", "mg", "User:", "my number"]) assert.ok(!text.includes(banned), banned);
+    assert.match(text, /She takes Metformin\./);
+  });
+
+  it("leaves ordinary numbers alone", () => {
+    assert.equal(scrub("2 parathas, 3 of 4 days, 9:45, on 12 Jan"), "2 parathas, 3 of 4 days, 9:45, on 12 Jan");
+    assert.equal(scrub("Calpol 650mg and Dolo (500 mg), 10 ml syrup, 1.5 g"), "Calpol and Dolo, syrup,");
+  });
+
+  it("does not claim a quiet week was a good one", () => {
+    const input = { logs: [], timeZone: "Asia/Kolkata", now: NOW };
+    const text = careNote({ name: "Sunita", today: "2027-01-08", brief: brief(input), week: weekOf(input), rang: 0 });
+    assert.match(text, /No clear picture/);
+    assert.match(text, /a check-in on 0 of 7/);
+    assert.match(text, /We have not talked/);
+    assert.ok(!text.includes("Medicines:"));
+  });
+});

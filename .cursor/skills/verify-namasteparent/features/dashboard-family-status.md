@@ -4,13 +4,15 @@ The dashboard answers one question: should I ring them now, and what about?
 
 ## Sub-features
 
-- A green "Latest check-in" card with when it happened and "Something to ask".
+- A "Call <name>" card: at most three reasons to ring, each with the day it came from and a first sentence, or
+  "Nothing worrying" and something nice to ask about.
 - A grey "No recent check-in" card once the last check-in is more than 48 hours old.
 - A note that the newest call did not reach them, even when an older one did.
-- "Call them yourself", a `tel:` link to the parent's own number.
+- "Call <name> yourself", a `tel:` link to the parent's own number.
+- "Seven days at a glance": a row a day, where "no call", "no answer", "not asked" and "missed" differ.
+- What to call about, the family's own calls and the note for the family have their own legs: see `care-brief`.
 
-Code: `frontend/src/lib/health.ts`, `frontend/src/components/HealthStatusHero.tsx`,
-`frontend/src/components/parents/CallThemCard.tsx` and `DetailPane.tsx`.
+Code: `frontend/src/lib/brief.ts`, `frontend/src/components/brief/` and `parents/DetailPane.tsx`.
 
 ## How to get to it (user POV)
 
@@ -28,7 +30,7 @@ python $V drive dashboard-family-status
 | Dashboard loaded | heading `Your family` |
 | Open a parent | button matching `^<name>\s*,? view details` |
 | Detail pane | region `Details for <name>` |
-| Status | heading `Latest check-in` or `No recent check-in` |
+| Status | region `Call <name>` or `Call <name> about this`, holding `Nothing worrying`, `No recent check-in`, … |
 | Call yourself | link `Call <name> yourself` |
 
 Proof: `screenshots/dashboard-status.png`, `screenshots/dashboard-stale.png`, and the seeded
