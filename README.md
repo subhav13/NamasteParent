@@ -19,7 +19,7 @@ their own language, mixed with English as they normally would. The point is your
 </p>
 
 Built for the Sarvam Year-End Hackathon, Resolution 06: *Call Family More*. It works in **10 Indian languages**
-and uses **7 Sarvam AI products** (two of them not yet tried live), with Piopiy for the phone line.
+and uses **7 of Sarvam's 11 products** (two of them not yet tried live), with Piopiy for the phone line.
 
 ## Try the demo
 
@@ -91,17 +91,21 @@ flowchart LR
   say --> family
 ```
 
-## 7 Sarvam AI products
+## 7 of Sarvam's 11 products
 
-| Sarvam product | Model | Code | What it does here |
-| --- | --- | --- | --- |
-| **Saaras**, speech to text | `saaras:v4` | [`sarvam_services.py`](backend/app/voice/sarvam_services.py) | Hears the parent, in their language mixed with English |
-| **Sarvam 105B**, language model | `sarvam-105b-conversations`, `sarvam-105b` | [`sarvam_services.py`](backend/app/voice/sarvam_services.py), [`llm_json.py`](backend/app/services/llm_json.py) | Holds the conversation and records answers; writes the check-in note and memory |
-| **Bulbul**, text to speech | `bulbul:v4-flash` | [`sarvam_services.py`](backend/app/voice/sarvam_services.py) | Speaks to the parent, with a voice for each language, and says your first sentence to you in that voice |
-| **Mayura / Sarvam Translate**, translation | `mayura:v1`, or `sarvam-translate:v1` | [`sarvam_translate.py`](backend/app/services/sarvam_translate.py) | Turns check-in notes into your language, and what you want to say into theirs |
-| **Document AI**, reading documents | Extract, `basic` mode | [`document_ai.py`](backend/app/services/document_ai.py) | Reads a photographed prescription or lab report into fields for the family to check |
-| **Sarvam Prism**, decisions | `sarvam-prism` (Decisions API) | [`evidence.py`](backend/app/services/evidence.py), [`second_opinion.py`](backend/app/voice/second_opinion.py), [`decisions.py`](backend/app/services/decisions.py) | Finds the parent's own words behind each worry, and the one line their family would want to hear. A second check on sentences about medicines, off by default. **Built to the documentation, not yet tried live** |
-| **Transliterate**, script conversion | Transliterate API | [`sarvam_transliterate.py`](backend/app/services/sarvam_transliterate.py) | Writes their language in English letters, for those who speak it and do not read it. Where it fails, that line is left out. **Built to the documentation, not yet tried live** |
+| Sarvam product | Model | Code | What it does here | Tried live |
+| --- | --- | --- | --- | --- |
+| **Saaras** | `saaras:v4` | [`sarvam_services.py`](backend/app/voice/sarvam_services.py) | Hears the parent, in their language mixed with English | 2026-12-25 |
+| **Sarvam 105B** | `sarvam-105b-conversations`, `sarvam-105b` | [`sarvam_services.py`](backend/app/voice/sarvam_services.py), [`llm_json.py`](backend/app/services/llm_json.py) | Holds the conversation and records answers; writes the check-in note and memory | 2026-12-25 |
+| **Bulbul** | `bulbul:v4-flash` | [`sarvam_services.py`](backend/app/voice/sarvam_services.py) | Speaks to the parent, with a voice for each language, and says your first sentence to you in that voice | 2026-12-25 |
+| **Mayura / Sarvam Translate** | `mayura:v1`, `sarvam-translate:v1`, Transliterate API | [`sarvam_translate.py`](backend/app/services/sarvam_translate.py), [`sarvam_transliterate.py`](backend/app/services/sarvam_transliterate.py) | Turns check-in notes into your language, and what you want to say into theirs, with Transliterate writing it in English letters | 2026-12-25; Transliterate **not yet tried live** |
+| **Document AI** | Extract, `basic` mode | [`document_ai.py`](backend/app/services/document_ai.py) | Reads a photographed prescription or lab report into fields for the family to check | 2026-12-25 |
+| **Sarvam Prism** | sarvam-prism (Decisions API) | [`evidence.py`](backend/app/services/evidence.py), [`second_opinion.py`](backend/app/voice/second_opinion.py), [`decisions.py`](backend/app/services/decisions.py) | Finds their own words behind each worry, the line their family would want to hear, and the answer to each question of yours. A second check on sentences about medicines, off by default | **Not yet tried live** |
+| **Dictate** | `dictate-v1` | [`dictation.py`](backend/app/services/dictation.py) | Turns your voice note into a clean question for the next call, with their name spelled right | **Not yet tried live** |
+
+The list is [`products.json`](frontend/src/lib/products.json), by Sarvam's own names: their list counts transliteration
+as part of translation. A test fails when this table or the count differs from it, or when nothing imports the code
+it names. The other four of the eleven are Token Factory, Content Studio, Voice Agents and Cowork.
 
 [`sarvam_bot.py`](backend/app/voice/sarvam_bot.py) wires Saaras, Sarvam 105B and Bulbul into one phone call. Set
 `VOICE_PROVIDER=gemini_live` to use Gemini Live instead. If only one provider has a key, that one is used.
@@ -131,8 +135,8 @@ published lists.
 On 25 December 2026, against the real Sarvam services. These are whole calls through the app's own voice
 pipeline, with two stand-ins: the phone line, so no telephone delay is included, and the parent, who was a
 synthetic voice. The check on each sentence and the newest prompt rules came after these runs and have not been
-tried on a live call. Nor have the Decisions and Transliterate APIs: the code for them was written from Sarvam's
-documentation.
+tried on a live call. Nor have the Decisions, Transliterate and Dictate APIs: the code for them was written from
+Sarvam's documentation.
 
 | What | Result | How to repeat it |
 | --- | --- | --- |
@@ -191,8 +195,8 @@ handwriting font was read without a mistake, which says little about a real one.
 - It introduces itself as an AI, gives no medical advice, and points to 112 in an emergency.
 - Every sentence the model writes is checked before it is spoken. Emergency advice goes through untouched: a
   sentence that names 112, or sends the parent to a doctor or to someone near at once. Otherwise, telling a
-  parent to take a missed dose, to skip it or to hold the next one is replaced by a fixed line: ask your doctor
-  or pharmacist. "No more tablets" is left alone, and so is advice to eat, drink or rest when no medicine is in
+  parent to take a missed dose, to skip it, to hold the next one or to stop a medicine is replaced by a fixed
+  line: ask your doctor or pharmacist. "No more tablets" is left alone, and so is advice to eat, drink or rest when no medicine is in
   question. "I am noting that" is dropped. The voice, the transcript and the model's own memory get the same words.
 - A second check can be switched on (`SPOKEN_SECOND_OPINION`): Sarvam Prism is asked whether a sentence about
   medicines tells the parent to take, skip or delay a dose. It can only add a stop. It gets 0.4 seconds and no
