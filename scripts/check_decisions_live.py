@@ -190,7 +190,7 @@ async def quotes(path: Path, save: bool) -> bool:
             lines = call["transcript"].split("\n")
             by_hand = {e["concern"]: e["line"] for e in call["log"].get("evidence", [])}
             try:
-                chosen, family = await evidence.ask_about(call["transcript"], asked)
+                chosen, family, _ = await evidence.ask_about(call["transcript"], asked)
             except decisions.NoDecision:
                 answered = False
                 print(f"  {call['key']}: no answer")

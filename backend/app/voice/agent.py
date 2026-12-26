@@ -9,7 +9,7 @@ from piopiy.transports.services.telecmi import TelecmiTransport
 from app import database
 from app import logger as app_logger
 from app.logger import logger
-from app.services import doses
+from app.services import doses, questions
 from app.utils.scheduling import local_day_start, utc_now
 from app.voice.gemini_live_bot import build_gemini_pipeline
 from app.voice.hangup import HangupManager
@@ -103,6 +103,7 @@ class _Call:
         )
         # Without the parent's details there is no conversation to have: this raises.
         context = await _load_parent_context(self.parent_id)
+        await questions.mark_asked(context.get("questions") or [], self.log_id)
         session = CallSession(
             call_id=self.hangup.call_id,
             log_id=self.log_id,
@@ -193,6 +194,10 @@ async def _load_parent_context(parent_id: str) -> dict:
         )
     except Exception as e:  # without it the call asks about every due dose again
         logger.warning(f"[Voice] Could not read earlier answers ({type(e).__name__}).")
+    try:
+        context["questions"] = await questions.for_call(parent_id, context.get("reminders"))
+    except Exception as e:  # they stay waiting, for a later call
+        logger.warning(f"[Voice] No family questions for this call ({type(e).__name__}).")
     context["today_metrics"] = await database.get_today_metrics(
         parent_id, context.get("timezone") or "Asia/Kolkata"
     )

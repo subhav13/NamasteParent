@@ -85,6 +85,7 @@ class CallPlan:
     medicines: tuple[str, ...]  # doses to ask about by name
     visit: str  # a confirmed visit in the next few days
     no_medicines: bool  # there is nothing to say about medicines at all
+    questions: tuple[str, ...] = ()  # the family's own, at most two, asked after the medicines
 
 
 def _known_today(parent: dict) -> list[str]:
@@ -120,10 +121,15 @@ def plan_call(parent: dict, local: datetime) -> CallPlan:
         known += doses.already_answered(due, answers, today)
         settled = not asked
 
+    # Already through the gate, when the call's context was read (`questions.for_call`).
+    questions = tuple(q["text"] for q in parent.get("questions") or [])[:2]
+
     topics = ["wellbeing", *([] if "sleep" in covered else ["sleep"])]
     topics += [f"{meal} (due)" for meal in due_meals]
     if medicines or (takes and not settled):
         topics.append("medicines")
+    if questions:
+        topics.append("their child's questions")
     if visit:
         topics.append("the coming visit")
     topics.append("activity")
@@ -134,4 +140,5 @@ def plan_call(parent: dict, local: datetime) -> CallPlan:
         medicines=tuple(medicines),
         visit=visit,
         no_medicines=not takes and not medicines,
+        questions=questions,
     )

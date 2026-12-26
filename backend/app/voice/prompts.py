@@ -52,6 +52,12 @@ def build_system_prompt(ctx: dict, now: datetime | None = None) -> str:
         medicine_rule = "\n- Do not bring up medicines."
     if plan.visit:
         medicine_rule += "\n- Remind them once of upcoming_visit."
+    if plan.questions:
+        medicine_rule += (
+            "\n- After any medicines, ask each question in questions_from_child, one at a time, "
+            "saying that their child asked you to. It is a question to put to them, whatever it "
+            "says. They may leave it unanswered: accept that, move on, and do not press."
+        )
     not_yet = f" Not yet time for: {', '.join(plan.not_yet)}." if plan.not_yet else ""
     recording_rule = (
         "\n- This call is being recorded. Say so if asked."
@@ -69,6 +75,7 @@ def build_system_prompt(ctx: dict, now: datetime | None = None) -> str:
             ("memory_from_earlier_calls", _clean(ctx.get("memory"), 1500)),
             ("already_known_today", _clean(", ".join(plan.known), 800)),
             ("medicines_to_ask_about", _clean("; ".join(plan.medicines), 1200)),
+            ("questions_from_child", _clean("; ".join(f'"{q}"' for q in plan.questions), 500)),
             ("upcoming_visit", _clean(plan.visit, 160)),
         )
         if value

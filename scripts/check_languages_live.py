@@ -46,7 +46,7 @@ async def hear(audio: bytes, code: str) -> str:
     query = urlencode(
         {
             "model": settings.SARVAM_STT_MODEL,
-            "language_code": sarvam_services.REALTIME_STT_CODES.get(code, code),
+            "language_code": languages.with_or_in(code),
             "mode": settings.SARVAM_STT_MODE,
             "stream_type": "fast",
             "endpointing": "manual",

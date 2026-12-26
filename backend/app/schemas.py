@@ -51,6 +51,13 @@ def _check_not_blank(value: str) -> str:
     return value
 
 
+def _check_asked(value: str) -> str:
+    value = " ".join(_check_text(value).split())
+    if not value:
+        raise ValueError("There is no question to ask")
+    return value
+
+
 CallLanguage = Annotated[str, AfterValidator(_check_call_language)]
 ReadingLanguage = Annotated[str, AfterValidator(_check_reading_language)]
 Phone = Annotated[str, Field(pattern=r"^\+[1-9]\d{7,14}$")]
@@ -346,6 +353,44 @@ class PrescriptionConfirm(BaseModel):
 
     medicines: Annotated[list[ConfirmedMedicine], Field(max_length=12)] = []
     follow_up: ConfirmedFollowUp | None = None
+
+
+class NewQuestion(BaseModel):
+    """The one text a family member confirmed: what the call gets."""
+
+    text: Annotated[str, Field(max_length=200), AfterValidator(_check_asked)]
+    language: ReadingLanguage
+    # What speech recognition heard, when it was said rather than typed: the gate reads it too.
+    heard: Annotated[str, Field(max_length=5000)] | None = None
+
+
+class FamilyQuestion(BaseModel):
+    id: str
+    text: str
+    language: str
+    status: Literal["waiting", "had", "answered", "returned"]
+    unanswered: int
+    call_id: str | None = None
+    answer: str | None = None  # a line of the transcript, never a summary
+    answer_to: str | None = None
+    created_at: datetime
+    next: bool = False  # on the list for the next call
+    refused: str | None = None  # why a waiting one will not be asked after all
+
+
+class QuestionChange(BaseModel):
+    heard: str
+    wrote: str
+
+
+class HeardNote(BaseModel):
+    """What Dictate made of a voice note, for the family to check. Nothing of it is saved."""
+
+    transcript: str
+    text: str
+    changed: list[QuestionChange]
+    questions: list[str]
+    refused: str | None = None
 
 
 class TranslateRequest(BaseModel):

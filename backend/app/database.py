@@ -5,6 +5,7 @@ Only the API reaches it, so every caller must check ownership.
 
 import asyncio
 import time
+import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any, TypeVar
 
@@ -108,6 +109,7 @@ async def check_connection() -> None:
         await execute(table("call_translations").select("language").limit(1))
         await execute(table("care_reminders").select("slots").limit(1))
         await execute(table("document_usage").select("day").limit(1))
+        await execute(table("family_questions").select("answer_to").limit(1))
         logger.info(f"[Database] {settings.DB_BACKEND} database is ready.")
     except Exception as e:
         logger.error(
@@ -333,6 +335,55 @@ async def family_call_days(parent_id: str, since: str) -> list[dict[str, str]]:
         .order("day")
     )
     return response.data
+
+
+async def add_family_question(
+    parent_id: str, text: str, language: str, limit: int
+) -> dict[str, Any] | None:
+    """Saved unless `limit` are already waiting, in one statement: two at once cannot pass it."""
+    rows = await _sql(
+        "family_questions",
+        "rpc",
+        "INSERT INTO family_questions (id, parent_id, text, language, created_at) "
+        "SELECT ?, ?, ?, ?, ? WHERE (SELECT count(*) FROM family_questions "
+        f"WHERE parent_id = ? AND status = 'waiting') < {int(limit)} RETURNING *",
+        str(uuid.uuid4()),
+        parent_id,
+        text,
+        language,
+        encode("created_at", utc_now()),
+        parent_id,
+    )
+    return rows[0] if rows else None
+
+
+async def family_questions(parent_id: str, limit: int = 20) -> list[dict[str, Any]]:
+    """The newest first."""
+    response = await execute(
+        table("family_questions")
+        .select("*")
+        .eq("parent_id", parent_id)
+        .order("created_at", desc=True)
+        .limit(limit)
+    )
+    return response.data
+
+
+async def questions_of_call(call_id: str) -> list[dict[str, Any]]:
+    response = await execute(
+        table("family_questions").select("*").eq("call_id", call_id).order("created_at")
+    )
+    return response.data
+
+
+async def update_family_question(question_id: str, changes: dict[str, Any]) -> None:
+    await execute(table("family_questions").update(changes).eq("id", question_id))
+
+
+async def remove_family_question(parent_id: str, question_id: str) -> None:
+    await execute(
+        table("family_questions").delete().eq("parent_id", parent_id).eq("id", question_id)
+    )
 
 
 async def soft_delete_parents(column: str, value: str, deleted_by: str) -> None:

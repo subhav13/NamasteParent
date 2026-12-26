@@ -1,0 +1,108 @@
+{
+  "source": "https://docs.sarvam.ai/openapi/apis.yaml, POST /v2/dictate, read 26 December 2026. No request was made: the response below is written to the published schema.",
+  "url": "https://api.sarvam.ai/v2/dictate",
+  "key_header": "api-subscription-key",
+  "request_fields": [
+    "file",
+    "language_code",
+    "mode",
+    "style",
+    "vocabulary",
+    "context",
+    "output_rules",
+    "model"
+  ],
+  "language_code": [
+    "auto",
+    "hi-IN",
+    "bn-IN",
+    "kn-IN",
+    "ml-IN",
+    "mr-IN",
+    "or-IN",
+    "pa-IN",
+    "ta-IN",
+    "te-IN",
+    "en-IN",
+    "gu-IN",
+    "as-IN",
+    "ur-IN",
+    "ne-IN",
+    "kok-IN",
+    "ks-IN",
+    "sd-IN",
+    "sa-IN",
+    "sat-IN",
+    "mni-IN",
+    "brx-IN",
+    "mai-IN",
+    "doi-IN"
+  ],
+  "mode": [
+    "transcribe",
+    "verbatim",
+    "translit",
+    "codemix"
+  ],
+  "vocabulary_entry_fields": [
+    "word",
+    "sounds_like",
+    "description"
+  ],
+  "max_word_characters": 64,
+  "max_output_rules_characters": 4000,
+  "max_clip_seconds": 30,
+  "max_file_bytes": 10000000,
+  "response_required": [
+    "request_id",
+    "model",
+    "transcript",
+    "text",
+    "language_code",
+    "corrections",
+    "degraded",
+    "usage"
+  ],
+  "correction_fields": [
+    "heard",
+    "wrote",
+    "source"
+  ],
+  "degraded": [
+    "llm_timeout",
+    "llm_error",
+    "llm_guard_failed",
+    "llm_context_limit",
+    "asr_error",
+    "asr_timeout"
+  ],
+  "response": {
+    "request_id": "20261226_example",
+    "model": "dictate-v1-2026-11-05",
+    "transcript": "um ask her ki physio aaya tha ya nahi, the Sunita one, and did she, did she sleep",
+    "text": "Ask Sunita if the physio came, and whether she slept.",
+    "language_code": "hi-IN",
+    "corrections": [
+      {
+        "heard": "Sunitha",
+        "wrote": "Sunita",
+        "source": "vocabulary"
+      }
+    ],
+    "degraded": null,
+    "usage": {
+      "audio_duration_s": 9.42,
+      "words": 18,
+      "llm_input_tokens": 210,
+      "llm_output_tokens": 40
+    },
+    "output": {
+      "text": "{\"questions\": [\"क्या physio आया था?\", \"कल रात आप सोईं?\"]}",
+      "degraded": null,
+      "usage": {
+        "llm_input_tokens": 120,
+        "llm_output_tokens": 24
+      }
+    }
+  }
+}
