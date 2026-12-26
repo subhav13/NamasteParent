@@ -1205,3 +1205,32 @@ No problems found in the range.
 
 R7-1 to R7-4 first, before the merge. R7-7 is one line and R7-8 a few, in the same file, so do them together. Then R7-5 and R7-6 in the card.
 Run `scripts/rebuild_demo.py` after R7-1, because the demo's calls need the grades too.
+
+### Resolution of R7-1 to R7-8
+
+Fixed in `011847b` by the thread that reviewed it. No Sarvam call was made.
+
+| Finding | What changed | Regression test |
+|---|---|---|
+| R7-1 | The API sends the note's mood and sleep grades, 1 to 5, and the week colours a cell by its grade alone. Words with no grade are plain, never green. Both word lists are gone. | `brief.test.ts`, `test_family_calls.py`, `ui-care-truth`, two controls |
+| R7-2 | Urgent words from any of the seven days stay on the card, with their day, until the family has talked after that check-in. The family note names the day too. | `brief.test.ts`, `careNote.test.ts`, `ui-care-truth`, a control |
+| R7-3 | Each logged day is sent with `created_at`, and only a later moment counts. Saying it again moves the moment on, and the card asks "We talked again" after newer news. | `brief.test.ts`, `test_family_calls.py`, `api-family-calls`, two controls |
+| R7-4 | Falls and symptoms are read as nouns too, "fell ill" and a number that fell are left out, and only a "no", "not", "without" or "denies" right before a term denies it. | one table of urgent and ordinary wordings, a control |
+| R7-5 | "You talked on 5 days this week. Your aim is 3: done." Short of it: "Your aim is 3, with 2 to go." | `brief.test.ts`, a control |
+| R7-6 | The card and the week share `useClock`, read each minute, when the tab is looked at and when calls are loaded. | `ui-care-truth`, two controls |
+| R7-7 | `to_report` drops a medicine with no name, and a saved one reads "a medicine". | `test_llm.py`, `brief.test.ts`, a control |
+| R7-8 | Company is offered only when the words say who and that they were together, with nothing against it. | `brief.test.ts`, `ui-care-truth`, a control |
+
+- **Choices to know about:**
+  - Dropping a nameless medicine drops its answer too. "Took Metformin" beside a nameless "forgot it" now reads as taken.
+  - "Husband had a stroke last year", one of the review's false alarms, is still urgent. Unsure means urgent.
+  - "No chest pain or breathlessness" still marks the breathlessness: a denial covers only the next term.
+  - A low mood is a reason to call only when the note graded it 1 or 2.
+  - "Had a lovely chat" names nobody, so it is not offered.
+- **What the tests do not show:** the new patterns and their sentences were written together. They do not measure real speech,
+  or how often the model grades a mood or a night wrongly. #79 to #83 are untouched.
+- **The demo:** its calls now carry the grades, and the story's earlier talk has a time, 19:00. The README's card picture was
+  retaken.
+- **Proof, on `011847b`:** 922 backend tests on SQLite and the same 922 through the D1 client, 195 frontend tests, lint, type
+  check and build, the three `--check` scripts, the safety scan, 54 of 54 legs of `verify.py run` from a clean tree, and 49 of 49
+  negative controls, eleven of them new.
