@@ -1,11 +1,9 @@
 import type { TranscriptTurn } from "@/lib/callStatus";
+import { Disclosure } from "../ui/Disclosure";
 
 export function Transcript({ turns }: { turns: TranscriptTurn[] }) {
   return (
-    <details className="rounded-xl border border-slate-200">
-      <summary className="flex min-h-11 cursor-pointer items-center px-3 text-sm font-bold text-brand-navy">
-        Transcript
-      </summary>
+    <Disclosure summary="Transcript" className="rounded-xl border border-slate-200" summaryClassName="px-3">
       <ol className="space-y-2 bg-brand-cream p-3">
         {turns.map((turn, index) => (
           <li
@@ -19,6 +17,6 @@ export function Transcript({ turns }: { turns: TranscriptTurn[] }) {
           </li>
         ))}
       </ol>
-    </details>
+    </Disclosure>
   );
 }

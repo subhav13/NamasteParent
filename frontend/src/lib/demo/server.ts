@@ -24,6 +24,7 @@ import type {
   Profile,
   TrendPoint,
 } from "../types";
+import { demoNow } from "./clock";
 import recorded from "./data.json";
 import { addDays, fitsRecording, remindersFrom } from "./fits";
 
@@ -96,7 +97,7 @@ function happened(person: RecordedPerson, now: Date): RecordedCall[] {
 export function recordedLog(key: string): CallLog {
   for (const person of PEOPLE) {
     const call = person.calls.find((candidate) => candidate.key === key);
-    if (call) return toLog(person, call, new Date());
+    if (call) return toLog(person, call, demoNow());
   }
   throw new Error(`The demo has no recording called ${key}.`);
 }
@@ -232,7 +233,7 @@ function rang(parentId: string, now: Date): Map<string, string> {
 function familyCalls(change?: (days: Map<string, string>, day: string) => void): Handler {
   return ([id, day]) => {
     if (!PEOPLE.some((person) => person.id === id)) return refuse("Parent not found.", 404);
-    const days = rang(id, new Date());
+    const days = rang(id, demoNow());
     change?.(days, day);
     const list = [...days].map(([on, created_at]) => ({ day: on, created_at })).toSorted((a, b) => a.day.localeCompare(b.day));
     return json({ goal: WEEKLY_GOAL, days: list } satisfies FamilyCalls);
@@ -249,7 +250,7 @@ const documents = new Map<string, CareDocument[]>(
             id: `${person.id}-prescription`,
             kind: "prescription",
             status: "review",
-            created_at: dayBefore(person, new Date()).toISOString(),
+            created_at: dayBefore(person, demoNow()).toISOString(),
             reminders: [],
             ...person.document,
           },
@@ -287,7 +288,7 @@ const ROUTES: [method: string, path: RegExp, handler: Handler][] = [
     (_, changes) => json(Object.assign(profile, changes)),
   ],
   ["DELETE", /^\/user\/account$/, notInDemo],
-  ["GET", /^\/parents$/, () => json(PEOPLE.map((person) => toParent(person, new Date())))],
+  ["GET", /^\/parents$/, () => json(PEOPLE.map((person) => toParent(person, demoNow())))],
   ["POST", /^\/parents$/, notInDemo],
   ["PUT", /^\/parents\/([^/]+)$/, notInDemo],
   ["DELETE", /^\/parents\/([^/]+)$/, notInDemo],
@@ -296,11 +297,11 @@ const ROUTES: [method: string, path: RegExp, handler: Handler][] = [
     "GET",
     /^\/parents\/([^/]+)\/logs$/,
     withPerson((person) => {
-      const now = new Date();
+      const now = demoNow();
       return happened(person, now).map((call) => toLog(person, call, now));
     }),
   ],
-  ["GET", /^\/parents\/([^/]+)\/trends$/, withPerson((person) => toTrends(person, new Date()))],
+  ["GET", /^\/parents\/([^/]+)\/trends$/, withPerson((person) => toTrends(person, demoNow()))],
   [
     "POST",
     /^\/parents\/([^/]+)\/logs\/([^/]+)\/translation$/,
@@ -325,7 +326,7 @@ const ROUTES: [method: string, path: RegExp, handler: Handler][] = [
     withDocument((document, body, parentId) => {
       // Dated to yesterday's call, so that the next one asks about last night's dose too.
       const person = PEOPLE.find((candidate) => candidate.id === parentId)!;
-      const starts_on = zonedDay(dayBefore(person, new Date()), DEFAULT_TIME_ZONE);
+      const starts_on = zonedDay(dayBefore(person, demoNow()), DEFAULT_TIME_ZONE);
       const reminders = remindersFrom(body as DocumentConfirmation, starts_on);
       return json(Object.assign(document, { status: "confirmed", reminders }));
     }),
@@ -339,7 +340,7 @@ const ROUTES: [method: string, path: RegExp, handler: Handler][] = [
     }),
   ],
   ["GET", /^\/parents\/([^/]+)\/family-calls$/, familyCalls()],
-  ["PUT", /^\/parents\/([^/]+)\/family-calls\/([^/]+)$/, familyCalls((days, day) => void days.set(day, new Date().toISOString()))],
+  ["PUT", /^\/parents\/([^/]+)\/family-calls\/([^/]+)$/, familyCalls((days, day) => void days.set(day, demoNow().toISOString()))],
   ["DELETE", /^\/parents\/([^/]+)\/family-calls\/([^/]+)$/, familyCalls((days, day) => void days.delete(day))],
   ["POST", /^\/calls\/trigger\/([^/]+)$/, notInDemo],
 ];

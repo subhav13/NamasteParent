@@ -22,7 +22,7 @@ interface Props {
  */
 export function Moment({ intro, onward }: Props) {
   const audio = useRef<HTMLAudioElement>(null);
-  const [Inside, setInside] = useState<ComponentType<{ at: number }> | null>(null);
+  const [Inside, setInside] = useState<ComponentType<{ at: number; follow: boolean }> | null>(null);
   /** Where in the recording of the whole call the visitor has got to. */
   const [at, setAt] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -81,8 +81,8 @@ export function Moment({ intro, onward }: Props) {
         onError={() => without("The recording could not be loaded. The words are below.")}
       />
       {error && <ErrorNote message={error} />}
-      {started && Inside && <Inside at={at} />}
-      <div className="flex justify-center">
+      {started && Inside && <Inside at={at} follow={!error} />}
+      <div data-onward="" className="flex justify-center">
         {typeof onward === "string" ? (
           <Link href={onward} className={look}>
             {NEXT}

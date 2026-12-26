@@ -14,6 +14,7 @@ import type { useDocuments } from "@/lib/useDocuments";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { ErrorNote, Loading, StatusNote } from "../ui/Feedback";
 import { styles } from "../ui/styles";
+import { Disclosure } from "../ui/Disclosure";
 import { ReviewForm, TestTable } from "./ReviewForm";
 import { UploadForm } from "./UploadForm";
 
@@ -115,11 +116,10 @@ export function Medicines({ parentId, parentName, timeZone, care, onChanged }: P
             </header>
 
             {document.picture && (
-              <details className="rounded-2xl border border-slate-200 p-3" open={document.status === "review"}>
-                <summary className="cursor-pointer text-sm font-bold text-brand-navy">The sample page</summary>
+              <Disclosure summary="The sample page" className="rounded-2xl border border-slate-200 p-3" open={document.status === "review"}>
                 {/* eslint-disable-next-line @next/next/no-img-element -- a plain file on a static site */}
                 <img src={document.picture} alt="An invented prescription, marked as a sample" className="mt-2 w-full rounded-xl" />
-              </details>
+              </Disclosure>
             )}
 
             {document.status === "reading" && <Loading label="Reading the page. This usually takes a few seconds…" />}

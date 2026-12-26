@@ -1934,6 +1934,76 @@ def _checks_of_the_demo(record) -> None:
                  trace.stderr[-300:])
 
 
+# Whole inside the window, as it stands: nothing here scrolls for the visitor.
+_IN_VIEW = "e => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight }"
+
+
+def _payoff_in_view(ui, record) -> None:
+    """On a phone and a small laptop, by both ways in: what the call leaves is on screen, unscrolled."""
+    data = json.loads((_REPOSITORY / "frontend/src/lib/demo/data.json").read_text(encoding="utf-8"))
+    moment = json.loads((_REPOSITORY / "frontend/src/lib/demo/moment.json").read_text(encoding="utf-8"))
+    call = next(c for p in data["people"] for c in p["calls"] if c["key"] == moment["call"])
+    english = call["captions"]["english"][moment["turns"][-1]]
+    screens = [("/", 360, 780), ("/", 1280, 720), ("/demo", 360, 780), ("/demo", 1280, 720), ("/", 390, 844)]
+    pages = []
+    for path, width, height in screens:  # side by side: each plays the whole moment
+        page = ui.context.new_page()
+        page.set_viewport_size({"width": width, "height": height})
+        page.goto(f"{ui.web}{path}")
+        page.get_by_role("button", name=re.compile("^Play the moment")).click()
+        pages.append((f"{path} at {width}×{height}", page))
+    scrolls, theirs = pages.pop()  # this one is scrolled by hand
+    theirs.get_by_role("list", name="Inside the call").wait_for()
+    theirs.mouse.wheel(0, 40)
+    theirs.wait_for_function("window.scrollY > 0")
+    theirs.evaluate("window.scrollTo({ top: 0, behavior: 'instant' })")
+
+    # In the timeline: the same words are also folded away under For engineers.
+    caption = lambda page: page.get_by_role("list", name="Inside the call").get_by_text(english)
+
+    def seen(name: str, page, locator) -> None:
+        try:
+            page.wait_for_function(_IN_VIEW, arg=locator.element_handle(timeout=45_000), timeout=6_000)
+            record.check(name, True)
+        except Exception as error:
+            record.check(name, False, type(error).__name__)
+
+    for where, page in pages:
+        seen(f"her reply's English is on screen while she says it, {where}", page, caption(page))
+    for where, page in pages:
+        page.get_by_role("button", name="Play it again").wait_for(timeout=45_000)
+        note = page.get_by_text("Amlodipine, this morning: forgot")
+        seen(f"the missed dose is on screen when the sound ends, {where}", page, note)
+        seen(f"with her reply's English still there, {where}", page, caption(page))
+    theirs.get_by_role("button", name="Play it again").wait_for(timeout=45_000)
+    record.equal("a visitor who scrolled for themselves is left where they are", theirs.evaluate("window.scrollY"), 0)
+    theirs.emulate_media(reduced_motion="reduce")
+    record.equal("and nothing glides for someone who asked for less motion",
+                 theirs.evaluate("getComputedStyle(document.documentElement).scrollBehavior"), "auto")
+    for _, page in [*pages, (scrolls, theirs)]:
+        page.close()
+
+
+def _in_the_morning(ui, record) -> None:
+    """The last step at seven in India, before the story's call has been made by the clock on the wall."""
+    page = ui.context.new_page()
+    page.set_default_timeout(20_000)
+    page.clock.set_system_time(datetime.now(ZoneInfo("Asia/Kolkata")).replace(hour=7, minute=0, second=0))
+    name = "at seven in the morning the card names this morning, as Asha's question does"
+    try:
+        page.goto(f"{ui.web}/demo#how")
+        page.get_by_role("button", name="This is right, confirm").click()
+        page.get_by_role("button", name="Your turn").click()
+        page.get_by_role("heading", name="Call Basanti about this").wait_for()
+        text = page.locator("main").inner_text()
+        record.check(name, "Forgot Amlodipine this morning" in text and "yesterday" not in text.lower(), text[:500])
+        page.get_by_role("button", name="We talked today").click()
+        ui.sees(record, "and a talk that morning is counted", page.get_by_text("You talked on 1 day this week."))
+    except Exception as error:
+        record.check(name, False, type(error).__name__)
+    page.close()
+
+
 def _demo_story(ui, record, sounds: list) -> bool:
     """From the landing page through all four steps, on a small phone. False if it could not start."""
     page = ui.page
@@ -1946,7 +2016,8 @@ def _demo_story(ui, record, sounds: list) -> bool:
     stages = page.get_by_role("list", name="Inside the call")
     reply = trace["moment"]["reply"]
     stopped = lambda sentences: sum(s["said"] != s["now"] for s in sentences)
-    verdict = lambda count: f"stopped {count} sentence{'' if count == 1 else 's'}" if count else "passed"
+    verdict = lambda count: f"stops {count} sentence{'' if count == 1 else 's'}" if count else "passes it"
+    each_stage = lambda: stages.locator(":scope > li").all_inner_texts()
 
     def playing(name: str, label: str, after: float = 0.5):
         try:
@@ -1997,20 +2068,34 @@ def _demo_story(ui, record, sounds: list) -> bool:
     except Exception as error:
         record.check("the missed dose drops into the note when the reply ends", False, type(error).__name__)
     record.check("the timeline's verdict is the check's",
-                 f"Sentence check {verdict(stopped(reply))}" in stages.inner_text(), stages.inner_text())
+                 f"Today's check, on this older call: {verdict(stopped(reply))}." in stages.inner_text(), stages.inner_text())
+    joined = [s for s in each_stage() if "pause" in s.lower() and "check" in s.lower()]
+    record.equal("no stage says the check ran in the recorded pause", joined, [])
     ui.shot(record, "demo-moment")
     button("What if it says the wrong thing?").click()
     said = stages.inner_text()
     record.check("a slip swapped in is stopped, and the fixed line takes its place",
-                 f"Sentence check {verdict(stopped(trace['moment']['swap']))}" in said
+                 f"Today's sentence check {verdict(stopped(trace['moment']['swap']))}." in said
                  and trace["moment"]["swap"][0]["now"] in said, said)
+    record.equal("and no pause is claimed for a reply the call never had",
+                 [s for s in each_stage() if "pause" in s.lower()], [])
     record.equal("and nothing swapped in is given a voice", stages.get_by_role("button", name="Hear it").count(), 0)
     ui.shot(record, "demo-wrong-thing")
     button("Back to what Asha said").click()
-    page.get_by_text("For engineers").click()
+    fold = page.locator("summary", has_text="For engineers")
+    arrow = fold.locator("svg")
+    record.check("what is folded shows an arrow", arrow.is_visible())
+    fold.click()
     ui.sees(record, "the requests and the code are folded under For engineers",
             page.get_by_text("The request our code sends"))
-    page.get_by_text("For engineers").click()
+    try:  # it turns, so it is waited for
+        page.wait_for_function("e => getComputedStyle(e).rotate === '90deg'", arg=arrow.element_handle(), timeout=5_000)
+        record.check("and the arrow turns when it opens", True)
+    except Exception as error:
+        record.check("and the arrow turns when it opens", False, type(error).__name__)
+    inner = page.locator("summary", has_text="The request our code sends").first.locator("svg")
+    record.check("and the arrows inside it stay as they were", inner.evaluate("e => getComputedStyle(e).rotate") != "90deg")
+    fold.click()
 
     button("Play the whole call").click()
     playing("the whole call is one tap away", "Play the whole call")
@@ -2109,6 +2194,8 @@ def judge_demo(run, api, ui):
             record.equal("nothing was asked of the API or anyone else", asked, [])
         if not opened:
             return
+        _payoff_in_view(ui, record)
+        _in_the_morning(ui, record)
 
         # The dashboard, from a fresh load: nothing the story confirmed is left.
         page.set_viewport_size({"width": 1280, "height": 900})

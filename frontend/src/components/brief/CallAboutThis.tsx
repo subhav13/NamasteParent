@@ -231,9 +231,11 @@ export function CallAboutThis(props: Props) {
             )}
           </div>
         )}
-        <p className="text-xs text-slate-500">
-          {spotlight ? "Only your calls count." : "Only your own calls count, once a day."} {inDemo && talks.some(({ day }) => day < today) && "The earlier one is part of the demo's story."}
-        </p>
+        {!spotlight && (
+          <p className="text-xs text-slate-500">
+            Only your own calls count, once a day. {inDemo && talks.some(({ day }) => day < today) && "The earlier one is part of the demo's story."}
+          </p>
+        )}
         {theirLine && !spotlight && (
           // Their sentence and its day, and nothing about why they said it.
           <HerWords quote={theirLine} name={parent.name} language={parent.language} day={dayName(theirLine.day, today)} />

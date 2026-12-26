@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import type { CaptionedRecording } from "@/lib/demo/captions";
 import { htmlLang } from "@/lib/translation";
 import { ErrorNote } from "../ui/Feedback";
+import { Disclosure } from "../ui/Disclosure";
 import { styles } from "../ui/styles";
 
 /**
@@ -71,10 +72,7 @@ export function CaptionedCall({ callKey, label, compact = false }: { callKey: st
             <p lang={lang} className="mt-1 break-words text-lg font-semibold text-slate-900">{line.said}</p>
             <p className="mt-1 break-words text-sm text-slate-700">{line.english}</p>
           </figure>
-          <details className="rounded-2xl border border-slate-200">
-            <summary className="flex min-h-11 cursor-pointer items-center px-3 text-sm font-bold text-brand-navy">
-              All {lines.length} turns. Pick one to hear it.
-            </summary>
+          <Disclosure summary={`All ${lines.length} turns. Pick one to hear it.`} className="rounded-2xl border border-slate-200" summaryClassName="px-3">
             <ol className="space-y-1 p-2">
               {lines.map((turn, index) => (
                 <li key={turn.start}>
@@ -91,7 +89,7 @@ export function CaptionedCall({ callKey, label, compact = false }: { callKey: st
                 </li>
               ))}
             </ol>
-          </details>
+          </Disclosure>
           <p className="text-xs text-slate-500">
             {recording!.name} is invented: a computer voice spoke that side. The English under each turn is our own, not Sarvam&apos;s, and no fluent speaker has checked it.
           </p>

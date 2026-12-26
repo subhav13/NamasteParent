@@ -15,7 +15,7 @@ their own language, mixed with English as they normally would. The point is your
 
 <p>
   <img src="docs/images/card.png" alt="The demo's last step: Basanti forgot her Amlodipine. The first thing to say is Asha's own question in Odia, with a button to hear it, and your own calls are counted below" width="300">
-  <img src="docs/images/moment.png" alt="The demo's first step after the call has played: Asha's question, Basanti's answer as Saaras wrote it, the sentence check, the reply, and the missed dose in the note" width="300">
+  <img src="docs/images/moment.png" alt="The demo's first step after the call has played: Asha's question, Basanti's answer as Saaras wrote it, the pause, the reply with today's sentence check on it, and the missed dose in the note" width="300">
 </p>
 
 Built for the Sarvam Year-End Hackathon, Resolution 06: *Call Family More*. It works in **10 Indian languages**
@@ -25,17 +25,20 @@ and uses **7 Sarvam AI products** (two of them not yet tried live), with Piopiy 
 
 The landing page is the demo's first step. One tap plays 22 seconds of a recorded call: Asha asks Basanti about
 a tablet by name, Basanti says she forgot it, and Asha says to ask the doctor first. While it plays you see who
-is at work (Saaras writing, Sarvam 105B and the sentence check, Bulbul speaking), and **What if it says the wrong
-thing?** swaps in a real slip from a test call, so you can watch the check stop it. Then:
+is at work (Saaras writing, Sarvam 105B thinking, Bulbul speaking). The call is older than the check on each
+sentence, so what the check makes of its reply is shown as run today. **What if it says the wrong thing?** swaps in
+a real slip from a test call, so you can watch the check stop it. Then:
 
 1. **How did she know?** The prescription beside what Document AI read. Change a time and see what Asha will ask,
    then confirm.
 2. **What reached Ananya.** The check-in note, in any of 11 languages.
 3. **Your turn.** The first thing to say, in Odia, to hear and say aloud, and the week that counts your call.
 
-The four steps take **about 114 seconds**: every word on screen at 238 words a minute, plus 26 seconds of sound.
-Captions are read while their turn plays and are not counted again. `npm test` draws each step and measures
-this, and fails above 120 seconds, or if more than 40 words come before the first play button.
+The four steps take **about 117 seconds** by the longer of two ways in, the landing page or `/demo`: our words on
+the way at 238 a minute, plus 26 seconds of sound. Not counted: the words printed on the picture of the
+prescription (about 55, another 14 seconds if all are read), what lies below the button that leads on, what is
+folded away, and captions, which are read while their turn plays. `npm test` draws each step, measures both ways,
+and fails above 120 seconds, or if more than 40 words come before the first play button.
 
 Then the whole dashboard is yours. There is no account, key or phone; it runs in your browser and asks no server
 for anything. From a fresh clone:

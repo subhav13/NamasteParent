@@ -1,29 +1,36 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { captionedRecording, type CaptionLine } from "@/lib/demo/captions";
+import { useFollow } from "@/lib/demo/follow";
 import moment from "@/lib/demo/moment.json";
 import trace from "@/lib/demo/trace.json";
 import { Spoken } from "../speech/Spoken";
+import { Disclosure } from "../ui/Disclosure";
 import { styles } from "../ui/styles";
 import { Pipeline } from "./Pipeline";
 import { Slips } from "./Slips";
 
 type Progress = "waiting" | "now" | "done";
 const progress = (at: number, from: number, to: number): Progress => (at < from ? "waiting" : at < to ? "now" : "done");
-const counted = (sentences: number) => `stopped ${sentences} sentence${sentences === 1 ? "" : "s"}`;
+const stops = (sentences: number) => (sentences ? `stops ${sentences} sentence${sentences === 1 ? "" : "s"}` : "passes it");
 const BAR: Record<string, string> = { Bulbul: "bg-brand-navy", Saaras: "bg-brand-amber", "Sarvam 105B": "bg-emerald-600" };
 
 /**
  * Who is at work while the moment plays. The times come from the recording (where each turn starts
- * and ends) and the verdicts from the sentence check itself, through scripts/build_demo_trace.py.
+ * and ends). The call is older than the sentence check, so the check's verdicts are not part of the
+ * call: they are today's check run on it, through scripts/build_demo_trace.py, and said as that.
  */
-export function InsideTheCall({ at }: { at: number }) {
+export function InsideTheCall({ at, follow }: { at: number; follow: boolean }) {
   const [swapped, setSwapped] = useState(false);
   const { name, language, lines } = captionedRecording(moment.call);
   const [asked, answered, replied] = moment.turns.map((turn) => lines[turn]);
   const { reply, note, swap } = trace.moment;
   const stopped = (swapped ? swap : reply).filter(({ said, now }) => said !== now).length;
+  const list = useRef<HTMLOListElement>(null);
+  // Which stage it is now: the last is the note, once the reply has been said.
+  const step = [answered.start, answered.end, replied.start, replied.end].filter((from) => at >= from).length;
+  useFollow(list, step, follow);
   const spans = [
     { who: "Bulbul", from: asked.start, to: asked.end },
     { who: "Saaras", from: answered.start, to: answered.end },
@@ -42,20 +49,27 @@ export function InsideTheCall({ at }: { at: number }) {
         <span className="absolute -top-1 h-4 w-0.5 bg-slate-900" style={{ left: place(Math.min(at, moment.to)) }} />
       </div>
 
-      <ol aria-label="Inside the call" className="space-y-2">
+      <ol ref={list} aria-label="Inside the call" className="space-y-2">
         <Stage who="Bulbul asks" state={progress(at, asked.start, asked.end)}>
           <Words line={asked} language={language} />
         </Stage>
         <Stage who="Saaras writes" state={progress(at, answered.start, answered.end)}>
           <Words line={answered} language={language} />
         </Stage>
-        <Stage who="Sarvam 105B decides" state={progress(at, answered.end, replied.start)}>
+        <Stage who="Sarvam 105B thinks" state={progress(at, answered.end, replied.start)}>
           <p className="text-sm font-semibold text-slate-900">
-            Sentence check {stopped ? counted(stopped) : "passed"}, in a {(replied.start - answered.end).toFixed(1)} s pause.
+            {swapped ? "A reply from another test call, swapped in." : `A ${(replied.start - answered.end).toFixed(1)} s pause.`}
           </p>
         </Stage>
         <Stage who="Bulbul replies" state={progress(at, replied.start, replied.end)}>
-          {swapped ? <Swapped language={language} name={name} /> : <Words line={replied} language={language} />}
+          {swapped ? (
+            <Swapped language={language} name={name} verdict={`Today's sentence check ${stops(stopped)}.`} />
+          ) : (
+            <>
+              <Words line={replied} language={language} />
+              <p className="text-xs font-bold text-emerald-800">Today&apos;s check, on this older call: {stops(stopped)}.</p>
+            </>
+          )}
           <button type="button" className={styles.secondary} aria-pressed={swapped} onClick={() => setSwapped(!swapped)}>
             {swapped ? "Back to what Asha said" : "What if it says the wrong thing?"}
           </button>
@@ -67,15 +81,14 @@ export function InsideTheCall({ at }: { at: number }) {
           {note.by_hand && <p className="text-xs text-slate-500">Marked by hand.</p>}
         </Stage>
       </ol>
-      <p className="text-xs text-slate-500">A computer voice plays {name}. Our English.</p>
+      <p className="text-xs text-slate-500">Computer voice for {name}. Our English.</p>
 
-      <details className="rounded-2xl border border-slate-200 p-3">
-        <summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold text-brand-navy">For engineers</summary>
+      <Disclosure summary="For engineers: requests, failures, code" className="rounded-2xl border border-slate-200 p-3">
         <div className="mt-2 space-y-4">
           <Pipeline />
           <Slips />
         </div>
-      </details>
+      </Disclosure>
     </div>
   );
 }
@@ -106,7 +119,7 @@ function Words({ line, language }: { line: CaptionLine; language: string }) {
 }
 
 /** A real slip from another call in the same language, and what the check puts in its place. */
-function Swapped({ language, name }: { language: string; name: string }) {
+function Swapped({ language, name, verdict }: { language: string; name: string; verdict: string }) {
   const { swap } = trace.moment;
   return (
     <div className="space-y-2">
@@ -119,7 +132,7 @@ function Swapped({ language, name }: { language: string; name: string }) {
             <p className="text-sm text-slate-600">{english}</p>
           </div>
         ))}
-      <p className="text-sm font-extrabold text-emerald-800">The check stops that. {name} hears:</p>
+      <p className="text-sm font-extrabold text-emerald-800">{verdict} {name} would hear:</p>
       {swap.map(({ said, now, now_english }) => (
         <div key={said}>
           {now && <Spoken whose="ashas" text={now} language={language} className="text-base font-semibold text-slate-900" />}

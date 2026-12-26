@@ -189,7 +189,7 @@ function StepView(props: StepProps) {
   if (story.step === "paper") {
     return (
       <>
-        <Intro>A day earlier, Ananya photographed this prescription. Sarvam Document AI read it.</Intro>
+        <Intro>The day before, Sarvam Document AI read this prescription.</Intro>
         <HowSheKnew key={document.status} parentId={parent.id} document={document} calledAt={calledAt} onConfirmed={props.onConfirmed} />
         {nav()}
       </>

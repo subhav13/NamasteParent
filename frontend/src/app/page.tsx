@@ -66,7 +66,6 @@ export default function LandingPage() {
               View the code on GitHub
             </a>
           </div>
-          <p className="text-sm text-slate-600">No account needed. The demo is a two-minute story, then the whole dashboard.</p>
         </section>
 
         <section aria-labelledby="how">

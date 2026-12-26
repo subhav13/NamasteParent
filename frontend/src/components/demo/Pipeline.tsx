@@ -4,6 +4,7 @@ import { QUOTES_BY_HAND } from "@/lib/demo/server";
 import trace from "@/lib/demo/trace.json";
 import { REPOSITORY_URL } from "@/lib/hosting";
 import { htmlLang } from "@/lib/translation";
+import { Disclosure } from "../ui/Disclosure";
 import { styles } from "../ui/styles";
 
 const CODE = `${REPOSITORY_URL}/blob/main/backend/app/`;
@@ -135,14 +136,11 @@ export function Pipeline() {
                 <dd className="text-slate-800">{step.fails}</dd>
               </div>
             </dl>
-            <details>
-              <summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold text-brand-navy">
-                The request our code sends
-              </summary>
+            <Disclosure summary="The request our code sends">
               <pre tabIndex={0} className="max-h-72 overflow-auto rounded-xl bg-slate-900 p-3 text-xs text-slate-100">
                 {JSON.stringify(step.sent, null, 1)}
               </pre>
-            </details>
+            </Disclosure>
             <a href={CODE + step.file} className="inline-flex min-h-11 items-center text-sm font-bold text-brand-navy underline">
               The code: {step.file}
             </a>
