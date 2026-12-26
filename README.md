@@ -128,8 +128,9 @@ handwriting font was read without a mistake, which says little about a real one.
 
 - **In their own words:** under each worry in a note and on the card, the line your parent said, in their
   language. The model is asked which of their lines says it and answers with a line number; the words are read
-  from the saved transcript, so it cannot make up a quote. When it finds none, or is not sure, you are told that
-  it could not be found in their words. Without an answer the note looks as it did before.
+  from the saved transcript, so it cannot make up a quote. A short answer such as "yes" is shown under the question
+  the companion asked, marked as the companion's. When it finds none, or is not sure, you are told that it could
+  not be found in their words. Without an answer the note looks as it did before.
 - **What to call about:** at most three reasons, each with the day it came from and a first sentence you can have
   said in their language, next to a button that dials your parent from your phone. A missed dose, a worry on more
   than one day, a visit coming up. It is worked out from saved answers by rules, with no model and no extra cost.
