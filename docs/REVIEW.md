@@ -1975,3 +1975,26 @@ No problems found in the range.
 ### Suggested order
 
 R11-1, R11-2 and R11-5 are in one file, so fix them together. R11-3 comes after them, because they change the words it counts. R11-4 stands alone.
+
+### Resolution of R11-1 to R11-5
+
+Fixed in `6e78259` by the session that wrote the code and the review, so it is not an independent check. No Sarvam call was made.
+
+| Finding | What changed | Proof that the fix holds |
+|---|---|---|
+| R11-1 | The page follows the call down as it plays (`lib/demo/follow.ts`). It only scrolls down, by as little as it can, stops once the visitor scrolls, and glides only for those who have not asked for less motion. | `ui-judge-demo` plays the moment at 360 × 780 and 1280 × 720 by both ways in, and finds the caption and the note on screen with no scrolling of its own. Two controls: nothing follows, and a visitor's scrolling is overridden. |
+| R11-2 | The pause is the model's. The check's verdict sits under the reply as "Today's check, on this older call". A swapped reply has no pause. | `budget.test.ts` and the leg fail on a stage that holds both a pause and a check, or a pause with the swapped reply. A control joins them again. |
+| R11-3 | The budget test measures both ways in and takes the longer: 117 s by the landing page, 114 s by `/demo`. The README quotes 117 and says what is not counted. "No account needed..." and a few other words are gone. | A control adds a paragraph above "How did she know?" on the landing page only. |
+| R11-4 | Before 9:45 in India the demo's clock reads 9:46 (`lib/demo/clock.ts`), so the story's call is today's, and a talk that morning counts as after it. | `clock.test.ts` and the leg, both at 07:00. The test failed with "yesterday morning" without the fix. A control takes the fix out. |
+| R11-5 | One `Disclosure`, with an arrow that turns, for all six folded parts, the dashboard's too. The first step's reads "For engineers: requests, failures, code". | A test fails on a `details` anywhere else. The leg sees the arrow and its turn. A control hides it. |
+
+- **Also measured,** in Chrome and WebKit, by both ways in: at 360 × 780, 390 × 844, 430 × 932, 390 × 664 and 1280 × 720 the caption, the note and "How did she know?" were on screen when the sound ended.
+- **Choices to know about:**
+  - After the page has followed the call, "Play it again" is above the screen.
+  - The 1.5 s is given to the model. Some of it is Saaras finishing and Bulbul starting, as "For engineers" says.
+  - Before 9:45 the demo shows its call as "Today, 9:45 am", a time the visitor's clock has not reached.
+  - 117 s leaves 3 s under the limit. The first step's own limit went from 70 words to 75, for the new verdict and the line on "For engineers".
+  - Step 4 no longer says "Only your calls count."
+- **Proof, on `6e78259`:** 1174 backend tests on SQLite and the same 1174 through the D1 client, 272 frontend tests, lint, types and build, the three `--check` scripts, the safety scan,
+  61 of 61 legs of `verify.py run` with everything restored, and 99 of 99 negative controls.
+- **Still open:** #103, #104 and #105, all below 5. Not tried on a real phone, and the stopwatch question has not been asked.
