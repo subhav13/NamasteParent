@@ -543,9 +543,11 @@ class Browser:
         self.page.set_default_timeout(30_000)
 
     def _guard(self, route):
-        """The dashboard may talk to this machine only."""
-        host = urlparse(route.request.url).hostname
-        if host in ("127.0.0.1", "localhost"):
+        """The dashboard may talk to this machine only. A `data:` or `blob:` address, which WebKit
+        routes for a player, is already in the page and goes nowhere."""
+        url = urlparse(route.request.url)
+        host = url.hostname
+        if url.scheme in ("data", "blob") or host in ("127.0.0.1", "localhost"):
             route.continue_()
         else:
             self.blocked.append(host)
