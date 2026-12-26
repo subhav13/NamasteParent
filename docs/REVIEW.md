@@ -1646,3 +1646,6 @@ and the test that compares it byte for byte passed.
   - "Sugar tablet" is taken for the one medicine left open, whatever that medicine is for.
   - A dose first asked about today is not asked about again by a second call once it is more than 24 hours old.
   - A day nobody was called can now have a chart row, with its medicines and nothing else.
+- **Proof, on `c2c55fa`:** 1142 backend tests on SQLite and the same 1142 through the D1 client, 247 frontend tests, lint, type check and build, the three `--check`
+  scripts, the safety scan, 58 of 58 legs of `verify.py run` with everything restored, and 76 of 76 negative controls, seven of them new.
+- **Still open:** #92 to #96 and #61, all below 5. The real model has not been tried on any of this.
