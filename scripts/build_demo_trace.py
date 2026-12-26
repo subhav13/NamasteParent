@@ -33,7 +33,7 @@ import pytz  # noqa: E402
 from fakes import FakeSarvam, text_reply, until  # noqa: E402
 from test_pipeline import Harness  # noqa: E402
 
-from app.services import document_ai, evidence, reminders, sarvam_translate, summarize  # noqa: E402
+from app.services import document_ai, doses, evidence, sarvam_translate, summarize  # noqa: E402
 from app.voice import prompts, sarvam_bot, sarvam_services, spoken  # noqa: E402
 from app.voice.spoken_guard import Turn, last_exchange  # noqa: E402
 from config import settings  # noqa: E402
@@ -250,7 +250,7 @@ async def build() -> str:
         "captured against local stand-ins. Request bodies only: no headers and no key.",
         "call": CALL,
         # What that call had to ask about. The demo compares the visitor's choice with it.
-        "asked_about": reminders.medicines_due(_context(person)["reminders"], CALLED.replace(tzinfo=None)),
+        "asked_about": doses.to_ask(doses.due(_context(person)["reminders"], CALLED), CALLED.date()),
         "sent": steps,
         "slips": _slips(data),
     }

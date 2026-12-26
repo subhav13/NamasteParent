@@ -5,7 +5,9 @@ What is not understood is left for the family to choose, and they confirm the re
 
 import re
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, time
+
+from app.utils.scheduling import DAY_STARTS_HOUR
 
 # Each time of day, and the local time after which it makes sense to ask about it.
 SLOTS = {
@@ -18,6 +20,13 @@ SLOTS = {
     "bedtime": (22, 30),
 }
 MEALS = ("breakfast", "lunch", "dinner")
+# The earliest each can have been eaten, on the parent's clock.
+POSSIBLE_FROM = {
+    "breakfast": time(DAY_STARTS_HOUR),
+    "lunch": time(11),
+    "dinner": time(18),
+    "bedtime": time(18),
+}
 
 AS_NEEDED, NOT_DAILY, UNCLEAR = "as_needed", "not_daily", "unclear"
 

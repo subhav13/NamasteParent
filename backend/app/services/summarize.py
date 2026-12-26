@@ -7,7 +7,7 @@ from pydantic import AfterValidator, BaseModel, Field, create_model
 
 from app import languages
 from app.schemas import HealthReport, MedicineAnswer
-from app.services import medicine_answers
+from app.services import doses
 from app.services.llm_json import LLMUnavailable, generate_json
 
 _MEALS = ("breakfast", "lunch", "dinner", "snacks")
@@ -103,15 +103,15 @@ def to_report(extracted: BaseModel) -> HealthSummarySchema:
         found[score] = _GRADES[found.pop(grade)]
     # The last answer about a dose is the one that counts.
     # An answer about no named medicine cannot be shown or matched to a dose, so it is left out.
-    doses = {
+    last = {
         (name, m["dose"]): m["answer"]
         for m in found.pop("medicines")
         if (name := m["name"].strip())
     }
     answers = [
-        {"name": name, "dose": dose, "answer": answer} for (name, dose), answer in doses.items()
+        {"name": name, "dose": dose, "answer": answer} for (name, dose), answer in last.items()
     ]
-    status, taken, pending = medicine_answers.tally(answers)
+    status, taken, pending = doses.tally(answers)
     # Made to write every field, the model leaves some blank: those keep their defaults.
     found = {k: v for k, v in found.items() if str(v).strip().lower() not in _BLANK}
     return HealthSummarySchema(

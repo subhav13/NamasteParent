@@ -8,7 +8,7 @@ This repository is a fresh, sanitized port. It carries no git history from any e
 
 ## M4: The call you can make
 
-**Status: plan, waiting for approval.** Nothing below is built. It starts from `5384d74`, where M3 ended. Three PRs, in order, each one shippable without the next.
+**Status: approved on 26 December with all five defaults. PR 1 is built; PR 2 and PR 3 are not.** It starts from `5384d74`, where M3 ended. Three PRs, in order, each one shippable without the next.
 
 **Goal:** a judge presses one button, hears Basanti forget her tablet, and less than two minutes later can ask her about it **aloud, in Odia**. A family can do the same with their own parent.
 

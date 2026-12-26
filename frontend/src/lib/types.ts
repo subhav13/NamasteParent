@@ -49,11 +49,14 @@ export interface Parent {
   call_logs?: LatestCall[];
 }
 
-/** What a parent said about one dose. */
+/** What a parent said about one dose: a medicine, a meal and a day. */
 export interface MedicineAnswer {
   name: string;
   dose: "breakfast" | "lunch" | "dinner" | "bedtime" | "not said";
-  answer: "took it" | "forgot it" | "will take it later" | "refused it";
+  /** "no answer": a call had to ask about this dose and did not hear of it. */
+  answer: "took it" | "forgot it" | "will take it later" | "refused it" | "no answer";
+  /** The day the dose was due, as 2027-01-04. The server gives it. */
+  day?: string | null;
 }
 
 export interface CallLog {

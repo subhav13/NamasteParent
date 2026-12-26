@@ -5,7 +5,7 @@ from datetime import datetime
 from app import database
 from app.logger import logger
 from app.schemas import HealthReport
-from app.services import medicine_answers
+from app.services import doses
 from app.services.call_plan import MEALS, not_yet_due, takes_medicines
 from app.utils.scheduling import metrics_date, to_local, utc_now
 
@@ -137,16 +137,14 @@ def merge_reports(old: dict, new: HealthReport) -> HealthReport:
 
     # The newer call wins about a dose, and the medicine fields follow from what is left.
     after = new.model_dump()
-    status, taken, pending = medicine_answers.tally(
-        medicine_answers.newer_wins(
-            medicine_answers.answers_of(old), medicine_answers.answers_of(after)
-        )
-    )
-    if status != "unknown":
+    answers = doses.newer_wins(doses.answers_of(old), doses.answers_of(after))
+    if answers:
+        heard = doses.unexplained(after) or doses.unexplained(old)
+        status, taken, pending = doses.tally(answers, heard)
         merged.update(medicine_status=status, medicines_taken=taken, medicines_pending=pending)
     elif merged["medicine_status"] == "unknown":
         merged["medicine_status"] = old.get("medicine_status") or "unknown"
-    merged["medicine_answers"] = medicine_answers.newer_wins(
+    merged["medicine_answers"] = doses.newer_wins(
         old.get("medicine_answers") or [], after["medicine_answers"]
     )
 

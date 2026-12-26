@@ -3,7 +3,7 @@
  * never holds a phone number, a medicine's strength or a transcript.
  */
 
-import { dayName, medicineSummary, type Brief, type DayView } from "./brief";
+import { askedAbout, dayName, medicineSummary, type Brief, type DayView } from "./brief";
 import { daysBetween } from "./doses";
 
 export interface CareNoteInput {
@@ -48,7 +48,7 @@ export function careNote({ name, today, brief, week, visit, rang, latest }: Care
 
   const answered = week.filter(({ call }) => call === "answered").length;
   lines.push("", `Last 7 days: a check-in on ${answered} of 7.`);
-  if (week.some(({ medicines }) => medicines.state !== "gap")) lines.push(`Medicines: ${medicineSummary(week)}`);
+  if (week.some(({ medicines }) => askedAbout(medicines))) lines.push(`Medicines: ${medicineSummary(week)}`);
   if (visit) {
     const ahead = daysBetween(today, visit.date);
     const weekday = new Intl.DateTimeFormat("en-IN", { weekday: "long", timeZone: "UTC" });

@@ -1,7 +1,8 @@
 /**
  * How answers about medicines add up, and which day a call belongs to. A small copy of
- * backend/app/services/medicine_answers.py and utils/scheduling.py, so that the card and the
- * week can put two calls of one day together without another request.
+ * backend/app/services/doses.py and utils/scheduling.py, so that the card and the week can put
+ * two calls of one day together without another request. The day of a dose is never worked out
+ * here: it arrives with the answer.
  *
  * backend/tests/fixtures/medicine_agreement.json holds cases that both sides must give.
  */
@@ -11,7 +12,9 @@ import type { CallLog, MedicineAnswer } from "./types";
 
 const MISSED = new Set(["forgot it", "refused it"]);
 const NOT_YET = new Set(["forgot it", "will take it later"]);
-const ANY_DOSE = "not said";
+const BAD_NEWS = new Set(["missed", "partial", "pending"]);
+export const ANY_MEAL = "not said";
+export const NO_ANSWER = "no answer";
 /** A call before this hour belongs to the day before. */
 export const DAY_STARTS_HOUR = 4;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -22,31 +25,46 @@ export interface Tally {
   pending: string[];
 }
 
-export function tally(answers: MedicineAnswer[]): Tally {
-  const byName = new Map<string, Set<string>>();
-  for (const { name, answer } of answers) byName.set(name, (byName.get(name) ?? new Set()).add(answer));
-  const taken = [...byName].filter(([, said]) => said.size === 1 && said.has("took it")).map(([name]) => name);
-  const pending = [...byName].filter(([, said]) => [...said].some((one) => NOT_YET.has(one))).map(([name]) => name);
+/** "Taken" needs an answer for every dose, and it must be that one. `heard` is bad news that names no dose. */
+export function tally(answers: MedicineAnswer[], heard?: string | null): Tally {
+  const byName = new Map<string, { name: string; said: Set<string> }>();
+  for (const { name, answer } of answers) {
+    const entry = byName.get(name.toLowerCase()) ?? { name, said: new Set<string>() };
+    entry.said.add(answer);
+    byName.set(name.toLowerCase(), entry);
+  }
+  const medicines = [...byName.values()];
+  const taken = medicines.filter(({ said }) => said.size === 1 && said.has("took it")).map(({ name }) => name);
+  const pending = medicines.filter(({ said }) => [...said].some((one) => NOT_YET.has(one))).map(({ name }) => name);
   const said = new Set(answers.map(({ answer }) => answer as string));
-  let status = "unknown";
-  if (said.has("took it")) status = said.size === 1 ? "taken" : "partial";
-  else if (said.size) status = [...said].some((one) => MISSED.has(one)) ? "missed" : "pending";
+  let status = heard && BAD_NEWS.has(heard) ? heard : "unknown";
+  if ([...said].some((one) => MISSED.has(one))) status = said.has("took it") ? "partial" : "missed";
+  else if (said.has("will take it later")) status = "pending";
+  else if (said.size === 1 && said.has("took it")) status = "taken";
   return { status, taken, pending };
 }
 
-/** A newer answer replaces an older one about the same dose. */
-export function newerWins(older: MedicineAnswer[], newer: MedicineAnswer[]): MedicineAnswer[] {
-  const replaced = (old: MedicineAnswer) =>
-    newer.some(
-      (one) =>
-        old.name.toLowerCase() === one.name.toLowerCase() &&
-        (old.dose === one.dose || old.dose === ANY_DOSE || one.dose === ANY_DOSE),
-    );
-  return [...older.filter((old) => !replaced(old)), ...newer];
+/** Where either did not say which meal or day it meant, it is taken to be the same. */
+function sameDose(one: MedicineAnswer, other: MedicineAnswer): boolean {
+  return (
+    one.name.toLowerCase() === other.name.toLowerCase() &&
+    (one.dose === other.dose || one.dose === ANY_MEAL || other.dose === ANY_MEAL) &&
+    (one.day === other.day || !one.day || !other.day)
+  );
 }
 
+/** A newer answer replaces an older one about the same dose. Hearing nothing of a dose replaces nothing. */
+export function newerWins(older: MedicineAnswer[], newer: MedicineAnswer[]): MedicineAnswer[] {
+  const heard = newer.filter(({ answer }) => answer !== NO_ANSWER);
+  const kept = older.filter((old) => !heard.some((one) => sameDose(old, one)));
+  const silent = newer.filter((one) => one.answer === NO_ANSWER && !kept.some((old) => sameDose(old, one)));
+  return [...kept, ...heard, ...silent];
+}
+
+type Said = Pick<CallLog, "medicine_answers" | "medicines_taken" | "medicines_pending">;
+
 /** A saved report's answers, with one for each medicine it only lists as taken or pending. */
-export function answersOf(log: Pick<CallLog, "medicine_answers" | "medicines_taken" | "medicines_pending">) {
+export function answersOf(log: Said) {
   const given: MedicineAnswer[] = [...(log.medicine_answers ?? [])];
   const named = new Set(given.map(({ name }) => name.toLowerCase()));
   const listed = [
@@ -55,10 +73,16 @@ export function answersOf(log: Pick<CallLog, "medicine_answers" | "medicines_tak
   ] as const;
   for (const [names, answer] of listed) {
     for (const name of names ?? []) {
-      if (!named.has(name.toLowerCase())) given.push({ name, dose: ANY_DOSE, answer });
+      if (!named.has(name.toLowerCase())) given.push({ name, dose: ANY_MEAL, answer });
     }
   }
   return given;
+}
+
+/** Bad news in a report that says of no dose what happened to it. */
+export function unexplained(log: Said & Pick<CallLog, "medicine_status">): string | null {
+  const status = log.medicine_status ?? "";
+  return answersOf(log).some(({ answer }) => answer !== NO_ANSWER) || !BAD_NEWS.has(status) ? null : status;
 }
 
 /** The day, as 2027-01-04, that a moment counts towards for someone in `timeZone`. */

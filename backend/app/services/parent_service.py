@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from app import database, languages
 from app.logger import logger
 from app.schemas import CallLogResponse, ParentCreate, ParentUpdate
+from app.services import doses
 from app.services.call_manager import mark_active_retry_chain_cancelled, number_allowed
 from app.utils.scheduling import calculate_next_call, local_day_start, parse_iso, utc_now
 from config import settings
@@ -197,9 +198,16 @@ async def set_pause(parent_id: str, user_id: str, paused_until: datetime | None)
     await database.execute(database.table("parents").update(changes).eq("id", parent_id))
 
 
-def to_log_response(parent_id: str, log: dict[str, Any]) -> CallLogResponse:
-    """Flatten extracted data and replace the provider URL with our proxy path."""
+def to_log_response(
+    parent_id: str, log: dict[str, Any], reminders: list[dict] = (), timezone: str | None = None
+) -> CallLogResponse:
+    """Flatten extracted data and replace the provider URL with our proxy path.
+
+    `reminders` and `timezone` are the parent's, for the day of each answer about a medicine.
+    """
     extracted = {k: v for k, v in (log.get("extracted_data") or {}).items() if v is not None}
+    if answers := extracted.get("medicine_answers"):
+        extracted["medicine_answers"] = doses.with_days(answers, log["created_at"], reminders, timezone)
     fields = CallLogResponse.model_fields
     data = {k: v for k, v in extracted.items() if k in fields}
     data |= {k: v for k, v in log.items() if k in fields and v is not None}

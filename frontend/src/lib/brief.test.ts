@@ -200,19 +200,19 @@ describe("the reasons", () => {
     assert.equal(weekOf(input([later, morning])).at(-1)!.medicines.text, "taken");
   });
 
-  it("dates a dose by when it was due, not by the call", () => {
-    const at = (dose: MedicineAnswer["dose"], more?: Partial<BriefInput>) =>
-      titles([call(0, { medicine_status: "missed", medicine_answers: [forgot("vitamin D", dose)] })], {
+  it("dates a dose by the day the server gave it, not by the call", () => {
+    const at = (dose: MedicineAnswer["dose"], day?: string, more?: Partial<BriefInput>) =>
+      titles([call(0, { medicine_status: "missed", medicine_answers: [{ ...forgot("vitamin D", dose), day }] })], {
         gender: "male",
         ...more,
       })[0];
-    // The call was at 10:30 AM.
-    assert.equal(at("breakfast"), "Forgot his vitamin D this morning");
-    assert.equal(at("dinner"), "Forgot his vitamin D last night");
-    assert.equal(at("lunch"), "Forgot his vitamin D yesterday afternoon");
+    // The call was at 10:30 AM on the 8th.
+    assert.equal(at("breakfast", "2027-01-08"), "Forgot his vitamin D this morning");
+    assert.equal(at("dinner", "2027-01-07"), "Forgot his vitamin D last night");
+    assert.equal(at("lunch", "2027-01-07"), "Forgot his vitamin D yesterday afternoon");
     assert.equal(at("not said"), "Forgot his vitamin D today");
     // Seen two days later, it is no longer "last night".
-    assert.match(at("dinner", { now: NOW + 2 * 86_400_000 }) ?? "", /^Forgot his vitamin D on \w+day night$/);
+    assert.match(at("dinner", "2027-01-07", { now: NOW + 2 * 86_400_000 }) ?? "", /^Forgot his vitamin D on \w+day night$/);
   });
 
   it("says a visit is coming only within three days", () => {
@@ -276,6 +276,58 @@ describe("the week", () => {
     ];
     assert.equal(medicineSummary(weekOf(input(logs))), "Taken on 3 of the 4 days we asked.");
     assert.equal(medicineSummary(weekOf(input([]))), "Not asked about medicines on any of these days.");
+  });
+});
+
+describe("a dose is a medicine, a meal and a day", () => {
+  const dose = (name: string, answer: MedicineAnswer["answer"], day = "2027-01-08"): MedicineAnswer =>
+    ({ name, dose: "breakfast", answer, day });
+  const today = (values: Partial<CallLog>) => weekOf(input([call(0, values)])).at(-1)!.medicines;
+
+  it("is not known while a dose that was asked about has no answer, and is never green", () => {
+    const answers = [dose("Metformin", "took it"), dose("Amlodipine", "no answer")];
+    assert.deepEqual(today({ medicine_status: "unknown", medicines_taken: ["Metformin"], medicine_answers: answers }), {
+      state: "gap",
+      text: "not known",
+    });
+    assert.deepEqual(brief(input([call(0, { medicine_status: "unknown", medicine_answers: answers })])).reasons, []);
+  });
+
+  it("is counted as not known, never as not asked", () => {
+    const silent = call(0, { medicine_status: "unknown", medicine_answers: [dose("Amlodipine", "no answer")] });
+    const taken = call(1, { medicine_status: "taken", medicine_answers: [dose("Amlodipine", "took it", "2027-01-07")] });
+    assert.equal(medicineSummary(weekOf(input([silent]))), "Not known on one day.");
+    assert.equal(medicineSummary(weekOf(input([silent, taken]))), "Taken on the one day we know of. Not known on one day.");
+  });
+
+  it("is taken once a later call hears the rest", () => {
+    const morning = call(0, { medicine_status: "unknown", medicine_answers: [dose("Metformin", "took it"), dose("Amlodipine", "no answer")] });
+    const later = { ...call(0, { medicine_status: "taken", medicine_answers: [dose("Amlodipine", "took it")] }), id: "later", created_at: new Date(Date.parse("2027-01-08T11:00:00Z")).toISOString() };
+    assert.equal(weekOf(input([later, morning])).at(-1)!.medicines.text, "taken");
+  });
+
+  it("keeps a miss that was heard of without a dose", () => {
+    const saved = call(0, { medicine_status: "missed", medicine_answers: [dose("Amlodipine", "no answer")] });
+    assert.deepEqual(titles([saved]), ["Missed a medicine today"]);
+  });
+
+  it("keeps a miss that named no dose through a later call that heard nothing", () => {
+    const morning = call(0, { medicine_status: "missed" });
+    const evening = {
+      ...call(0, { medicine_status: "unknown", medicine_answers: [dose("Amlodipine", "no answer")] }),
+      id: "evening",
+      created_at: "2027-01-08T11:00:00.000Z",
+    };
+    assert.equal(weekOf(input([evening, morning])).at(-1)!.medicines.text, "missed");
+    assert.deepEqual(titles([evening, morning]), ["Missed a medicine today"]);
+  });
+
+  it("keeps last night's forgotten tablet when tonight's is taken", () => {
+    const night = (answer: MedicineAnswer["answer"], day: string): MedicineAnswer => ({ name: "BP tablet", dose: "dinner", answer, day });
+    const morning = call(0, { medicine_status: "missed", medicine_answers: [night("forgot it", "2027-01-07")] });
+    const evening = { ...call(0, { medicine_status: "taken", medicine_answers: [night("took it", "2027-01-08")] }), id: "evening", created_at: "2027-01-08T16:00:00.000Z" };
+    const card = brief(input([evening, morning], { now: Date.parse("2027-01-08T17:00:00Z") }));
+    assert.deepEqual(card.reasons.map(({ title }) => title), ["Forgot BP tablet last night"]);
   });
 });
 
@@ -368,7 +420,11 @@ describe("small things the card must not get wrong", () => {
 
   it("shows a medicine saved without a name, and does not fail on it", () => {
     for (const name of ["", "  "]) {
-      const saved = call(0, { medicine_status: "missed", medicines_pending: [name], medicine_answers: [forgot(name, "dinner")] });
+      const saved = call(0, {
+        medicine_status: "missed",
+        medicines_pending: [name],
+        medicine_answers: [{ ...forgot(name, "dinner"), day: "2027-01-07" }],
+      });
       assert.deepEqual(titles([saved]), ["Forgot a medicine last night"]);
       assert.deepEqual(titles([call(0, { medicine_status: "missed", medicines_pending: [name] })]), ["Missed a medicine today"]);
     }

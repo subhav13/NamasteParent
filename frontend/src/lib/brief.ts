@@ -6,10 +6,9 @@
  * A day with no answer is a gap, never good news.
  */
 
-import { addDays, answersOf, careDay, daysBetween, newerWins, tally } from "./doses";
+import { addDays, answersOf, careDay, daysBetween, newerWins, NO_ANSWER, tally, unexplained } from "./doses";
 import { checkInState, latestCheckIn } from "./health";
 import { quoteFor, type Quote } from "./herWords";
-import { zonedParts } from "./schedule";
 import type { CallLog, FamilyDay, Gender, MedicineAnswer, Reminder } from "./types";
 
 /** A day in the parent's time zone, as 2027-01-04. */
@@ -146,17 +145,21 @@ function factsOf(log: CallLog, day: Day): DayFacts {
   };
 }
 
+const heardOf = (answers: MedicineAnswer[]) => answers.some(({ answer }) => answer !== NO_ANSWER);
+
 /** As the server puts two calls of a day together: newer answers win, and nothing is forgotten. */
 function merge(older: DayFacts, log: CallLog): DayFacts {
   const newer = factsOf(log, older.day);
-  const before = answersOf({
+  const before = {
     medicine_answers: older.answers,
     medicines_taken: older.medicinesTaken,
     medicines_pending: older.medicinesPending,
-  });
-  const together = tally(newerWins(before, answersOf(log)));
-  const known = together.status !== "unknown";
-  const aboutMedicines = newer.answers.length > 0 || newer.medicineStatus !== "unknown";
+    medicine_status: older.medicineStatus,
+  };
+  const answers = newerWins(answersOf(before), answersOf(log));
+  const together = tally(answers, unexplained(log) ?? unexplained(before));
+  const byDose = answers.length > 0;
+  const aboutMedicines = heardOf(newer.answers) || newer.medicineStatus !== "unknown";
   // A worry said again was heard again, at the later call. What they were found to have said
   // about it earlier still stands where the later call found nothing.
   const again = older.worries.map((old) => {
@@ -170,13 +173,13 @@ function merge(older: DayFacts, log: CallLog): DayFacts {
     at: newer.at,
     answers: newerWins(older.answers, newer.answers),
     medicineAt: aboutMedicines ? newer.medicineAt : older.medicineAt,
-    medicineStatus: known
+    medicineStatus: byDose
       ? together.status
       : newer.medicineStatus !== "unknown"
         ? newer.medicineStatus
         : older.medicineStatus,
-    medicinesTaken: known ? together.taken : union(older.medicinesTaken, newer.medicinesTaken),
-    medicinesPending: known ? together.pending : union(older.medicinesPending, newer.medicinesPending),
+    medicinesTaken: byDose ? together.taken : union(older.medicinesTaken, newer.medicinesTaken),
+    medicinesPending: byDose ? together.pending : union(older.medicinesPending, newer.medicinesPending),
     eaten: union(older.eaten, newer.eaten),
     skipped: union(older.skipped, newer.skipped),
     skippedAt: newer.skipped.length ? newer.skippedAt : older.skippedAt,
@@ -220,14 +223,6 @@ export function dayName(day: Day, today: Day): string {
 
 type Dose = MedicineAnswer["dose"];
 
-// From when each dose can have been asked about (backend/app/services/dose_times.py).
-const DOSE_AT: Record<Exclude<Dose, "not said">, { before: number; after: number }> = {
-  breakfast: { before: 8.5, after: 9.5 },
-  lunch: { before: 13.5, after: 14.5 },
-  dinner: { before: 20.5, after: 21.5 },
-  bedtime: { before: 22.5, after: 22.5 },
-};
-
 interface Missed {
   name: string;
   dose: Dose;
@@ -241,30 +236,22 @@ interface Missed {
   beforeMeal: boolean;
 }
 
-function missedOn(facts: DayFacts, timeZone: string, reminders: Reminder[]): Missed[] {
-  const { year, month, day, hour, minute } = zonedParts(facts.at, timeZone);
-  const calendarDay = new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10);
-  const place = (given: string, dose: Dose, verb: Missed["verb"]): Missed => {
+function missedOn(facts: DayFacts, reminders: Reminder[]): Missed[] {
+  const place = (given: string, dose: Dose, verb: Missed["verb"], dueOn?: Day | null): Missed => {
     // A call saved with a blank name still says that something was missed.
     const name = given.trim() || "a medicine";
     const slots = reminders
       .filter((r) => r.kind === "medicine" && r.title.toLowerCase() === name.toLowerCase())
       .flatMap((r) => r.slots);
     const beforeMeal = slots.includes(`before_${dose}` as never) && !slots.includes(`after_${dose}` as never);
-    let dueOn = facts.day;
-    if (dose !== "not said") {
-      // The latest time this dose had come round when the call was made.
-      const due = DOSE_AT[dose][beforeMeal ? "before" : "after"];
-      dueOn = hour + minute / 60 >= due ? calendarDay : addDays(calendarDay, -1);
-    }
-    return { name, dose, verb, saidOn: facts.day, heardAt: facts.medicineAt, dueOn, beforeMeal };
+    return { name, dose, verb, saidOn: facts.day, heardAt: facts.medicineAt, dueOn: dueOn || facts.day, beforeMeal };
   };
 
   const answered = facts.answers
     .filter(({ answer }) => answer === "forgot it" || answer === "refused it")
-    .map(({ name, dose, answer }) => place(name, dose, answer === "forgot it" ? "Forgot" : "Did not take"));
-  if (answered.length || facts.answers.length || facts.medicineStatus !== "missed") return answered;
-  // A call saved before the answer about each dose was kept: only that something was missed.
+    .map(({ name, dose, answer, day }) => place(name, dose, answer === "forgot it" ? "Forgot" : "Did not take", day));
+  if (answered.length || facts.medicineStatus !== "missed") return answered;
+  // A miss heard of without saying which dose: only that something was missed.
   const names = facts.medicinesPending.length ? facts.medicinesPending : ["a medicine"];
   return names.map((name) => place(name, "not said", "Missed"));
 }
@@ -308,9 +295,9 @@ function missedReason(
   latest: Day,
   today: Day,
   stale: boolean,
-  { timeZone, gender, reminders = [] }: BriefInput,
+  { gender, reminders = [] }: BriefInput,
 ): Reason | null {
-  const missed = days.flatMap((facts) => missedOn(facts, timeZone, reminders)); // newest day first
+  const missed = days.flatMap((facts) => missedOn(facts, reminders)); // newest day first
   const daysMissed = new Set(missed.map(({ saidOn }) => saidOn));
   // One old miss is history, and shows in the week. A new or repeated one is worth a call.
   if (!daysMissed.has(latest) && daysMissed.size < 2) return null;
@@ -318,7 +305,7 @@ function missedReason(
   const names = [...new Set(missed.map(({ name }) => name))];
   const said = (name: string) => {
     const mine = missed.filter((one) => one.name === name);
-    const onDays = new Set(mine.map(({ saidOn }) => saidOn)).size;
+    const onDays = new Set(mine.map(({ dueOn }) => dueOn)).size; // the days it was missed, not the days it was said
     const what = `${mine[0].verb} ${theirs(name, gender)}`;
     return onDays > 1 ? `${what} on ${onDays} of the last ${WEEK} days` : `${what} ${whenDue(mine[0], today)}`;
   };
@@ -666,6 +653,9 @@ export interface DayView {
 }
 
 const gap = (text: string): Cell => ({ state: "gap", text });
+/** Asked about, and not all answered: a gap, but not one nobody asked about. */
+const NOT_KNOWN = "not known";
+export const askedAbout = ({ state, text }: Cell) => state !== "gap" || text === NOT_KNOWN;
 
 const MOOD_GRADES = ["very low", "low", "okay", "good", "very good"];
 const SLEEP_GRADES = ["very poor", "poor", "okay", "well", "very well"];
@@ -713,7 +703,7 @@ export function weekOf({ logs, timeZone, now = Date.now() }: BriefInput): DayVie
       call: "answered",
       mood: gradedCell(known.mood, MOOD_GRADES),
       meals: mealsCell(known),
-      medicines: MEDICINE_CELLS[known.medicineStatus] ?? gap("not asked"),
+      medicines: MEDICINE_CELLS[known.medicineStatus] ?? gap(known.answers.length ? NOT_KNOWN : "not asked"),
       sleep: gradedCell(known.sleep, SLEEP_GRADES),
     };
   });
@@ -723,9 +713,14 @@ export function weekOf({ logs, timeZone, now = Date.now() }: BriefInput): DayVie
 export function medicineSummary(week: DayView[]): string {
   const asked = week.filter(({ medicines }) => medicines.state !== "gap");
   const taken = asked.filter(({ medicines }) => medicines.state === "good").length;
-  if (!asked.length) return "Not asked about medicines on any of these days.";
-  if (asked.length === 1) return taken ? "Taken on the one day we asked." : "Not fully taken on the one day we asked.";
-  return `Taken on ${taken} of the ${asked.length} days we asked.`;
+  // A day that was asked about and is not known is neither counted nor passed off as not asked.
+  const unsure = week.filter(({ medicines }) => medicines.text === NOT_KNOWN).length;
+  const also = unsure ? ` Not known on ${unsure === 1 ? "one day" : `${unsure} days`}.` : "";
+  if (!asked.length) return unsure ? also.trim() : "Not asked about medicines on any of these days.";
+  if (asked.length === 1) {
+    return `${taken ? "Taken" : "Not fully taken"} on the one day ${unsure ? "we know of" : "we asked"}.${also}`;
+  }
+  return `Taken on ${taken} of the ${asked.length} days ${unsure ? "we know of" : "we asked"}.${also}`;
 }
 
 /** Days the family rang this week, against their aim. Doing more than the aim is not "5 of 3". */

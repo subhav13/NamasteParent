@@ -1,13 +1,13 @@
 /**
- * What the next call will ask about: a small copy of backend/app/services/call_plan.py and
- * reminders.py, so that the demo can show it change as a medicine is switched on or off.
+ * What the next call will ask about: a small copy of backend/app/services/call_plan.py,
+ * doses.py and reminders.py, so that the demo can show it change as a medicine is switched on or off.
  *
  * backend/tests/fixtures/next_call.json is written by the Python code, and both sides must give
  * it, so the browser cannot show a plan the server would not make.
  */
 
 import { zonedParts } from "./schedule";
-import type { Reminder, Slot } from "./types";
+import type { MedicineAnswer, Reminder, Slot } from "./types";
 
 const HOUR = 60;
 // From when each meal can have been eaten is the server's business; only "due" matters here.
@@ -31,13 +31,14 @@ const YESTERDAY: Record<string, string> = { breakfast: "yesterday", lunch: "yest
 const DAY_MS = 24 * 60 * 60 * 1000;
 const FOLLOW_UP_DAYS = 3;
 const MAX_MEDICINES = 8;
+const SETTLED = new Set(["took it", "forgot it", "refused it"]);
 
 export interface CallContext {
   takes_medications?: boolean;
   medicines_confirmed?: boolean;
   reminders?: Pick<Reminder, "kind" | "title" | "slots" | "starts_on" | "ends_on">[];
-  /** When the newest call that found every dose taken was made. */
-  medicines_taken_at?: string | null;
+  /** The doses earlier calls settled. */
+  doses_answered?: MedicineAnswer[];
   /** What today's earlier calls established. */
   today_metrics?: {
     coverage_report?: { known_today?: string[] } | null;
@@ -68,25 +69,56 @@ function doseWords(slot: Slot, today: boolean): string {
   return relation ? `${day} ${relation} ${meal}` : `${day} at bedtime`;
 }
 
-function medicinesDue(reminders: NonNullable<CallContext["reminders"]>, now: number, since: number): string[] {
-  const after = Math.max(now - DAY_MS, since);
-  const due = new Map<string, { name: string; doses: string[] }>();
+/** A confirmed dose that has come round, with the times of day it was due at. */
+interface Dose {
+  name: string;
+  meal: string;
+  day: string;
+  slots: Slot[];
+}
+
+function dosesDue(reminders: NonNullable<CallContext["reminders"]>, now: number): Dose[] {
+  const due = new Map<string, Dose>();
   for (const reminder of reminders) {
     if (reminder.kind !== "medicine") continue;
-    for (const date of [isoDay(now - DAY_MS), isoDay(now)]) {
+    for (const day of [isoDay(now - DAY_MS), isoDay(now)]) {
       for (const [slot, minutes] of SLOTS) {
-        const at = Date.parse(date) + minutes * 60_000;
-        const running = reminder.starts_on <= date && (!reminder.ends_on || date <= reminder.ends_on);
-        if (!reminder.slots.includes(slot) || !running || !(after < at && at <= now)) continue;
-        const key = reminder.title.toLowerCase();
-        const entry = due.get(key) ?? { name: reminder.title, doses: [] };
-        const words = doseWords(slot, date === isoDay(now));
-        if (!entry.doses.includes(words)) entry.doses.push(words);
-        due.set(key, entry);
+        const at = Date.parse(day) + minutes * 60_000;
+        const running = reminder.starts_on <= day && (!reminder.ends_on || day <= reminder.ends_on);
+        if (!reminder.slots.includes(slot) || !running || !(now - DAY_MS < at && at <= now)) continue;
+        const meal = slot.split("_").at(-1)!;
+        const key = `${reminder.title.toLowerCase()} ${meal} ${day}`;
+        const dose = due.get(key) ?? { name: reminder.title, meal, day, slots: [] };
+        if (!dose.slots.includes(slot)) dose.slots.push(slot);
+        due.set(key, dose);
       }
     }
   }
-  return [...due.values()].map(({ name, doses }) => `${name} (${doses.join(", ")})`).slice(0, MAX_MEDICINES);
+  return [...due.values()];
+}
+
+/** What has settled this dose, if anything has. An answer still without a meal fitted none. */
+function answerTo(dose: Dose, answers: MedicineAnswer[]): string | undefined {
+  return answers.findLast(
+    ({ name, dose: meal, day, answer }) =>
+      SETTLED.has(answer) &&
+      name.toLowerCase() === dose.name.toLowerCase() &&
+      meal === dose.meal &&
+      (day === dose.day || !day),
+  )?.answer;
+}
+
+const words = (dose: Dose, now: number) => dose.slots.map((slot) => doseWords(slot, dose.day === isoDay(now)));
+
+function toAsk(doses: Dose[], now: number): string[] {
+  const named = new Map<string, { name: string; times: string[] }>();
+  for (const dose of doses) {
+    const key = dose.name.toLowerCase();
+    const entry = named.get(key) ?? { name: dose.name, times: [] };
+    entry.times.push(...words(dose, now));
+    named.set(key, entry);
+  }
+  return [...named.values()].map(({ name, times }) => `${name} (${times.join(", ")})`).slice(0, MAX_MEDICINES);
 }
 
 function upcomingVisit(reminders: NonNullable<CallContext["reminders"]>, now: number): string {
@@ -119,14 +151,27 @@ export function nextCall(parent: CallContext, at: Date, timeZone: string): CallP
   const notYet = open.filter(([, from]) => clock < from).map(([name]) => name);
 
   const reminders = parent.reminders ?? [];
-  const answered = parent.medicines_taken_at ? wall(new Date(parent.medicines_taken_at), timeZone) : -Infinity;
-  const medicines = medicinesDue(reminders, now, answered);
+  const answers = parent.doses_answered ?? [];
+  const doses = dosesDue(reminders, now);
+  const asked = doses.filter((dose) => !answerTo(dose, answers));
+  const medicines = toAsk(asked, now);
   const visit = upcomingVisit(reminders, now);
   const takes = Boolean(parent.takes_medications || parent.medicines_confirmed);
+  let told = known;
+  let settled = covered.includes("medicine taken");
+  if (doses.length) {
+    // With doses to go by, each is named: "Medicine taken" could contradict the ones asked.
+    told = known.filter((entry) => !entry.startsWith("Medicine"));
+    for (const dose of doses) {
+      const said = answerTo(dose, answers);
+      if (said) told.push(`${dose.name} (${words(dose, now).join(", ")}): ${said}`);
+    }
+    settled = !asked.length;
+  }
 
   const topics = ["wellbeing", ...(covered.includes("sleep") ? [] : ["sleep"]), ...due.map((meal) => `${meal} (due)`)];
-  if (medicines.length || (takes && !covered.includes("medicine taken"))) topics.push("medicines");
+  if (medicines.length || (takes && !settled)) topics.push("medicines");
   if (visit) topics.push("the coming visit");
   topics.push("activity");
-  return { topics, known, not_yet: notYet, medicines, visit, no_medicines: !takes && !medicines.length };
+  return { topics, known: told, not_yet: notYet, medicines, visit, no_medicines: !takes && !medicines.length };
 }

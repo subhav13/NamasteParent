@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
 from app.schemas import HealthReport  # noqa: E402
-from app.services import call_plan, evidence, medicine_answers, reminders  # noqa: E402
+from app.services import call_plan, doses, evidence  # noqa: E402
 from app.services.metrics_service import (  # noqa: E402
     medication_score,
     nutrition_score,
@@ -52,7 +52,26 @@ def _clock(call: dict, days_ago: int = 0) -> datetime:
     return datetime.combine(DAY - timedelta(days=days_ago), time.fromisoformat(call["at"]))
 
 
-def rebuild(call: dict) -> None:
+def confirmed(person: dict) -> list[dict]:
+    """The prescription confirmed as the form fills it in, dated to the newest call shown before."""
+    document = person.get("document")
+    before = [c for c in person["calls"] if not c.get("needs")]
+    if not document or not before:
+        return []
+    on = (DAY - timedelta(days=before[0]["days_ago"])).isoformat()
+    return [
+        {
+            "kind": "medicine",
+            "title": m["name"],
+            "slots": m["slots"],
+            "starts_on": on,
+            "ends_on": None,
+        }
+        for m in document["draft"]["medicines"]
+    ]
+
+
+def rebuild(call: dict, reminders: list[dict]) -> None:
     """Recompute, in place, what the app makes of one recorded call."""
     log, trend = call["log"], call["trend"]
     if not trend:
@@ -61,16 +80,18 @@ def rebuild(call: dict) -> None:
     said.pop("medicine_answers", None)  # the call's own list, below, is the source
     said |= {score: trend[score] or 0 for score in GRADES}
     report = HealthReport(**said, medicine_answers=call.get("medicine_answers", []))
-    report = call_plan.settle(report, _clock(call))
-    if answers := call.get("medicine_answers"):
-        report = report.model_copy(
-            update=dict(zip(FROM_ANSWERS, medicine_answers.tally(answers)))
-        )
+    at = _clock(call, call["days_ago"])
+    report = call_plan.settle(report, at, {"reminders": reminders if call.get("needs") else []})
 
     # The grades go with the note, as the API sends them: the week is coloured by them.
     log.update({key: getattr(report, key) for key in (*SETTLED, *FROM_ANSWERS, *GRADES)})
-    if answers:  # as the API sends them: the dashboard reads which dose was missed
-        log["medicine_answers"] = answers
+    if report.medicine_answers:  # as the API sends them: the dashboard reads which dose was missed
+        # The demo's calls move with the day it is opened, so each dose's day is kept relative.
+        log["medicine_answers"] = [
+            answer.model_dump(exclude={"day"})
+            | {"days_before": (at.date() - date.fromisoformat(answer.day)).days}
+            for answer in report.medicine_answers
+        ]
     log["vitality_score"] = vitality_score(report)
     trend.update(
         nutrition_score=nutrition_score(report),
@@ -101,21 +122,10 @@ def story_problems(person: dict) -> list[str]:
     if not waiting or not before:
         return problems + [f"{person['name']} needs a call before and after confirming"]
 
-    # Confirmed as the form fills it in, and dated to the day of the newest call shown before.
-    confirmed_on = DAY - timedelta(days=before[0]["days_ago"])
-    confirmed = [
-        {
-            "kind": "medicine",
-            "title": m["name"],
-            "slots": m["slots"],
-            "starts_on": confirmed_on.isoformat(),
-            "ends_on": None,
-        }
-        for m in medicines
-    ]
     for call in waiting:
-        due = reminders.medicines_due(confirmed, _clock(call, call["days_ago"]))
-        names = [entry.partition(" (")[0] for entry in due]
+        at = _clock(call, call["days_ago"])
+        asked = doses.to_ask(doses.due(confirmed(person), at), at.date())
+        names = [entry.partition(" (")[0] for entry in asked]
         if not names:
             problems.append(f"{call['key']}: the app would ask about no medicine")
         problems += [
@@ -178,7 +188,7 @@ def main(check: bool) -> int:
     data = json.loads(recorded)
     for person in data["people"]:
         for call in person["calls"]:
-            rebuild(call)
+            rebuild(call, confirmed(person))
     rebuilt = json.dumps(data, ensure_ascii=False, indent=1) + "\n"
     problems = [
         problem
