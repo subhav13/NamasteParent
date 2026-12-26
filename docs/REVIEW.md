@@ -2219,3 +2219,205 @@ Fixed in `0ad68d5` by the session that wrote the code, so it is not an independe
 - **Not covered:** no native speaker has checked the words or sentences. The new question to Decisions, and Dictate, have never been run live.
 - **Proof, on `0ad68d5`:** 1650 backend tests on SQLite and the same on the D1 client, 280 frontend tests, lint and build, 66 of 66 legs of `verify.py run` with everything restored, 113 of 113 negative controls, and the public safety scan.
 - **Still open:** #108 to #111, all below 5.
+
+---
+
+## Review 13: M5 PR 2
+
+- **Commit:** `c0d859a`, on PR #112.
+- **Result:** 10 to fix, 3 filed as issues, no public-safety problems.
+- **Do not merge before R13-1 to R13-4 are fixed, and do not spend run B before R13-1, R13-3, R13-5 and R13-8.** The screen says "Two readers read the same." of readings that are ten or a thousand times apart. Run B marks the
+  models with the same rules, so it would print such a misreading "as written".
+- **What is strong:** the idea, and the way it is held. The second model decides nothing, adds nothing and is told nothing. The server refuses an open difference by itself. The credit spend has a ceiling. No label claims a live run.
+- **Product code:** unchanged in this commit.
+- **Independence:** none. This was done in the session that wrote the code, on another model.
+
+The rule, the columns and the meaning of "probe" are the same as in Review 1. The scores are the reviewer's judgement.
+No Sarvam call was made and no live script was run. The probes ran the real code of `c0d859a` against stand-ins, most of them in a throwaway copy. The pairs of readings are the reviewer's own. They show that there are holes, not how
+often a real model would fall into one: nobody has seen what these models misread.
+
+### Findings to fix
+
+| # | File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|---|
+| R13-1 | `backend/app/services/comparison.py`, `_times`, `_each_time` | "Two readers read the same" when they differ in how much or how often: 10 or 40 units, half a tablet or two, once or twice a week | 3 | 6 | 18 | FIX |
+| R13-2 | `frontend/src/components/demo/TwoReadersExample.tsx`; `scripts/check_second_reader_live.py`, `save` | Once run B has gone well, the demo's exhibit is "3 lines read the same." and the choice is gone | 6 | 3 | 18 | FIX |
+| R13-3 | `backend/app/services/comparison.py`, `_AMOUNT`, `_same_strength` | The same is said of strengths ten or a thousand times apart: ".5 mg" and "5 mg", "50mgm" and "5 mg", "1 gram" and "1 mg" | 2 | 8 | 16 | FIX |
+| R13-4 | `backend/tests/` | Nothing tests the comparison rules: 9 of the 10 broken in them went unnoticed | 4 | 4 | 16 | FIX |
+| R13-5 | `backend/app/services/comparison.py`, `differences` | A duration or a food instruction that our code does not understand counts as agreement: "x 5" and "x 15" | 3 | 3 | 9 | FIX |
+| R13-6 | `backend/app/services/prescriptions.py`, `submit` | A page that Document AI has taken is saved only after the second reading, up to 20 seconds later. Until then it can be lost, and it is not on the list | 3 | 3 | 9 | FIX |
+| R13-7 | `backend/app/services/dose_times.py`, `timing` | "१-०-१" becomes three times a day, and two readers who copy it faithfully are both turned into the same mistake | 2 | 4 | 8 | FIX |
+| R13-8 | `backend/app/services/second_reader.py`, `request_body` | A phone's sideways photo is turned upright for the first reader and not for the second, and run B would not show it | 3 | 2 | 6 | FIX |
+| R13-9 | `backend/app/services/prescriptions.py`, `with_second`; `comparison.py`, `_value` | An error in the comparison leaves the prescription "being read" for good | 1 | 5 | 5 | FIX |
+| R13-10 | `frontend/src/components/prescriptions/UploadForm.tsx` | The notice gives 45 days for one copy of the page and says nothing about the other | 5 | 1 | 5 | FIX |
+
+### Evidence and fixes
+
+R13-1, R13-3 and R13-5 have one cause. **What the rules do not understand counts as agreement.** Of 37 pairs that must never be called the same, 21 were. The names held: all six pairs of near names were kept apart.
+
+**R13-1. How much, and how often**
+
+| First reading | Second reading | Said today |
+|---|---|---|
+| 10 units before breakfast | 40 units before breakfast | the same |
+| 1/2 tab OD | 2 tab OD | the same |
+| 1 tab morning, 2 tabs night | 1 tab morning, 1 tab night | the same |
+| 2 puffs BD | 4 puffs BD | the same |
+| once a week | twice a week | the same |
+| every week | every 2 weeks | the same |
+| alternate days | alternate weeks | the same |
+| SOS OD | SOS QID | the same |
+| SOS every 4 hours | SOS every 8 hours | the same |
+
+- **Cause:** `_each_time` knows only tablets and capsules, takes the first count it finds, and reads "1/2 tab" as "2 tab". For what is not taken daily only the word "week" or "month" is compared. For what is taken when needed
+  nothing else is.
+- **Why it matters:** units are how insulin is written, and "SOS TDS" is an everyday line. The plan promised that times are compared. Asha never says an amount, so this cannot reach a call. It reaches the family, in green, as a reason not
+  to look.
+- **Fix:** turn it round. Two readings agree when their plain text is the same, or when **every word and number of both was understood** and comes to the same. Anything left over is a difference. A false alarm costs a tap.
+- **Test:** the table above, and beside it what must still agree: "BD" and "1-0-1", "½ tab" and "1/2 tab" (a false alarm today), "half tab" and "½ tab".
+
+**R13-2. Success empties the demo**
+
+- **Probe:** the demo's page as a model would read it without a mistake, put through `rebuild_demo.py` and drawn. All that is left under the picture is "3 lines read the same. Recorded from gemma4 on 2026-12-28."
+- **Why it is likely:** the page is large, clean and printed, and Document AI read every value on it.
+- **Why it matters:** the two readings side by side are the best thing in this PR, and a judge would no longer see them. The plan says "differences or not", so this follows the plan. The plan did not think of what is left.
+- **Fix:** keep both. First what was read: "Gemma 4 read this page on 28 December: all three lines the same." Then our example, still labelled as ours. Better, if run B finds a real difference on the handwritten or the blurred page,
+  show that one.
+- **Test:** the exhibit has a choice to make, whoever wrote the second reading.
+
+**R13-3. The point that went missing**
+
+- **Probe:** each of these is "the same" today: ".5 mg" and "5 mg" · "50mgm" and "5 mg" · "50mgs" and "5 mg" · "500mgm" and "50 mg" · "25 microgram" and "25 mg" · "1 gram" and "1 mg" · "60K" and "6". So is "Telma 40mg" beside
+  "Telma 80mg", if both give the strength as "1 tab".
+- **Cause:** the pattern steps over a leading point. Where it does not know a unit it gives up the last digit to make the number fit, so "50mgm" is read as 5. A unit it does not know agrees with any.
+- **Why it matters:** this is the plan's own example, 5 mg and 50 mg. "mgm" is a common way to write it in India. The likelihood is 2, because one reading has to be wrong in just that place.
+- **Fix:** the rule from R13-1. Also a leading point, "mgm", "mgs", "gram", "microgram" and "K", and "1,000 mg", which is a false alarm today. A number is read whole or not at all. The strength in a name counts even when the
+  strength field has a number.
+- **Before run B:** in the probe, a page saying 5 mg that was read as "50mgm" printed "5 of 5 found, 5 as written".
+
+**R13-4. The rules without a test**
+
+- **Probe:** 14 rules broken one at a time in a copy, and the six closest test files run. Four were caught: strength is never compared, a cut-off answer is used, a refused page goes to the second reader, the server takes no answer.
+- **Ten went unnoticed:** units ignored · the strength in a name ignored · **times never compared** · tablets each time ignored · **days never compared** · a name's spelling never compared · weekly and monthly agree · one of two possible names
+  taken · "BD" and "1-0-1" differ · the twenty seconds become two minutes.
+- **The harness has the same gap:** the leg and its controls try a strength and B6. The pull request's 1694 tests and 120 controls are true, and say nothing about this.
+- **Cause:** the author tried the rules with a script that was never committed.
+- **Fix:** one table in `tests/test_comparison.py`: two readings, and what is said of them. Fill it from this review first. Add two controls: times never compared, and what is not understood agrees.
+
+**R13-5. For how long**
+
+- **Probe:** "x 5" and "x 15", "5/7" and "10/7", "1 year" and "till review" are each the same, because each comes to "not known". So are "Before food" and "After food" for a tablet taken when needed.
+- **What softens it:** the days are left empty and the paper's words are shown.
+- **Fix:** the rule from R13-1. Where the days are not known, compare the words. Compare the food wherever there are no times to carry it.
+
+**R13-6. Saved last**
+
+- **Probe:** while the second reader works, the list has no row. Stopped at that moment, Document AI has the page, one page is counted, and there is no row and no way back to it.
+- **How it happens:** a deploy or a restart in those seconds, or a phone that is locked or loses its signal. In the second case, by reading the code, the row still arrives, but the family has seen an error, tries again, and has paid twice for two copies.
+- **What was asked for:** the second reader must never block the upload or lose the prescription. An error or a late answer does not. The wait does.
+- **Fix:** save the row as soon as Document AI has answered, marked as waiting for a second reading, and answer the upload at once. Read the second time after that. The form waits for it for as long as the 20 seconds have not passed, then opens
+  with one reading. This also takes the wait off the upload button.
+- **Test:** the row is there while the second reader is still at work, and a restart in between leaves one reading that can be confirmed.
+
+**R13-7. Zero in Hindi**
+
+- **Probe:** `timing("१-०-१")` gives breakfast, lunch and dinner. "1-0-1" gives breakfast and dinner.
+- **Older than this PR,** but this PR changes what it means. Both readers are told to copy what is written, so both are turned into the same wrong times, and a green line now stands beside the ticked lunch.
+- **Why it matters:** unlike R13-1 this one reaches a call. Asha would ask about a lunch dose that does not exist.
+- **Fix:** turn every script's digits into 0 to 9 before anything is read from the text.
+- **Test:** "१-०-१" in Devanagari, Bengali and Tamil digits.
+
+**R13-8. Upside down for one of them**
+
+- **What is known:** Document AI is asked for `auto_orient`. The second reader gets the bytes as they are. A phone held upright usually saves a sideways picture and a note that says how to turn it.
+- **What is not known:** whether Sarvam's chat API reads that note. Its documentation does not say. If it does not, the photos families really take are the ones the second reader is worst at, and every line asks for a tick.
+- **Fix:** turn the picture upright before it is sent. Add one such page to run B. Its pages today are drawn straight or tilted by four degrees.
+
+**R13-9. Stuck for good**
+
+- **Probe:** a frequency of "1/0-0-1" from either reader divides by zero. Every look at the document is then a 500. After the 15 minutes at which the app gives up it is still a 500, the page has been paid for, and the
+  dashboard asks again every three seconds.
+- **Likelihood is 1:** that text is rare. The score is for what any error in the comparison would do, not for this one.
+- **Fix:** if the comparison fails, keep the first reading with the reason `failed`. And do not divide by zero.
+- **Test:** a comparison that raises leaves a form with one reading.
+
+**R13-10. The second copy**
+
+- **The notice before a file is chosen** says "Sarvam may keep a page sent to Document AI for up to 45 days." The page also goes to the chat service. The documentation we read does not say how long that is kept. The
+  notice, where the family decides, is silent about it, and the privacy page says that "Sarvam's own terms say how long it keeps that", which nobody here has checked.
+- **It does not say that it is untried.** The voice note's box does.
+- **Fix:** one sentence: "The second model has not been tried live yet, and we do not know how long Sarvam keeps that copy." The same on the privacy page.
+
+### Filed as issues
+
+| File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|
+| `frontend/src/lib/prescriptions.ts`, `unanswered` | "Neither, I will type it" counts as answered before anything is typed | 2 | 2 | 4 | FILE_ISSUE [#113](https://github.com/subhav13/NamasteParent/issues/113) |
+| `frontend/src/components/prescriptions/ReaderChoice.tsx`, `PARTS` | "After food" is highlighted as a difference when both read it the same | 4 | 1 | 4 | FILE_ISSUE [#114](https://github.com/subhav13/NamasteParent/issues/114) |
+| `.env.example` | It says `glm5.3-flash` costs more for each answer. Our own estimate says less | 1 | 1 | 1 | FILE_ISSUE [#115](https://github.com/subhav13/NamasteParent/issues/115) |
+
+### The two decisions
+
+**1. The second reading after Document AI has taken the page: right, and it does limit the spend.**
+
+- **Probe:** with 4 pages allowed, nine uploads gave four second readings and five refusals. Deleting all four documents did not buy another.
+- **Read in the code:** the second reader has one caller. It is reached only after a page has been counted, and a page is given back only when Document AI refuses it, which is before that point. The count is one statement in the database, so
+  uploads at the same moment cannot pass it. There is one request and no second try: a late, refused or cut-off answer costs at most one.
+- **The ceiling:** 10 pages a day for each account. By our estimate that is ₹1.6, and ₹4.7 if every answer ran to its limit, beside ₹10 for Document AI. A PDF costs nothing extra.
+- **No path was found** that pays for a second reading without a counted page. The limit is for each account, so open sign-up multiplies it, as it does for everything else.
+- **The order is right. The place of the save is not:** R13-6.
+
+**2. `SECOND_READER=true`: keep it.**
+
+- A judge who clones this with a key would otherwise never see the feature. Every photo costs them about ₹0.16, under the same daily limit as the page itself.
+- If the real service differs from its documentation, the family sees one reading and the reason.
+- Changing it would score 1 × 2 = 2. What is owed for "on by default" is a complete notice: R13-10. Whoever is short of credits sets it to `false` in their own `.env`.
+
+### Checked and found sound
+
+- **Failures of the second reader:** a refusal, a redirect, no connection, a late answer, broken or cut-off JSON, a wrong shape and an unexpected error each leave the first reading, after one try. A stray half-character is refused with the
+  answer. A zero byte, 50,000 letters and HTML in a name are all saved (tried on SQLite).
+- **It cannot add anything.** Ten invented lines make no row and no reminder. A page that Document AI could not read stays failed, whatever the second reader saw.
+- **The server's refusal** does not depend on the browser. A wrong kind of answer, an answer for another line and no answer are all refused.
+- **The names:** B6 and B12, "Telma" and "Telma H", "Telma AM" and "Telma H", "Metformin SR" and "Metformin", "Mixtard 30/70" and "50/50" are never paired.
+- **The demo's label is honest:** "Our example, not a model", and "Written by us to show the screen. Not tried live yet." The README, `products.json` and its table all say that Token Factory has not been tried live. Three of eight are marked so.
+- **The form:** nothing is chosen, the two readings stand under each other on a phone, and it all works from the keyboard. What is printed beside the fields follows the reading that was chosen.
+- **The logs** hold neither the photo nor the answer.
+
+### The tests
+
+Those for the API and for what is sent test behaviour: status codes, what is stored, what left the machine, how many requests. They would survive a rewrite. One is tied to the code, the prompt compared with its own constant, and there
+that is the point. What is wrong is what is missing: R13-4.
+
+### The standard for M5
+
+1. **Would a family miss this if it were gone?** Yes. It is the one place where the app tells them where to look.
+2. **What is the worst thing it could make Asha say?** Nothing new. The nearest is a lunch dose that does not exist (R13-7), which is older.
+3. **What is the worst thing it could make a family believe?** That two readers agree on 5 mg when one of them read 50 (R13-3). A check that is wrong in green is worse than no check, because people stop looking.
+4. **Does any word on screen claim more than has been run?** About Sarvam, no. About ourselves, one sentence does, and it is the main one: "Two readers read the same."
+5. **Would it win?** The idea would. No model settles anything, and the product asks for a person exactly where a person is needed. With R13-1 and R13-3 open, one judge who tries ".5 mg" ends that. With R13-2 open, run B takes it out of
+   the demo.
+
+### Proof of work
+
+- **CI on `c0d859a`:** 6 of 6 checks passed.
+- **Run again for this review:** the safety scan, the six closest backend test files (86 passed), and the probes above.
+- **Read, not run again,** all from this commit: 1694 backend tests on SQLite and the same on the D1 stand-in, 286 frontend tests, 69 of 69 legs and 120 of 120 controls.
+- **All of these passed with R13-1 to R13-10 in the code.**
+
+### Public safety
+
+No problems found in the range.
+
+- The scan passed on 337 files. A separate search of the added lines found no home folder paths, personal contact details, phone numbers or deployed addresses, and no billing or messaging wording. Commits use a GitHub noreply address.
+- No employer or private project, and no claim about users, customers or revenue. The prescription is invented and says SAMPLE.
+
+### Not covered
+
+- Anything on Sarvam's real services: whether the request is accepted, what the two models misread, how often they disagree with Document AI, and how long they take. Only run B can say. If they disagree on most lines, families will tick
+  without looking, and no test here would show it.
+- Real handwriting, and a real phone's photo.
+
+### Suggested order
+
+R13-4 first, as a table that fails. Then R13-1, R13-3, R13-5 and R13-7 in one piece of work, until it passes. R13-6 and R13-9 are both in `prescriptions.py`. Then R13-2, R13-8 and R13-10. Run B comes after all of them.
