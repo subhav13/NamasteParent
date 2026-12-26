@@ -6,9 +6,221 @@ parent on schedule, retry when nobody answers, and show the family a short check
 
 This repository is a fresh, sanitized port. It carries no git history from any earlier codebase.
 
+## M4: The call you can make
+
+**Status: plan, waiting for approval.** Nothing below is built. It starts from `5384d74`, where M3 ended. Three PRs, in order, each one shippable without the next.
+
+**Goal:** a judge presses one button, hears Basanti forget her tablet, and less than two minutes later can ask her about it **aloud, in Odia**. A family can do the same with their own parent.
+
+**The idea to be remembered by.** Our track is *Call Family More*. M3 tells you to ring and what to ask. Then it shows you the first sentence in Odia script and leaves you there. Many grown-up
+children, we believe, speak their parents' language but do not read it, and some married into it. M4 puts the words in your mouth: read them in the letters you type in, hear them, say them, ring.
+The demo's last act stops being the AI's call and becomes yours.
+
+| Judges' question (ours: Sarvam publishes no criteria) | What M4 adds |
+| --- | --- |
+| Can I see it in two minutes? | Four steps instead of six, with the call first. The length becomes a test in CI, not a promise in the README. |
+| Sarvam depth | You watch each product take its turn while the call plays. Bulbul now speaks for the family too, and a seventh product writes their language in Latin letters. |
+| Usefulness | The first sentence can be read, heard and said, in ten languages |
+| Originality | The app ends by teaching you one sentence of your mother's language. Then it shows what a call meant to her, in her words. |
+| Can I trust it? | "Taken" means that every dose was answered for. Today it can mean that one of two was. |
+
+### Rules for all of M4
+
+M3's rules stand: **no live Sarvam call by anyone but the maintainer** (480 credits are left), one branch and one PR for each part, six green checks, no deploys, a named source for everything on a demo
+screen, and a root cause with a negative control instead of a patch. M4 adds one:
+
+- **Nothing ends in an apology.** A demo step that says "not in the demo", or offers a button that cannot work, is a bug.
+
+### What planning found
+
+Tried on 26 December, offline: the exported demo in a browser at desktop and phone size, the app's own functions on made-up answers, and Sarvam's documentation.
+
+| Finding | What it decides |
+| --- | --- |
+| The README and the landing page say the story takes about two minutes. It shows 866 words and plays 61 s of sound: **280 s** if every word is read, at 238 words a minute. A visitor who skims needs less, but nobody had measured. | Cut the path, then keep it cut with a test |
+| "Try the live demo" shows 613 words, **155 s** of reading, before its first sound. A judge with two minutes who starts there never hears Sarvam. | The call comes first |
+| The last step's "Say first" ends in "The demo holds only three sentences in Odia", above a grey button that says "not in the demo" | The most important screen must work |
+| In `basanti-1.m4a`, Asha asks about that very tablet from 29.9 to 34.4 s, with silence on both sides | The missing Odia sentence is already recorded, in Bulbul's voice. It costs nothing. |
+| The moment that matters, from that question to "ask your doctor first", is 21 s of the 61 | Play the moment. Offer the whole call. |
+| The card can only ever say **25** different first sentences, 951 characters in all | They are a closed set. Translate and check each once, not again on every tap. |
+| Step 3 invites the visitor to leave a medicine out. Step 4 then says Asha will not ask about it, and step 6 still says "Forgot Amlodipine this morning". | #73 is on the path we ask judges to take |
+| With two medicines due after breakfast and only Metformin answered, the day is "taken", the score is 1.0, and **no later call that day asks about the other** | #72 was scored too low |
+| A dashboard hosted alone, as we advise for the demo, still offers "Get started". A judge types an email and a password and gets an error. | #24 was scored too low |
+| `scripts/check_languages_live.py` made Bulbul speak one sentence in each of ten languages on 25 December, and all ten passed | "Hear it" can use a request we know works |
+| The demo's card and note can be drawn and their words counted in `npm test`, without a browser (tried on both) | CI can hold the two minutes |
+
+### Triage
+
+The rule, as always:
+
+> Rate each bug from 1 to 10 on how often it would happen and how bad it would be. If the two scores multiplied are below 5, just file it as an issue and leave the code alone.
+
+Scored again for a judge on the demo's path and a family that relies on the app. N1 to N4 are new and were seen in the browser.
+
+| Issue | Filed | Now | Why | PR |
+| --- | --- | --- | --- | --- |
+| **N1** The "two-minute" story takes about 280 s | new | 9×6 | Every judge meets it, and it makes a claim of ours untrue | 3 |
+| **N2** The demo's first sound comes after 613 words | new | 8×6 | It is a voice product | 3 |
+| **N3** The last step cannot say its sentence, and its main button is grey | new | 9×4 | It is the last thing a judge sees | 2 |
+| **N4** The first sentence is shown only in a script the family may not read | new | 5×4 | They cannot say it, so the feature stops one step short | 2 |
+| #72 One medicine "taken" counts for all of them | 2×2 | 3×5 | Two medicines at one meal is ordinary. A missed tablet is charted as taken, and nobody asks again. | 1 |
+| #24 A dashboard built without a server offers sign-up | 2×2 | 5×3 | It is how we tell the maintainer to host the demo | 3 |
+| #73 The demo's call asks about a medicine left out | 2×2 | 4×3 | Step 3 asks the visitor to try it | 3 |
+| #89 A quote cannot be read without knowing the script | 3×1 | 5×2 | Same cause as N4 | 2 |
+| #81 No button to call when the history cannot be loaded | 2×2 | 2×4 | Without that button this product has no point | 1 |
+| #71 The model is told a dose is known, and to ask about it | 2×2 | 2×3 | A skipped question is a dose nobody hears about | 1 |
+| #75 Tonight's "taken" erases last night's "forgot" | 1×3 | 1×5 | It deletes the fact the family looks for | 1 |
+| #86 A quote check cut short is waited for on every visit | 2×2 | 3×2 | PR 2 asks a question about every call, so more calls would carry the mark | 2 |
+| #66 A medicine listed under two spellings | 3×1 | 3×1 | Below 5, so not worked on for itself. #72's fix has to match names, and that covers it. | 1 |
+
+**Already fixed, to be closed with a pointer to the code:** #50 (meals not yet due are named in the prompt since `dd40cd3`; not seen live) and #20 (that list of suggested questions no longer exists).
+
+**Below 5, so left as issues:** #45 (2×2, and after PR 2 the card no longer depends on it) · #51 (1×4) · #52 (1×2) · #57 (2×2) · #59 (3×1) · #60 (1×3) · #61 (1×3) · #62 (1×3) · #63 (1×2) · #64 (1×2) ·
+#65 (1×2) · #74 (1×3) · #76 (1×3) · #77 (1×2) · #79 (2×2) · #80 (2×2) · #82 (1×3) · #83 (1×3) · #85 (2×2) · #87 (2×2, off by default) · #88 (2×2, missing tests). Issues before #45 were not scored again, except #20 and #24.
+
+### PR 1: `fix/m4-every-dose`
+
+One root cause behind #66, #71, #72 and #75: the app keeps *a status for the day*, but a dose is a **medicine, a meal and a day**.
+
+1. **`refactor: a dose is a medicine, a meal and a day`**
+   - A frozen `Dose(name, meal, day)` in a new `backend/app/services/doses.py`. The prompt, the scores, the merging of two calls and the card all use it. It takes in `medicine_answers.py` and the date sums in `reminders.py`.
+   - After the call, code gives each answer its day, from the meal and the time of the call, and the confirmed name when exactly one is close. If two confirmed names are close, neither is matched, so #51 gets no worse.
+   - **"Taken" needs an answer for every dose that was due.** A dose nobody answered for is "not known": a gap in the week, no score, and the next call asks again. So does "I will take it later".
+   - Deleted: `last_taken_at`, `medicines_taken_at`, and the browser's own sum of which day a dose was due. The day arrives with the answer.
+   - `already_known_today` names the doses answered. It can no longer say "Medicine taken" beside a request to ask.
+   - *Guardrail:* the extraction request to Sarvam 105B stays the same, byte for byte (the test exists). Calls saved earlier get their day from the same function when read, so there is no migration.
+   - A parent with only the tick box and no confirmed medicine works as before.
+2. **`fix: the button to call never waits for the history`** (#81): the card draws without its reasons, says why, and still dials and counts.
+3. **`test: prove both, and break each one`**: legs, controls, `rebuild_demo.py`, and the shared `next_call.json` cases written again.
+
+### PR 2: `feat/m4-say-it-aloud`
+
+**Part A: read it, hear it, say it.**
+
+- **A closed set.** `brief.ts` may no longer write a sentence, only name one: `Reason.say` becomes the id of one of the 25. `first_sentences.json` holds each in every language: the words, the Latin letters, and the
+  source (`recorded`, `sarvam`, or `checked` by a person who speaks it). The app and the demo read the same table. Where it has no entry, the app translates live, as today.
+  Two of the 25 are filled from recordings already in the repo. The demo's separate list of phrases and its "only three sentences" line are deleted.
+- **One component, `Spoken`,** draws every sentence in a parent's language: the script, the Latin letters, and a play button where one is allowed. "Say first", the translation card and the quotes all use it.
+- **Latin letters** come from Sarvam's [Transliterate](https://docs.sarvam.ai/api-reference-docs/text/transliterate-text), the seventh product (`services/sarvam_transliterate.py`). Its documentation lists all ten languages with `en-IN` as a
+  target, and shows "मैं ऑफिस जा रहा हूँ" as "main office ja raha hun", which is how people type. **Read, not tried with a key**, and the README will say so. If it fails, that line is left out.
+  Under a parent's quote it is fetched when asked for. That answers #89 without the translation that #45 found uneven.
+- **Hear it.** `POST /api/speech` for a signed-in family: up to 300 characters, spoken by Bulbul in the voice their parent already knows. The code is the `speak()` that passed in ten languages on 25 December, moved from the script
+  into `services/speech.py` and shared by both. It counts against the daily translation allowance, and nothing is stored.
+- *Guardrail:* **no quote of a parent is ever given an AI voice.** `Spoken` takes text that is `yours` or `theirs`, and the type allows a play button only for `yours`. (In the demo's recordings a computer voice plays the parent, and the page says so.)
+- **In the demo:** Basanti's missed dose is said by Asha herself, 4.5 s of the recording. It names the tablet, so it stands in for the table's general sentence, labelled "Asha's own question, from this call", with our English.
+  Latin letters, and a voice for Sunita's two sentences, appear after run 2; until then those lines are simply absent. The grey button becomes "This is where you ring her", with "We talked" below it.
+- *Test:* for every state the demo can reach, every reason on every card has its sentence in that parent's language.
+
+**Part B: what a call meant to her.** Under the count of your own calls, one line of hers from the week: that someone in the family rang or came, that she misses them, or something she wants them to know.
+
+- One more question in the request that already goes to Sarvam Prism, with the same guarantee: it answers with a line number, only her lines can be chosen, and the quote is read from the transcript.
+- We never write "because you called". The card gives the day and her sentence, and nothing else.
+- In the demo it is Sunita, two days ago, recorded: *"I am very happy today. My granddaughter phoned this morning."* The line is picked by hand and says so until run 1.
+- #86 is fixed here: a mark older than ten minutes reads as "not checked". The privacy page says that every completed call is sent, not only those with a worry.
+
+### PR 3: `feat/m4-two-minutes`
+
+The landing page's hero is step 1, so the first sound is one tap from anywhere.
+
+| Step | The judge does | Words, at most | Sound | Source |
+| --- | --- | --- | --- | --- |
+| 1. The moment | Presses play. Asha asks for the tablet by name, Basanti forgot it and will take it now, Asha says to ask the doctor first. | 40 | 21 s | Recorded |
+| 2. How did she know? | Goes back a day: the paper beside what was read. Changes a time, sees at once what Asha will ask, and confirms. | 110 | | Recorded and computed |
+| 3. What reached Ananya | Reads the note in any of 11 languages | 70 | | Recorded |
+| 4. Your turn | Hears the sentence, says it, presses "We talked", and sees the week move | 100 | 4.5 s | Recorded and computed |
+
+That is 320 words and 26 s of sound: **about 106 s**. "Play the whole call" and "Go to the dashboard" are always in reach.
+
+- **Inside the call** (`components/demo/InsideTheCall.tsx`): while the sound plays, a timeline shows who is at work. Basanti speaks and Saaras writes. A pause, measured on the recording at 1.5 s, while Sarvam 105B decides and the sentence check
+  passes. Then Bulbul speaks. When her sentence ends, "Amlodipine, this morning: forgot" drops into the note. The spans come from the recording, and the verdicts from the real check, through `build_demo_trace.py --check`.
+- **"What if it says the wrong thing?"** One tap swaps Asha's reply for a real slip in Odia from another recorded test call, "Yes, take the medicine now". The check stops it and the fixed line takes its place. Text only: nothing is given a voice it did not have.
+- Those two replace two walls of text, "How it works" and "Slips we caught". The requests, the failures and the links to the code stay, folded, under "For engineers".
+- *Guardrail, in CI:* a test draws every step, counts its words and adds the sound. It fails above **120 s**, or when more than **40 words** come before the first play button. The README quotes the number it prints.
+- **#73:** one function decides whether the visitor's confirmation fits the recording, for the story and the dashboard. When it does not, step 4 says so and offers "use both, as recorded", instead of blaming a tablet they left out.
+- **#24:** a build without a server address says "Run your own copy" where it now says "Sign in" and "Get started". There is no form that cannot work. "Try the live demo" becomes "Try the demo", because the calls are recorded.
+- **Deleted:** the steps "A clue" and "What Asha will be told", the three call times, and the landing page's separate "Hear a call".
+- The README opens on the new last step, with new pictures and the measured time.
+
+| Also considered | Why not |
+| --- | --- |
+| Let a judge be rung by Asha | The best demo there is, and about ₹10 a call on 480 credits, open to anyone. Run 3 puts one real call in the video instead. |
+| Judge the visitor's own pronunciation with Saaras | A live call for each try, and marking someone's mother tongue is unkind |
+| Messages from you to the next call | Still the best idea for later. It changes the live prompt, which cannot be tested without credits. |
+| Mood on days you rang against days you did not | A few days prove nothing. Her own sentence is stronger, and true. |
+
+### Legs and negative controls
+
+| PR | Legs | Each control breaks one rule; its leg must fail |
+| --- | --- | --- |
+| 1 | `api-dose-answers` (new), `voice-call-plan`, `ui-care-brief` | An unanswered dose counts as taken · tonight's tablet erases last night's · a dose is both known and asked about · two close names are matched · the call button waits for the history |
+| 2 | `api-speech` (new), `ui-languages-and-translate`, `ui-care-brief`, `api-note-evidence` | A parent's quote gets a play button · a card names a sentence that is not in the table · speech is not counted · failed Latin letters hide the sentence · Asha's line is shown as hers · an old mark keeps the page waiting |
+| 3 | `ui-judge-demo` | A step grows past the budget · the paper comes before the first sound · the timeline's verdict differs from the check · a medicine left out is still "forgotten" · a dashboard without a server offers sign-up |
+
+That takes the controls from 64 to 80. The budget test runs in CI as well. Each PR runs the backend tests on SQLite and on the D1 stand-in, the frontend checks, `verify.py run`, all controls and the safety scan, on the clean commit.
+
+**Review.** A fresh reviewer, in `docs/REVIEW.md`, with M3's four questions and one more: *with a stopwatch and the sound on, what did you remember after two minutes?* If the answer is not the sentence, PR 3 is not done.
+
+### Runs for the maintainer
+
+None is needed for a PR to merge. Prices were read in Sarvam's documentation on 26 December: ₹2 for 1,000 characters of translation, transliteration or Bulbul v4 Flash, before tax. The order is by what each is worth.
+
+| Run | Shows | About |
+| --- | --- | --- |
+| 1. `check_decisions_live.py --save-quotes`, now, and again after PR 2 for Part B's line | Turns "not yet tried live" into a result, and "picked by hand" into the model's own choice | ₹1 each |
+| 2. `build_first_sentences.py --demo` (written in PR 2) | Latin letters for the demo's sentences and quotes, and Sunita's two sentences spoken | ₹2 |
+| 3. One real phone call, filmed | The thing itself, for the video | ₹10 and the phone line |
+| 4. `build_first_sentences.py`, all 25 in ten languages | Every first sentence at once, with nothing to translate on the tap. A speaker of each language can then check the table. | ₹40 |
+| 5. Record Sunita's first call again | The dashboard's first call, without its two slips | ₹10 |
+
+Together about ₹65, so well inside 480 if a credit is ₹1.
+
+**The video, 90 seconds:** a phone rings and Asha speaks (15 s) · Basanti's moment with the timeline (25 s) · the paper, and one tap to confirm (15 s) · the card, and you saying the sentence aloud (20 s) · you ring, and the count moves (15 s).
+
+**Points only the maintainer can collect.** By the public page, read on 26 December: each track has one winner, the leaderboard is 10% of the score, and ties go to whoever posted first. A live link, a video, each day with a commit, each product and each
+language count. Only two values are given: the feedback form, 10 once, and posts, 4 each for up to 5 a day. The final form is announced on Discord.
+
+### Order, and what to cut
+
+Building ends at midnight IST between 29 and 30 December. PR 1, then PR 2, then PR 3. The code freezes on the evening of the 28th. The 29th is for the runs, the deploy, the video and the submission.
+
+PR 1 goes first because it is small and `main` can call a missed tablet "taken" today. **PR 3 is worth the most to judges, so it does not wait:** if PR 2 is not merged by noon on the 28th, PR 3 starts from `main` and takes only Basanti's recorded sentence with it.
+
+If time runs short, cut in this order: Part B, "What if it says the wrong thing?", Latin letters under quotes, the new hero. Never cut `Dose`, the four steps, the budget test, or a last step that speaks.
+
+### Public-safety checklist
+
+- [ ] No key, account, database or agent ID, hosting address or real phone number in any file, fixture, picture or commit message
+- [ ] Nothing new in the demo that is not recorded, computed, or marked as ours
+- [ ] Transliterate and Prism are called "not yet tried live" until a run says otherwise
+- [ ] The privacy page covers the text sent to be spoken, the text sent for Latin letters, and Part B's question
+- [ ] No claim of users, customers or results. "Many children do not read the script" is our own judgement, and is never shown as a statistic.
+- [ ] The scan passes on every commit
+
+### Done when
+
+- With the API stopped, a new visitor hears Asha within 40 words, finishes the story inside the tested 120 s, and has heard an Odia sentence that they can repeat. On a phone, by touch or keyboard.
+- No screen on that path says "not in the demo", shows a grey main button, or contradicts what the visitor confirmed.
+- With two medicines due and one answered, the day is not "taken", and the next call asks about the other.
+- Every sentence in a parent's language comes from `Spoken`, and no parent's quote can be given a voice.
+- All 13 rows of the triage table are fixed, each with a test that fails without its fix. CI is green, all 80 controls fail where they should, and **no agent has made a Sarvam call**.
+
+### Decisions for the maintainer
+
+Work can start on the defaults.
+
+1. **Start the demo with the call,** before the visitor has confirmed the paper? *Default: yes,* framed as "how did she know?". The dashboard still hides that call until they confirm, so #56 stays fixed.
+2. **A seventh product, built from the documentation?** *Default: yes.* It fails to nothing, and run 2 settles it for about ₹2.
+3. **May the 25 sentences ship before a fluent speaker has read them?** *Default: yes, marked as Sarvam's.* Odia and Hindi first, if anyone can read them.
+4. **Part B?** *Default: yes,* and the first thing to cut.
+5. **Close #50 and #20 with PR 1?** *Default: yes.*
+
+**Not in this milestone:** live calls from the demo, changes to the live prompt other than the known doses, playing back a parent's voice, medicine advice of any kind.
+
 ## M3: The note that makes you call
 
-**Status: plan, waiting for approval.** Nothing below is built. It starts from `2ac57b7`. Three PRs, in order, each one shippable without the next.
+**Status: shipped.** All three PRs are on `main` at `5384d74`: [#70](https://github.com/subhav13/NamasteParent/pull/70), [#78](https://github.com/subhav13/NamasteParent/pull/78) and
+[#84](https://github.com/subhav13/NamasteParent/pull/84), after Reviews 6 to 8. What follows is the plan as approved. No result of the runs for the maintainer is in the repo yet, so the Decisions API still counts as not tried live
+and part 2 of PR 3 stays off. M4 found that the story takes longer than the two minutes promised here.
 
 **Goal:** a judge opens the demo and, inside two minutes, hears a parent forget a medicine, reads it in their own language, and knows exactly what to say when
 they ring home. The same screens work for a real family.
