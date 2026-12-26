@@ -12,6 +12,8 @@ The dashboard answers one question: should I ring them now, and what about?
 - "Seven days at a glance": a row a day, where "no call", "no answer", "not asked" and "missed" differ.
 - The family's own calls, counted once a day against a weekly goal (`routers/family_calls.py`), and a note for the
   rest of the family with no phone number or medicine strength (`lib/careNote.ts`).
+- Under each worry, the line the parent said, or that none says it (`services/evidence.py`, `lib/herWords.ts`).
+  The server sends a line number and never words.
 
 Code: `frontend/src/lib/brief.ts`, `frontend/src/components/brief/` and `parents/DetailPane.tsx`.
 
@@ -38,8 +40,9 @@ python $V drive dashboard-family-status
 | --- | --- |
 | `ui-dashboard-status`, `ui-dashboard-stale-status` | A good day, and news that is too old to call good |
 | `ui-care-brief` | A worry on two days and one on a single day, days without a call, a first sentence in Tamil, a call counted, the goal, the family note, a phone |
-| `ui-care-truth` | A bad night is never green, urgent words outlast an ordinary call until a talk after them, a fall is urgent, more days than the aim, a tab left open, a blank medicine name, being alone |
+| `ui-care-truth` | A bad night is never green, urgent words outlast an ordinary call until a talk after them, a fall is urgent, more days than the aim, a tab left open, a blank medicine name, being alone, the parent's quoted words |
 | `api-family-calls` | Once a day, no days to come, another account refused, the goal, taking a day back |
+| `api-note-evidence` | A call ends against stand-ins for Sarvam 105B and the Decisions API: the parent's line for a worry, only their lines offered, unsure, refused, malformed, switched off |
 
 Proof: `screenshots/care-note.png`, `screenshots/dashboard-status.png`, `screenshots/dashboard-stale.png`, and the seeded
 `call_logs` rows under `db_before` in `results.json`.

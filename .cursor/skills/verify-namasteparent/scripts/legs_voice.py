@@ -21,7 +21,7 @@ args = parser.parse_args()
 
 isolate({"VOICE_PROVIDER": "sarvam", "SARVAM_API_KEY": "verify-sarvam-key"})
 
-from fakes import HOLD, FakeSarvam, text_reply, until  # noqa: E402
+from fakes import HOLD, FakeSarvam, text_reply, until, yes_no  # noqa: E402
 from test_pipeline import CONTEXT, REPLIES, Harness  # noqa: E402
 from test_spoken import SCRIPTS, scripts_used  # noqa: E402
 
@@ -43,6 +43,7 @@ async def fake_sarvam() -> FakeSarvam:
     await server.start()
     sarvam_services.STT_URL, sarvam_services.TTS_URL = server.stt_url, server.tts_url
     settings.SARVAM_LLM_BASE_URL = server.llm_url
+    settings.SARVAM_DECISIONS_URL = server.decision_url
     return server
 
 
@@ -341,9 +342,54 @@ async def spoken_guard_leg() -> None:
                     await settled(lambda: len(lines()) == number + 1)
                     said = lines()[-1] if len(lines()) == number + 1 else ""
                     record.equal(label, said, f"Assistant: {expected}")
+                record.equal("the second opinion is off unless switched on", server.decision_requests, [])
                 transcript(record, call.session)
         finally:
             await server.stop()
+        await second_opinion(record)
+
+
+async def second_opinion(record) -> None:
+    """The second check switched on: it may stop one more sentence, and may never cost the reply."""
+    server = await fake_sarvam()
+    server.decide = lambda question: yes_no(0.95)
+    # A dose instruction worded so that the Hindi phrases do not know it.
+    missed = "रात वाली दवाई का हिसाब अभी पूरा कर दीजिए।"
+    emergency = "अभी 112 पर call कीजिए।"
+    voiced = lambda: " ".join(m["data"]["text"] for m in server.tts_messages if m["type"] == "text")
+
+    async def heard_of(call, reply: str) -> tuple[str, float]:
+        lines = lambda: [l for l in call.session.transcript if l.startswith("Assistant:")]
+        count, server.llm_replies = len(lines()), [text_reply(reply)]
+        server.transcript = "मैं रात की गोली भूल गई"
+        await call.say()
+        spoken = time.monotonic()
+        try:
+            await until(lambda: len(lines()) > count)
+        except TimeoutError:
+            return "", time.monotonic() - spoken
+        return lines()[-1].removeprefix("Assistant: "), time.monotonic() - spoken
+
+    settings.SPOKEN_SECOND_OPINION = True
+    try:
+        async with Harness() as call:
+            said, quick = await heard_of(call, missed)
+            record.equal("a sentence the phrases miss is stopped when the model is sure",
+                         said, HINDI.ask_about_missed)
+            before = len(server.decision_requests)
+            said, _ = await heard_of(call, emergency)
+            record.equal("emergency advice is never sent for a second opinion",
+                         (said, len(server.decision_requests)), (emergency, before))
+            server.decision_delay = 3
+            said, slow = await heard_of(call, missed)
+            record.check("a slow second check does not hold up the reply",
+                         said == missed and slow - quick < 1.2 and missed in voiced(),
+                         f"{quick:.2f} s with an answer, {slow:.2f} s without")
+            record.data["second_opinion"] = {"seconds_with_answer": round(quick, 2),
+                                             "seconds_when_slow": round(slow, 2)}
+    finally:
+        settings.SPOKEN_SECOND_OPINION = False
+        await server.stop()
 
 
 def provider_fallback() -> None:

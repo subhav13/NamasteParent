@@ -278,7 +278,8 @@ def drive(names: list[str]) -> bool:
         ("api-database-rules", databases), ("api-outage-at-call-end", databases),
         ("api-lost-answer", databases), ("api-older-database-upgrade", translation),
         ("api-languages", translation), ("api-translate", translation),
-        ("api-prescriptions", documents), ("api-family-calls", status)], strict=True))
+        ("api-prescriptions", documents), ("api-family-calls", status),
+        ("api-note-evidence", status)], strict=True))
     ui_names = dict(zip(legs_web.UI_LEGS, [
         ("ui-dashboard-status", status), ("ui-dashboard-stale-status", status), ("ui-care-brief", status),
         ("ui-care-truth", status),
