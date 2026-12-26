@@ -228,7 +228,14 @@ function ReasonItem({ reason, parent, today, talked }: { reason: Reason; parent:
         {reason.days.map((day) => (reason.kind === "visit" && day > today ? day : dayName(day, today))).join(", ")}
       </p>
       {reason.quotes?.map((quote) => (
-        <HerWords key={quote.said ?? quote.worry} quote={quote} name={parent.name} language={language} named />
+        <HerWords
+          key={`${quote.worry} ${quote.said}`}
+          quote={quote}
+          name={parent.name}
+          language={language}
+          named
+          day={reason.days.length > 1 && quote.day ? dayName(quote.day, today) : undefined}
+        />
       ))}
       {reason.kind === "missed-dose" && (
         <p className="text-xs font-medium text-slate-600">What to do about a missed dose is for their doctor or pharmacist to say.</p>

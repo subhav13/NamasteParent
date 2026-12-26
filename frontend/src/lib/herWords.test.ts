@@ -81,6 +81,62 @@ describe("the parent's words behind a worry", () => {
     assert.deepEqual([none, quotes?.length], [[], 1]);
   });
 
+  it("show what a short answer was answering, as the companion's and never as theirs", () => {
+    const answered = (answer: string) =>
+      quoteFor(
+        call(0, ["chest pain"], [{ concern: "chest pain", line: 1 }], {
+          transcript: `Assistant: Seene mein dard hai?\nUser: ${answer}`,
+        }),
+        "chest pain",
+      );
+    for (const answer of ["haan ji", "nahi", "kal raat se"]) {
+      const quote = answered(answer);
+      assert.ok(quote && quote.said === answer, answer); // their words and nothing else
+      assert.equal(quote.asked, "Seene mein dard hai?", answer);
+    }
+    const sentence = answered("mere seene mein kal raat se dard hai");
+    assert.ok(sentence && sentence.said !== null && sentence.asked === undefined);
+  });
+
+  it("find the question past an earlier line of their own, and none where nothing was asked", () => {
+    const log = (transcript: string, line: number) =>
+      quoteFor(call(0, ["cough"], [{ concern: "cough", line }], { transcript }), "cough");
+    const later = log("Assistant: Khansi hai?\nUser: haan\nUser: kal se", 2);
+    assert.ok(later && later.said !== null && later.asked === "Khansi hai?");
+    const unprompted = log("User: khansi hai", 0);
+    assert.ok(unprompted && unprompted.said !== null && unprompted.asked === undefined);
+  });
+
+  it("keep a line found this morning when this evening's call finds none", () => {
+    const evening = { created_at: "2027-01-08T11:00:00Z", id: "evening" };
+    for (const worry of ["chest pain", "knee pain"]) {
+      const [reason] = reasons(
+        call(0, [worry], [{ concern: worry, line: null }], evening),
+        call(0, [worry], [{ concern: worry, line: 3 }]),
+      );
+      assert.deepEqual(reason.quotes?.map(({ said }) => said), ["seene mein bhi dard hai"], worry);
+    }
+  });
+
+  it("keep an earlier day's line, with its day, when the latest call finds none", () => {
+    const [recurring] = reasons(
+      call(0, ["knee pain"], [{ concern: "knee pain", line: null }]),
+      call(1, ["knee pain"], [{ concern: "knee pain", line: 1 }]),
+    );
+    assert.deepEqual(
+      recurring.quotes?.map(({ said, day }) => [said, day]),
+      [["ghutne mein kal se dard hai", "2027-01-07"]],
+    );
+  });
+
+  it("say a worry was not found only where no call found it", () => {
+    const [recurring] = reasons(
+      call(0, ["knee pain"], [{ concern: "knee pain", line: null }]),
+      call(1, ["knee pain"], [{ concern: "knee pain", line: null }]),
+    );
+    assert.deepEqual(recurring.quotes?.map(({ said, day }) => [said, day]), [[null, "2027-01-08"]]);
+  });
+
   it("are waited for while the server says the check is running", () => {
     const pending = call(0, ["cough"], undefined, { summary: "A cough.", evidence_pending: true });
     assert.equal(awaitingNote([pending], "en-IN"), pending.id);

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
+import { QUOTES_BY_HAND } from "@/lib/demo/server";
 import { move, matchesRecording, START, STEP_ORDER, STEPS, type Story as State } from "@/lib/demo/story";
 import { demo } from "@/lib/demo/mode";
 import { nextCall } from "@/lib/nextCall";
@@ -286,6 +287,10 @@ function StepView({ story, data, language, onMove, onConfirmed, onTranslated }: 
             readClock={readClock}
             onGoalChanged={() => {}}
           />
+          <p className="text-base text-slate-700">
+            One more thing to see on the dashboard: Sunita&apos;s card quotes her own words under her knee pain.
+            {QUOTES_BY_HAND && " For this demo the line was picked by hand."}
+          </p>
           <div className="flex flex-wrap justify-between gap-2">
             <button type="button" className={styles.quiet} onClick={() => onMove({ type: "back" })}>
               Back

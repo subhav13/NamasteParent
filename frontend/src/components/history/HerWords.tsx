@@ -8,10 +8,12 @@ interface Props {
   language: string;
   /** Says which worry was not found, where the place it stands does not. */
   named?: boolean;
+  /** When it was said, where that is not plain from the place it stands. */
+  day?: string;
 }
 
 /** What the parent said, under a worry the note has; or that no line of theirs says it. */
-export function HerWords({ quote, name, language, named = false }: Props) {
+export function HerWords({ quote, name, language, named = false, day }: Props) {
   if (quote.said === null) {
     return (
       <p className="break-words text-xs font-medium text-slate-600">
@@ -21,13 +23,22 @@ export function HerWords({ quote, name, language, named = false }: Props) {
     );
   }
   return (
-    <figure className="space-y-0.5 border-l-4 border-brand-amber pl-3">
-      <figcaption className="text-xs font-bold text-slate-600">In {name}&apos;s words</figcaption>
-      <blockquote lang={htmlLang(language)} className="break-words text-sm font-semibold text-slate-900">
-        “{quote.said}”
-      </blockquote>
-      {quote.english && <p className="break-words text-xs text-slate-600">Our English, not checked: {quote.english}</p>}
-      {quote.byHand && <p className="text-xs text-slate-500">Line picked by hand for the demo.</p>}
-    </figure>
+    <div className="space-y-1 border-l-4 border-brand-amber pl-3">
+      {quote.asked && (
+        <p className="break-words text-xs text-slate-600">
+          Asha, our caller, asked: <span lang={htmlLang(language)}>{quote.asked}</span>
+        </p>
+      )}
+      <figure className="space-y-0.5">
+        <figcaption className="text-xs font-bold text-slate-600">
+          In {name}&apos;s words{day && `, ${day}`}
+        </figcaption>
+        <blockquote lang={htmlLang(language)} className="break-words text-sm font-semibold text-slate-900">
+          “{quote.said}”
+        </blockquote>
+        {quote.english && <p className="break-words text-xs text-slate-600">Our English, not checked: {quote.english}</p>}
+        {quote.byHand && <p className="text-xs text-slate-500">Line picked by hand for the demo.</p>}
+      </figure>
+    </div>
   );
 }

@@ -157,8 +157,13 @@ function merge(older: DayFacts, log: CallLog): DayFacts {
   const together = tally(newerWins(before, answersOf(log)));
   const known = together.status !== "unknown";
   const aboutMedicines = newer.answers.length > 0 || newer.medicineStatus !== "unknown";
-  // A worry said again was heard again, at the later call.
-  const again = older.worries.map((old) => newer.worries.find(({ words }) => words === old.words) ?? old);
+  // A worry said again was heard again, at the later call. What they were found to have said
+  // about it earlier still stands where the later call found nothing.
+  const again = older.worries.map((old) => {
+    const now = newer.worries.find(({ words }) => words === old.words);
+    if (!now) return old;
+    return { ...now, quote: now.quote?.said || !old.quote?.said ? (now.quote ?? old.quote) : old.quote };
+  });
   const news = newer.worries.filter(({ words }) => !older.worries.some((old) => old.words === words));
   return {
     day: older.day,
@@ -436,14 +441,22 @@ interface Worry {
   mentions: (Mention & { day: Day })[];
 }
 
-/** What they said, once for each line, and once for each worry no line says. */
-function quotesOf(mentions: Mention[]): Quote[] {
-  const quotes = mentions.flatMap(({ quote }) => (quote ? [quote] : []));
-  return [...new Map(quotes.map((quote) => [quote.said ?? `not found: ${quote.worry}`, quote])).values()];
+/** Once for each line, and once for each worry that no line says. */
+function unique(quotes: Quote[]): Quote[] {
+  const key = (quote: Quote) => (quote.said === null ? `not found: ${quote.worry}` : `${quote.asked ?? ""} ${quote.said}`);
+  return [...new Map(quotes.map((quote) => [key(quote), quote])).values()];
 }
 
-/** The quotes from the newest day it was heard on. */
-const newest = (mentions: Worry["mentions"]) => quotesOf(mentions.filter(({ day }) => day === mentions[0].day)).slice(0, 2);
+/**
+ * What they said about one worry, from mentions newest first: the lines of the newest day a line
+ * was found on. Only where none ever was is it said that none was.
+ */
+function quotesOf(mentions: Worry["mentions"]): Quote[] {
+  const checked = mentions.flatMap(({ quote, day }) => (quote ? [{ ...quote, day }] : []));
+  const found = checked.filter((quote) => quote.said !== null);
+  const from = found.length ? found : checked;
+  return unique(from.filter(({ day }) => day === from[0].day)).slice(0, 2);
+}
 
 /** Worries of the week, grouped by topic, or by their own words when there is none. */
 function worries(days: DayFacts[]): Worry[] {
@@ -503,10 +516,10 @@ function worryReasons(days: DayFacts[], latest: Day, stale: boolean) {
       }
       // Trouble with stairs that rides on this ache is quoted with it.
       const riding = worry === ache ? all.filter(isMoving).flatMap(({ mentions }) => mentions) : [];
-      const quotes = newest([...worry.mentions, ...riding]);
+      const quotes = quotesOf([...worry.mentions, ...riding].toSorted((a, b) => b.day.localeCompare(a.day)));
       recurring.push({ kind: "recurring", title, days: sorted, heardAt: worry.heardAt, say, quotes });
     } else if (worry.days.has(latest)) {
-      const quotes = newest(worry.mentions);
+      const quotes = quotesOf(worry.mentions);
       fresh.push({ kind: "new-worry", title: sentence(worry.latest), days: sorted, heardAt: worry.heardAt, say: ask, quotes });
     }
   }
@@ -568,8 +581,10 @@ export function brief(input: BriefInput): Brief {
     .flatMap(({ day, worries: mentioned }) => mentioned.map((mention) => ({ ...mention, day })))
     .filter(({ words, day, at }) => isUrgent(words) && (day === latest.day || !talkedAfter(talks, day, at)));
   const urgentWords = [...new Map(urgentNow.map(({ words }) => [sentence(words).toLowerCase(), sentence(words)])).values()];
-  // The week is newest first, so the first mention of each is the latest.
-  const urgentLatest = urgentWords.map((title) => urgentNow.find(({ words }) => sentence(words).toLowerCase() === title.toLowerCase())!);
+  // The week is newest first, so each worry's mentions are too.
+  const urgentQuotes = unique(
+    urgentWords.flatMap((title) => quotesOf(urgentNow.filter(({ words }) => sentence(words).toLowerCase() === title.toLowerCase()))),
+  );
   const urgent: Reason | null = urgentNow.length
     ? {
         kind: "urgent",
@@ -577,7 +592,7 @@ export function brief(input: BriefInput): Brief {
         days: [...new Set(urgentNow.map(({ day }) => day))].toSorted() as Days,
         heardAt: Math.max(...urgentNow.map(({ at }) => at)),
         say: "Are you all right? How do you feel right now?",
-        quotes: quotesOf(urgentLatest),
+        quotes: urgentQuotes,
       }
     : null;
   const { recurring, fresh } = worryReasons(week, latest.day, stale);
