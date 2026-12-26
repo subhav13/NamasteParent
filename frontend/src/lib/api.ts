@@ -7,6 +7,8 @@ import type {
   DocumentConfirmation,
   DocumentKind,
   FamilyCalls,
+  FamilyQuestion,
+  HeardNote,
   NoteTranslation,
   Parent,
   ParentPayload,
@@ -45,6 +47,7 @@ const parentPath = (id: string) => `/api/parents/${encodeURIComponent(id)}`;
 const recordingPath = (parentId: string, logId: string) =>
   `${parentPath(parentId)}/recordings/${encodeURIComponent(logId)}`;
 
+const questionsPath = (parentId: string) => `${parentPath(parentId)}/questions`;
 const documentsPath = (parentId: string) => `${parentPath(parentId)}/prescriptions`;
 const documentPath = (parentId: string, id: string) =>
   `${documentsPath(parentId)}/${encodeURIComponent(id)}`;
@@ -110,6 +113,18 @@ export const api = {
     client.request<CareDocument>(`${documentPath(parentId, id)}/confirm`, { method: "PUT", body }),
   deleteDocument: (parentId: string, id: string) =>
     client.request<void>(documentPath(parentId, id), { method: "DELETE" }),
+
+  listQuestions: (parentId: string) => client.request<FamilyQuestion[]>(questionsPath(parentId)),
+  /** A voice note, heard and checked. The server keeps none of it. */
+  hearNote: (parentId: string, language: string, audio: Blob) =>
+    client.request<HeardNote>(`${questionsPath(parentId)}/note?${new URLSearchParams({ language })}`, {
+      method: "POST",
+      body: audio,
+    }),
+  addQuestion: (parentId: string, body: { text: string; language: string; heard?: string }) =>
+    client.request<FamilyQuestion>(questionsPath(parentId), { method: "POST", body }),
+  removeQuestion: (parentId: string, id: string) =>
+    client.request<void>(`${questionsPath(parentId)}/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
   familyCalls: (id: string) => client.request<FamilyCalls>(`${parentPath(id)}/family-calls`),
   recordFamilyCall: (id: string, day: string) =>

@@ -11,7 +11,8 @@ import { languageName } from "@/lib/languages";
 import { inTheirLanguage, latinOf } from "@/lib/latin";
 import { DEFAULT_TIME_ZONE } from "@/lib/schedule";
 import { english, ready } from "@/lib/sentences";
-import type { AskedAloud, CallLog, FamilyCalls, Parent, Reminder } from "@/lib/types";
+import { htmlLang } from "@/lib/translation";
+import type { AskedAloud, CallLog, FamilyCalls, FamilyQuestion, Parent, Reminder } from "@/lib/types";
 import { useAttempt } from "@/lib/useAttempt";
 import { HerWords } from "../history/HerWords";
 import { Spoken } from "../speech/Spoken";
@@ -56,6 +57,10 @@ interface Props {
   onGoalChanged: () => void;
   /** In the demo's last step: the first reason and your own call, and nothing to set or send. */
   spotlight?: boolean;
+  /** Questions of yours that two calls got no answer to, for you to ask yourself. */
+  returned?: FamilyQuestion[];
+  /** You have asked it, and it can go. */
+  onAsked?: (questionId: string) => void;
 }
 
 const THEM: Record<string, string> = { female: "her", male: "him" };
@@ -72,6 +77,7 @@ interface ReasonProps {
 /** One card: what to ring about, the first thing to say, and whether you have rung. */
 export function CallAboutThis(props: Props) {
   const { parent, logs, historyFailed, reminders, now, readClock, onGoalChanged, spotlight = false } = props;
+  const { returned = [], onAsked } = props;
   const inDemo = useDemo();
   const zone = parent.timezone || DEFAULT_TIME_ZONE;
   const today = careDay(new Date(now), zone);
@@ -163,6 +169,20 @@ export function CallAboutThis(props: Props) {
           ))}
         </ol>
       )}
+
+      {returned.map((question) => (
+        <div key={question.id} className="space-y-1 rounded-2xl border border-amber-300 bg-amber-50 p-3">
+          <p className="break-words text-sm font-bold text-amber-900">
+            No answer yet to your question <q lang={htmlLang(question.language)}>{question.text}</q> Ask{" "}
+            {THEM[parent.gender ?? ""] ?? "them"} yourself.
+          </p>
+          {onAsked && (
+            <button type="button" className={styles.quiet} onClick={() => onAsked(question.id)}>
+              I have asked
+            </button>
+          )}
+        </div>
+      ))}
 
       {inDemo ? (
         // An invented number may still be somebody's, so there is nothing here to dial.

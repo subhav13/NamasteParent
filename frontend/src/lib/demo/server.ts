@@ -18,6 +18,7 @@ import type {
   DocumentKind,
   DocumentDraft,
   FamilyCalls,
+  FamilyQuestion,
   MedicineAnswer,
   NoteTranslation,
   Parent,
@@ -26,6 +27,7 @@ import type {
 } from "../types";
 import { demoNow } from "./clock";
 import recorded from "./data.json";
+import exhibit from "./dictate.json";
 import { addDays, fitsRecording, remindersFrom } from "./fits";
 
 /** An answer of a recorded call: the demo's calls move with the day, so its dose's day is relative. */
@@ -240,6 +242,28 @@ function familyCalls(change?: (days: Map<string, string>, day: string) => void):
   };
 }
 
+/** The sample question of one person, on her next call. Written by us, and labelled where shown. */
+const questions = new Map<string, FamilyQuestion[]>([
+  [
+    exhibit.person,
+    [
+      {
+        id: "sample-question",
+        text: exhibit.kept,
+        language: "en-IN",
+        status: "waiting",
+        unanswered: 0,
+        call_id: null,
+        answer: null,
+        answer_to: null,
+        created_at: new Date(demoNow().getTime() - 60 * 60 * 1000).toISOString(),
+        next: true,
+        refused: null,
+      },
+    ],
+  ],
+]);
+
 /** What the visitor has confirmed or removed, until the page reloads. */
 const documents = new Map<string, CareDocument[]>(
   PEOPLE.map((person) => [
@@ -342,6 +366,17 @@ const ROUTES: [method: string, path: RegExp, handler: Handler][] = [
   ["GET", /^\/parents\/([^/]+)\/family-calls$/, familyCalls()],
   ["PUT", /^\/parents\/([^/]+)\/family-calls\/([^/]+)$/, familyCalls((days, day) => void days.set(day, demoNow().toISOString()))],
   ["DELETE", /^\/parents\/([^/]+)\/family-calls\/([^/]+)$/, familyCalls((days, day) => void days.delete(day))],
+  ["GET", /^\/parents\/([^/]+)\/questions$/, ([id]) => json(questions.get(id) ?? [])],
+  // The demo has no gate and no Dictate, so it takes no question of the visitor's.
+  ["POST", /^\/parents\/([^/]+)\/questions(?:\/note)?$/, notInDemo],
+  [
+    "DELETE",
+    /^\/parents\/([^/]+)\/questions\/([^/]+)$/,
+    ([parentId, id]) => {
+      questions.set(parentId, (questions.get(parentId) ?? []).filter((question) => question.id !== id));
+      return new Response(null, { status: 204 });
+    },
+  ],
   ["POST", /^\/calls\/trigger\/([^/]+)$/, notInDemo],
 ];
 

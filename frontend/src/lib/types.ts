@@ -110,6 +110,34 @@ export interface CallLog {
   marked_by_hand?: string | null;
 }
 
+/** A question of the family's own for the next call. */
+export interface FamilyQuestion {
+  id: string;
+  text: string;
+  language: string;
+  status: "waiting" | "had" | "answered" | "returned";
+  /** Calls that had it and heard no answer. */
+  unanswered: number;
+  call_id: string | null;
+  /** A line of the transcript, never a summary, and what it answered. */
+  answer: string | null;
+  answer_to: string | null;
+  created_at: string;
+  /** On the list for the next call. */
+  next: boolean;
+  /** Why a waiting one will not be asked after all. */
+  refused: string | null;
+}
+
+/** What Dictate made of a voice note, to check before anything is kept. */
+export interface HeardNote {
+  transcript: string;
+  text: string;
+  changed: { heard: string; wrote: string }[];
+  questions: string[];
+  refused: string | null;
+}
+
 /** A line number in the transcript. The words are always read from there. */
 export interface FamilyLine {
   line: number;

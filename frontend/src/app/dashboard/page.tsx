@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Brand } from "@/components/BrandLogo";
 import { LanguageBar } from "@/components/demo/LanguageBar";
+import { MoreThings } from "@/components/demo/MoreThings";
 import { AddParentSlideOver } from "@/components/parents/AddParentSlideOver";
 import { DetailPane } from "@/components/parents/DetailPane";
 import { ParentListCard } from "@/components/parents/ParentListCard";
@@ -105,6 +106,7 @@ export default function DashboardPage() {
             }}
           />
         )}
+        {inDemo && <MoreThings />}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-extrabold text-brand-navy">Your family</h1>
           {parents && parents.length > 0 && (
