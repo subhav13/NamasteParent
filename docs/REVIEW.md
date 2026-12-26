@@ -1633,6 +1633,11 @@ and the test that compares it byte for byte passed.
 
 - **Found while fixing:** carrying a dose over leaves one medicine with two doses open, and "BP tablet" then matched nothing. The name is now read by
   medicine, not by dose. A test fails without that.
+- **Found by the new controls:** a separate limit of two asks could be taken out with no check failing. A dose of the last day can only have been asked
+  about on one day before, so the limit did nothing. It is gone on both sides, the control now breaks the rule that does the work, and a test over
+  random call times holds it.
+- **Harness:** `ui-care-truth` could count before the history had arrived, since the card draws first (#81). It now waits for the week. A lunch forgotten
+  before lunch time is now drawn on yesterday, and `voice-call-plan` looks there.
 - **Choices to know about:**
   - The model is not asked for a day. Two answers about one medicine at one meal, with both days open, are given to the two doses, the older first. If the
     model writes a correction as two entries, the first thought is kept for yesterday's dose.
