@@ -26,7 +26,7 @@
       "medicine_status": "missed",
       "medicines_taken": [],
       "medicines_pending": [
-       "BP tablet"
+       "blood pressure tablet"
       ],
       "breakfast_items": [
        "Poha"
@@ -48,7 +48,14 @@
       "fluid_intake_mentioned": null,
       "social_isolation_check": null,
       "dynamic_reschedule": null,
-      "invalid_conversation_retry_scheduled": null
+      "invalid_conversation_retry_scheduled": null,
+      "medicine_answers": [
+       {
+        "name": "blood pressure tablet",
+        "dose": "dinner",
+        "answer": "forgot it"
+       }
+      ]
      },
      "trend": {
       "mood_score": 3,
@@ -138,7 +145,7 @@
      },
      "medicine_answers": [
       {
-       "name": "BP tablet",
+       "name": "blood pressure tablet",
        "dose": "dinner",
        "answer": "forgot it"
       }
@@ -701,7 +708,19 @@
       "fluid_intake_mentioned": null,
       "social_isolation_check": null,
       "dynamic_reschedule": null,
-      "invalid_conversation_retry_scheduled": null
+      "invalid_conversation_retry_scheduled": null,
+      "medicine_answers": [
+       {
+        "name": "Metformin",
+        "dose": "dinner",
+        "answer": "took it"
+       },
+       {
+        "name": "Amlodipine",
+        "dose": "breakfast",
+        "answer": "forgot it"
+       }
+      ]
      },
      "trend": {
       "mood_score": 4,
@@ -756,7 +775,20 @@
        "concerns": []
       }
      },
-     "needs": "prescription"
+     "needs": "prescription",
+     "medicine_answers": [
+      {
+       "name": "Metformin",
+       "dose": "dinner",
+       "answer": "took it"
+      },
+      {
+       "name": "Amlodipine",
+       "dose": "breakfast",
+       "answer": "forgot it"
+      }
+     ],
+     "marked_by_hand": "Recorded before the app kept the answer about each dose: added by hand from the transcript, where she says she took Metformin last night and forgot Amlodipine this morning."
     },
     {
      "key": "basanti-2",

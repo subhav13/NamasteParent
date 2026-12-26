@@ -54,7 +54,9 @@ CREATE TABLE IF NOT EXISTS parents (
                                DEFAULT (strftime('%Y-%m-%dT%H:%M:%f000+00:00', 'now'))
                                CHECK (created_at GLOB '????-??-??T??:??:??.??????+00:00'),
     -- NULL: the server's SARVAM_LANGUAGE.
-    language                   TEXT
+    language                   TEXT,
+    -- On how many days a week the family means to ring.
+    weekly_call_goal           INTEGER NOT NULL DEFAULT 3 CHECK (weekly_call_goal BETWEEN 1 AND 7)
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS idx_parents_user_id ON parents (user_id);
@@ -108,6 +110,15 @@ CREATE TABLE IF NOT EXISTS parent_daily_metrics (
     coverage_score   INTEGER,
     report_state     TEXT NOT NULL DEFAULT 'partial',
     UNIQUE (parent_id, date)
+) STRICT;
+
+-- The days the family says they talked with this person. One row a day, so that saying it twice,
+-- or sending a request again, cannot count twice. The companion's calls are never in here.
+CREATE TABLE IF NOT EXISTS family_calls (
+    parent_id  TEXT NOT NULL REFERENCES parents (id) ON DELETE CASCADE,
+    day        TEXT NOT NULL CHECK (day GLOB '????-??-??'),  -- on the parent's calendar
+    created_at TEXT NOT NULL CHECK (created_at GLOB '????-??-??T??:??:??.??????+00:00'),
+    PRIMARY KEY (parent_id, day)
 ) STRICT;
 
 -- A check-in note in a family's reading language, made once. The English is on the call.

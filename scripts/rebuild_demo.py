@@ -47,6 +47,7 @@ def rebuild(call: dict) -> None:
     if not trend:
         return
     said = {k: v for k, v in log.items() if k in HealthReport.model_fields and v is not None}
+    said.pop("medicine_answers", None)  # the call's own list, below, is the source
     said |= {score: trend[score] or 0 for score in ("mood_score", "sleep_score")}
     report = HealthReport(**said, medicine_answers=call.get("medicine_answers", []))
     report = call_plan.settle(report, _clock(call))
@@ -56,6 +57,8 @@ def rebuild(call: dict) -> None:
         )
 
     log.update({key: getattr(report, key) for key in (*SETTLED, *FROM_ANSWERS)})
+    if answers:  # as the API sends them: the dashboard reads which dose was missed
+        log["medicine_answers"] = answers
     log["vitality_score"] = vitality_score(report)
     trend.update(
         nutrition_score=nutrition_score(report),

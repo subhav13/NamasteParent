@@ -92,6 +92,14 @@ class ParentUpdate(BaseModel):
     age: Age | None = None
     gender: Gender | None = None
     language: CallLanguage | None = None
+    weekly_call_goal: Annotated[int, Field(ge=1, le=7)] | None = None
+
+
+class FamilyCalls(BaseModel):
+    """The days the family says they talked with a parent, oldest first, and their aim."""
+
+    goal: int
+    days: list[date]
 
 
 class PauseRequest(BaseModel):
@@ -242,6 +250,7 @@ class CallLogResponse(BaseModel):
     medicine_status: str | None = None
     medicines_taken: list[str] = Field(default_factory=list)
     medicines_pending: list[str] = Field(default_factory=list)
+    medicine_answers: list[MedicineAnswer] = Field(default_factory=list)
     breakfast_items: list[str] = Field(default_factory=list)
     lunch_items: list[str] = Field(default_factory=list)
     dinner_items: list[str] = Field(default_factory=list)
