@@ -1617,3 +1617,27 @@ No problems found in the range.
 
 R9-2 first, since it decides which dose stays open. Then R9-1, which carries that dose over, and R9-5 with it, so that the answer lands on the right day. R9-3 stands alone. R9-4
 comes last: it shows what the others leave open. #96 is worth taking along, since the same tests are touched.
+
+### Resolution of R9-1 to R9-5
+
+Fixed by the thread that wrote and reviewed the code, so it is still not an independent check. No Sarvam call was made. The model's request is unchanged,
+and the test that compares it byte for byte passed.
+
+| Finding | What changed | Regression test |
+|---|---|---|
+| R9-1 | A call reads 48 hours back. A dose the day before's call asked about and left open is asked about once more, and never on a third day. | `test_doses.py`, shared cases in `next_call.json`, `api-dose-answers`, two controls |
+| R9-2 | "Later" said of an earlier day's dose goes to the next one, and the one asked about stays open. A dose not yet due is stored as "due later", which no status or score counts. | the three probes in `test_doses.py`, `api-dose-answers`, a control |
+| R9-3 | Form words are left out, and a number may be missing on one side. "BP tablet" or "the tablet" is the one medicine left to hear of, only where there is just one. | the table and the look-alikes in `test_doses.py`, `api-dose-answers`, a control |
+| R9-4 | The card names each open dose with what to ask, below anything missed. With nothing else to say it reads "Partial update", never "Nothing worrying". | `brief.test.ts`, `ui-care-brief`, a control |
+| R9-5 | Each answer goes to the day of its dose, in the week and in the chart's stored row. An earlier row changes in its medicine fields only. | the same cases for both sides in `medicine_agreement.json`, `test_doses.py`, `api-dose-answers`, `ui-care-brief`, two controls |
+
+- **Found while fixing:** carrying a dose over leaves one medicine with two doses open, and "BP tablet" then matched nothing. The name is now read by
+  medicine, not by dose. A test fails without that.
+- **Choices to know about:**
+  - The model is not asked for a day. Two answers about one medicine at one meal, with both days open, are given to the two doses, the older first. If the
+    model writes a correction as two entries, the first thought is kept for yesterday's dose.
+  - At 09:00, "I took it" may also mean this morning's tablet, and is still noted for yesterday's. A later default call time would avoid it. Not changed.
+  - A spelling two letters out ("Metphormin") is still not matched.
+  - "Sugar tablet" is taken for the one medicine left open, whatever that medicine is for.
+  - A dose first asked about today is not asked about again by a second call once it is more than 24 hours old.
+  - A day nobody was called can now have a chart row, with its medicines and nothing else.

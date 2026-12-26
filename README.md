@@ -171,7 +171,8 @@ handwriting font was read without a mistake, which says little about a real one.
   `scripts/check_decisions_live.py` shows that it is right and fast enough.
 - A dose the parent says they forgot counts as missed on the chart, in the score and in the family's headline.
 - A dose counts as taken only when every dose that was due has that answer. One nobody answered for stays "not
-  known", and the next call asks about it again.
+  known": the family's card names it, and the next day's call asks about it once more. "I will take it later",
+  said of an earlier day's dose, is taken to mean the next one. An answer counts on the day of its dose.
 - It asks only about meals and doses that have had time to happen, and a note cannot report a lunch as skipped
   at half past ten.
 - One switch (`GLOBAL_COMMUNICATIONS_STOP`) stops all outgoing calls.
