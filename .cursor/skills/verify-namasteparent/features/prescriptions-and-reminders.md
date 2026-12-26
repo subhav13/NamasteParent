@@ -10,10 +10,14 @@ A photo or PDF becomes fields, the family corrects and confirms them, and the ne
 - Confirming, changing and removing. Only confirmed medicines become reminders.
 - A dose is a medicine, a meal and a day (`services/doses.py`). The companion is told of the confirmed doses
   that came due in the last 24 hours and are not yet answered, of those already answered, and of a visit
-  within three days. "Will take it later" is not an answer: the next call asks again.
+  within three days. A dose the day before's call asked about and left open is asked about once more, and
+  never on a third day. "Will take it later" is not an answer. Said of an earlier day's dose it is about the
+  next one, and a dose not yet due does not change the day's status.
 - "Taken" needs an answer for every dose that was due. One nobody answered for is "not known": a gap in the
   week and no score.
-- A name the model spelled a little differently is the confirmed one, when exactly one is that close.
+- A name the model spelled a little differently, or without its form or strength, is the confirmed one, when
+  exactly one is that close. "BP tablet" or "the tablet" is a medicine only when just one is left to hear of.
+- Each answer counts on the day of its dose: a later call closes or changes that day's chart row and week cell.
 - A confirmed medicine counts like the "takes medicines" box: in the prompt, the scores and the chart.
 - A forgotten dose is saved as missed, so the chart, the score, the coverage and the headline agree. A call
   about tonight's dose does not take back that last night's was forgotten.
@@ -36,7 +40,7 @@ python $V drive prescriptions-and-reminders   # the api and ui legs, and the voi
 | Leg | Path |
 | --- | --- |
 | `api-prescriptions` | Refusals, upload with a lost database answer, reading, confirming, ownership, outage, daily limit, removal |
-| `api-dose-answers` | From the end of one call to the next one's instructions: one of two answered, "later", a known and a due dose, last night's and tonight's, two names as close as each other |
+| `api-dose-answers` | From the end of one call to the next one's instructions: one of two answered, "later", a known and a due dose, last night's and tonight's, two names as close as each other, a dose carried to the next day and left alone on the third, "BP tablet", an answer closing an earlier day |
 | `voice-medicine-reminders` | From database rows to what the model is told: only confirmed, due medicines, and no strength |
 | `voice-call-plan` | By the parent's clock: a meal not yet due, a dose due after the last "taken", and what the saved note may say |
 | `ui-prescription` | Notice, wrong file, reading, unsure name, correction and confirming by keyboard, the chart it brings, change, failures, a phone, a lab report kept |

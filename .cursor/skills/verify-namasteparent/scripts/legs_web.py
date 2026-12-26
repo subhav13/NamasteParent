@@ -794,7 +794,67 @@ def dose_answers(run, api):
         log = heard(close, ("Losat", "breakfast", "took it"))
         record.equal("two confirmed names as close as each other: neither is matched",
                      sorted(doses(log)), [["Losac", "no answer"], ["Losar", "no answer"], ["Losat", "took it"]])
-        record.data["db_after"] = {"metrics": api.rows("parent_daily_metrics")}
+        kept = api.rows("parent_daily_metrics")
+
+        # One call a day (Review 9). An account holds four parents, so these start from a clean one.
+        def afresh() -> dict:
+            api.restore()
+            api.control("settings", {"SARVAM_LLM_BASE_URL": f"{api.base}/__verify__/sarvam/llm"})
+            return api.signed_in()
+
+        auth = afresh()
+        today = datetime.now(ZoneInfo(zone_at(10))).date()
+        back = lambda n: (today - timedelta(days=n)).isoformat()
+
+        def open_at(parent: dict, day: str, meal: str, *hours: int) -> None:
+            """Earlier calls, so many hours ago, that each asked about a dose and heard nothing."""
+            for before in hours:
+                api.seed("call_logs", parent_id=parent["id"], status="completed", created_at=ago(hours=before),
+                         extracted_data={"medicine_answers": [
+                             {"name": "Metformin", "dose": meal, "answer": "no answer", "day": day}]})
+
+        once = family(5, 10, Metformin=["after_breakfast"])
+        open_at(once, back(1), "breakfast", 24)
+        asked = told(once, "medicines_to_ask_about")
+        record.check("a dose left open yesterday is asked once more at the same hour today",
+                     "yesterday after breakfast, this morning after breakfast" in asked, asked)
+        twice_asked = family(6, 10, Metformin=["after_dinner"])
+        open_at(twice_asked, back(2), "dinner", 36, 24)
+        asked = told(twice_asked, "medicines_to_ask_about")
+        record.check("and on a third day it is left alone",
+                     "last night" in asked and "night before last" not in asked, asked)
+
+        later = family(7, 10, Metformin=["after_breakfast", "after_dinner"])
+        log = heard(later, ("Metformin", "breakfast", "took it"), ("Metformin", "dinner", "will take it later"))
+        record.equal("'later' is about tonight's dose, and last night's stays open",
+                     sorted([a["day"], a["dose"], a["answer"]] for a in log["medicine_answers"]),
+                     [[back(1), "dinner", "no answer"], [back(0), "breakfast", "took it"],
+                      [back(0), "dinner", "due later"]])
+
+        general = family(8, 10, Amlodipine=["after_breakfast"])
+        log = heard(general, ("BP tablet", "breakfast", "took it"))
+        record.equal("'BP tablet' is the one medicine there is to hear of",
+                     doses(log), [["Amlodipine", "took it"]])
+
+        auth = afresh()
+        late = family(9, 10, Metformin=["after_dinner"])
+        api.seed("parent_daily_metrics", parent_id=late["id"], date=back(1), raw_report={
+            "medicine_status": "unknown", "medicine_answers": [
+                {"name": "Metformin", "dose": "dinner", "answer": "no answer", "day": back(1)}]})
+        heard(late, ("Metformin", "dinner", "took it"))
+
+        def status_on(day: str) -> str | None:
+            deadline = time.monotonic() + 10
+            while True:
+                row = next((r for r in api.rows("parent_daily_metrics")
+                            if r["parent_id"] == late["id"] and r["date"] == day), None)
+                status = row and row["raw_report"].get("medicine_status")
+                if status == "taken" or time.monotonic() > deadline:
+                    return status
+                time.sleep(0.2)
+
+        record.equal("an answer given today closes the dose on its own day", status_on(back(1)), "taken")
+        record.data["db_after"] = {"metrics": kept + api.rows("parent_daily_metrics")}
 
 
 CALL_112 = "If this is happening now, call 112."
@@ -1020,6 +1080,8 @@ def care_brief(run, api, ui):
         record.equal("and is not called recurring",
                      card.get_by_text(re.compile(r"cough.*(running|of the last)", re.I)).count(), 0)
         week = region.get_by_role("region", name="Seven days at a glance")
+        ui.sees(record, "a dose asked about and not answered is named on the card",
+                card.get_by_text(re.compile(r"We don't know if \w+ took Amlodipine")))
         ui.sees(record, "a dose asked about and not answered is not known",
                 week.get_by_role("cell", name="not known"))
         ui.sees(record, "and the call says which", region.get_by_text("no answer about Amlodipine"))
@@ -1048,6 +1110,32 @@ def care_brief(run, api, ui):
         width = ui.page.evaluate("document.documentElement.scrollWidth")
         record.check("fits a phone without sideways scrolling", width <= 360, width)
         ui.shot(record, "care-phone")
+
+        # Good news but for one dose, and a miss told a day late (Review 9).
+        ui.page.set_viewport_size({"width": 1280, "height": 900})
+        api.restore()
+        parent = api.parent(language="ta-IN", takes_medications=True)
+        day = datetime.now(ZoneInfo(parent["timezone"])).date()
+        night = {"name": "Metformin", "dose": "dinner", "day": (day - timedelta(days=1)).isoformat()}
+        fine = {"mood": "cheerful", "mood_score": 4, "breakfast_items": ["idli"]}
+        api.seed("call_logs", parent_id=parent["id"], status="completed", created_at=ago(minutes=5),
+                 extracted_data=fine | {"medicine_answers": [night | {"answer": "no answer"}]})
+        ui.dashboard()
+        card = ui.open_parent("Asha").get_by_role("region", name="Call Asha about this")
+        ui.sees(record, "an open dose is named with what to ask",
+                card.get_by_text(re.compile(r"We don't know if \w+ took Metformin")))
+        record.equal("and the card does not say that nothing is worrying",
+                     card.get_by_text("Nothing worrying", exact=True).count(), 0)
+        api.restore()
+        parent = api.parent(language="ta-IN", takes_medications=True)
+        api.seed("call_logs", parent_id=parent["id"], status="completed", created_at=ago(minutes=5),
+                 extracted_data=fine | {"medicine_status": "missed", "medicine_answers": [night | {"answer": "forgot it"}]})
+        ui.dashboard()
+        week = ui.open_parent("Asha").get_by_role("region", name="Seven days at a glance")
+        rows = week.get_by_role("row")
+        ui.sees(record, "the week is drawn", rows.filter(has_text="missed").first)
+        record.equal("a miss told a day late is shown on the day of its dose",
+                     rows.filter(has_text="no call").filter(has_text="missed").count(), 1)
 
         # The history cannot be loaded: the button to call is still there, and still counts (#81).
         ui.page.set_viewport_size({"width": 1280, "height": 900})
