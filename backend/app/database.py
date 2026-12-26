@@ -308,12 +308,12 @@ async def get_confirmed_reminders(parent_id: str) -> list[dict[str, Any]]:
 
 
 async def add_family_call(parent_id: str, day: str) -> None:
-    """Saying the same day twice changes nothing: the builder cannot express "do nothing"."""
+    """One row a day. Saying it again only moves the moment on: they have talked again since."""
     await _sql(
         "family_calls",
         "rpc",
         "INSERT INTO family_calls (parent_id, day, created_at) VALUES (?, ?, ?) "
-        "ON CONFLICT (parent_id, day) DO NOTHING",
+        "ON CONFLICT (parent_id, day) DO UPDATE SET created_at = excluded.created_at",
         parent_id,
         day,
         encode("created_at", utc_now()),
@@ -324,15 +324,15 @@ async def remove_family_call(parent_id: str, day: str) -> None:
     await execute(table("family_calls").delete().eq("parent_id", parent_id).eq("day", day))
 
 
-async def family_call_days(parent_id: str, since: str) -> list[str]:
+async def family_call_days(parent_id: str, since: str) -> list[dict[str, str]]:
     response = await execute(
         table("family_calls")
-        .select("day")
+        .select("day, created_at")
         .eq("parent_id", parent_id)
         .gte("day", since)
         .order("day")
     )
-    return [row["day"] for row in response.data]
+    return response.data
 
 
 async def soft_delete_parents(column: str, value: str, deleted_by: str) -> None:

@@ -34,7 +34,13 @@ export function scrub(text: string): string {
 export function careNote({ name, today, brief, week, visit, rang, latest }: CareNoteInput): string {
   const lines = [`${name}: from the check-in calls`, ""];
   if (brief.reasons.length) {
-    lines.push("Worth asking about:", ...brief.reasons.map(({ title }) => `• ${title}`));
+    // An urgent worry can be days old: the reader must not take it for today's.
+    lines.push(
+      "Worth asking about:",
+      ...brief.reasons.map(({ kind, title, days }) =>
+        kind === "urgent" ? `• ${title} (${dayName(days.at(-1)!, today)})` : `• ${title}`,
+      ),
+    );
   } else {
     lines.push(brief.level === "clear" ? "Nothing worrying was mentioned." : "No clear picture from the latest calls.");
   }

@@ -38,6 +38,7 @@ python $V drive dashboard-family-status
 | --- | --- |
 | `ui-dashboard-status`, `ui-dashboard-stale-status` | A good day, and news that is too old to call good |
 | `ui-care-brief` | A worry on two days and one on a single day, days without a call, a first sentence in Tamil, a call counted, the goal, the family note, a phone |
+| `ui-care-truth` | A bad night is never green, urgent words outlast an ordinary call until a talk after them, a fall is urgent, more days than the aim, a tab left open, a blank medicine name, being alone |
 | `api-family-calls` | Once a day, no days to come, another account refused, the goal, taking a day back |
 
 Proof: `screenshots/care-note.png`, `screenshots/dashboard-status.png`, `screenshots/dashboard-stale.png`, and the seeded

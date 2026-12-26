@@ -51,4 +51,11 @@ describe("the note for the family", () => {
     assert.match(text, /We have not talked/);
     assert.ok(!text.includes("Medicines:"));
   });
+
+  it("says which day an urgent worry is from", () => {
+    const logs = [log, { ...log, id: "0", created_at: "2027-01-07T05:00:00Z", concerns: ["chest pain"] }];
+    const input = { logs, timeZone: "Asia/Kolkata", now: NOW };
+    const text = careNote({ name: "Basanti", today: "2027-01-08", brief: brief(input), week: weekOf(input), rang: 0 });
+    assert.match(text, /• Chest pain \(Yesterday\)/);
+  });
 });

@@ -143,25 +143,33 @@ function toTrends(person: RecordedPerson, now: Date): TrendPoint[] {
 const WEEKLY_GOAL = 3;
 /** Part of the invented story: how many days ago the family last rang, where they did. */
 const RANG_DAYS_AGO: Record<string, number> = { sunita: 3, meenakshi: 2 };
-const familyDays = new Map<string, Set<string>>();
+/** Each day rung, and when that was said. */
+const familyDays = new Map<string, Map<string, string>>();
 
 /** The days this visitor's family has rung, starting from the story's. */
-function rang(parentId: string, now: Date): Set<string> {
+function rang(parentId: string, now: Date): Map<string, string> {
   let days = familyDays.get(parentId);
   if (!days) {
+    days = new Map();
     const ago = RANG_DAYS_AGO[parentId];
-    days = new Set(ago === undefined ? [] : [addDays(zonedDay(now, DEFAULT_TIME_ZONE), -ago)]);
+    if (ago !== undefined) {
+      const day = addDays(zonedDay(now, DEFAULT_TIME_ZONE), -ago);
+      const [year, month, date] = day.split("-").map(Number);
+      // In the evening, after that day's check-in.
+      days.set(day, zonedTimeToUtc({ year, month, day: date, hour: 19, minute: 0 }, DEFAULT_TIME_ZONE).toISOString());
+    }
     familyDays.set(parentId, days);
   }
   return days;
 }
 
-function familyCalls(change?: (days: Set<string>, day: string) => void): Handler {
+function familyCalls(change?: (days: Map<string, string>, day: string) => void): Handler {
   return ([id, day]) => {
     if (!PEOPLE.some((person) => person.id === id)) return refuse("Parent not found.", 404);
     const days = rang(id, new Date());
     change?.(days, day);
-    return json({ goal: WEEKLY_GOAL, days: [...days].toSorted() } satisfies FamilyCalls);
+    const list = [...days].map(([on, created_at]) => ({ day: on, created_at })).toSorted((a, b) => a.day.localeCompare(b.day));
+    return json({ goal: WEEKLY_GOAL, days: list } satisfies FamilyCalls);
   };
 }
 
@@ -284,7 +292,7 @@ const ROUTES: [method: string, path: RegExp, handler: Handler][] = [
     }),
   ],
   ["GET", /^\/parents\/([^/]+)\/family-calls$/, familyCalls()],
-  ["PUT", /^\/parents\/([^/]+)\/family-calls\/([^/]+)$/, familyCalls((days, day) => void days.add(day))],
+  ["PUT", /^\/parents\/([^/]+)\/family-calls\/([^/]+)$/, familyCalls((days, day) => void days.set(day, new Date().toISOString()))],
   ["DELETE", /^\/parents\/([^/]+)\/family-calls\/([^/]+)$/, familyCalls((days, day) => void days.delete(day))],
   ["POST", /^\/calls\/trigger\/([^/]+)$/, notInDemo],
 ];

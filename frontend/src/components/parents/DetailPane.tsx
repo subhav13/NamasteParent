@@ -6,6 +6,7 @@ import { languageName } from "@/lib/languages";
 import { DEFAULT_TIME_ZONE } from "@/lib/schedule";
 import type { CallLog, Parent } from "@/lib/types";
 import { useCallLogs } from "@/lib/useCallLogs";
+import { useClock } from "@/lib/useClock";
 import { useDocuments } from "@/lib/useDocuments";
 import { CallAboutThis } from "../brief/CallAboutThis";
 import { WeekGrid } from "../brief/WeekGrid";
@@ -37,7 +38,8 @@ export function DetailPane(props: Props) {
   const { parent, readingLanguage, refreshKey, onBack, onEdit, onDelete, onCallSettled } = props;
   const { onDocumentsChanged, onLatestCall } = props;
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("history");
-  const { logs, error, reload, addTranslation } = useCallLogs(parent.id, readingLanguage, refreshKey, onCallSettled);
+  const { logs, loadedAt, error, reload, addTranslation } = useCallLogs(parent.id, readingLanguage, refreshKey, onCallSettled);
+  const [now, readClock] = useClock(loadedAt);
   // One copy of the documents, for the card and for the Medicines tab.
   const care = useDocuments(parent.id);
   const reminders = useMemo(
@@ -75,8 +77,15 @@ export function DetailPane(props: Props) {
 
       {logs && (
         <>
-          <CallAboutThis parent={parent} logs={logs} reminders={reminders} onGoalChanged={onDocumentsChanged} />
-          <WeekGrid parent={parent} logs={logs} />
+          <CallAboutThis
+            parent={parent}
+            logs={logs}
+            reminders={reminders}
+            now={now}
+            readClock={readClock}
+            onGoalChanged={onDocumentsChanged}
+          />
+          <WeekGrid parent={parent} logs={logs} now={now} />
         </>
       )}
 

@@ -95,11 +95,21 @@ class ParentUpdate(BaseModel):
     weekly_call_goal: Annotated[int, Field(ge=1, le=7)] | None = None
 
 
+class FamilyDay(BaseModel):
+    """A day the family talked with a parent, and when they last said so.
+
+    The moment is what tells a talk before a check-in from one after it.
+    """
+
+    day: date
+    created_at: datetime
+
+
 class FamilyCalls(BaseModel):
     """The days the family says they talked with a parent, oldest first, and their aim."""
 
     goal: int
-    days: list[date]
+    days: list[FamilyDay]
 
 
 class PauseRequest(BaseModel):
@@ -247,6 +257,9 @@ class CallLogResponse(BaseModel):
     failure_reason: str | None = None
     recording_url: str | None = None
     mood: str | None = None
+    # The note's own grade, 1 (very poor) to 5. 0 or missing: not graded.
+    mood_score: int | None = None
+    sleep_score: int | None = None
     medicine_status: str | None = None
     medicines_taken: list[str] = Field(default_factory=list)
     medicines_pending: list[str] = Field(default_factory=list)

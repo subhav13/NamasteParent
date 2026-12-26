@@ -4,7 +4,7 @@ Pick the feature your change touches and drive it. Guardrail legs matter as much
 
 | Feature | Legs | Guardrails covered |
 | --- | --- | --- |
-| [dashboard-family-status](dashboard-family-status.md) | `ui-dashboard-status`, `ui-dashboard-stale-status`, `ui-care-brief`, `api-family-calls` | Old or missed check-ins never show as fine, one day is not a pattern, one count a day, another family's calls, no number or strength in the family note |
+| [dashboard-family-status](dashboard-family-status.md) | `ui-dashboard-status`, `ui-dashboard-stale-status`, `ui-care-brief`, `ui-care-truth`, `api-family-calls` | Old or missed check-ins never show as fine, a bad night is never green, urgent words stay until a talk, one day is not a pattern, one count a day, another family's calls, no number or strength in the family note |
 | [add-family-and-schedule](add-family-and-schedule.md) | `ui-add-parent`, `ui-change-schedule`, `ui-check-in-now`, `api-manual-call-outside-hours` | Consent required, no calls at night |
 | [local-scheduler-and-retries](local-scheduler-and-retries.md) | `api-no-duplicate-scheduled-calls`, `api-webhook-signature`, `api-no-answer-retry-cap`, `api-dropped-call-rung-once-more` | No duplicate calls, bad webhook secret refused, retry cap |
 | [accounts-and-sign-in](accounts-and-sign-in.md) | `api-sign-in`, `api-user-isolation`, `ui-register-and-sign-in` | Sign-up closed in production, bad tokens refused, no reaching another account |

@@ -1,6 +1,6 @@
 """The family's own calls: one a day at most, only their own, and never the companion's."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from conftest import OTHER_USER_ID
@@ -19,20 +19,34 @@ def parent(add_parent):
     return add_parent()
 
 
+def days(response) -> list[str]:
+    return [talk["day"] for talk in response.json()["days"]]
+
+
 def url(parent, when: str = "") -> str:
     return f"/api/parents/{parent['id']}/family-calls{when and '/' + when}"
 
 
 def test_saying_it_twice_counts_once(client, parent):
     for _ in range(3):
-        assert client.put(url(parent, day())).json() == {"goal": 3, "days": [day()]}
-    assert client.put(url(parent, day(2))).json()["days"] == [day(2), day()]
-    assert client.get(url(parent)).json()["days"] == [day(2), day()]
+        saved = client.put(url(parent, day()))
+        assert (saved.json()["goal"], days(saved)) == (3, [day()])
+    assert days(client.put(url(parent, day(2)))) == [day(2), day()]
+    assert days(client.get(url(parent))) == [day(2), day()]
+
+
+def test_saying_it_again_moves_the_moment_on(client, parent, db):
+    """A talk after a later check-in must be able to say so."""
+    db.add("family_calls", {"parent_id": parent["id"], "day": day(), "created_at": "2020-01-01T00:00:00Z"})
+    [talk] = client.put(url(parent, day())).json()["days"]
+    assert talk["day"] == day()
+    assert datetime.fromisoformat(talk["created_at"]) > utc_now() - timedelta(minutes=1)
+    assert len(db.rows("family_calls")) == 1
 
 
 def test_a_day_can_be_taken_back(client, parent):
     client.put(url(parent, day()))
-    assert client.delete(url(parent, day())).json()["days"] == []
+    assert days(client.delete(url(parent, day()))) == []
     assert client.delete(url(parent, day())).status_code == 200  # again changes nothing
 
 
@@ -90,3 +104,9 @@ def test_the_api_names_which_dose_was_missed(client, parent, add_log):
     add_log(parent, status="completed", extracted_data={"medicine_answers": [answer]})
     [log] = client.get(f"/api/parents/{parent['id']}/logs").json()
     assert log["medicine_answers"] == [answer]
+
+
+def test_the_api_sends_the_grades_a_note_was_given(client, parent, add_log):
+    add_log(parent, status="completed", extracted_data={"mood_score": 2, "sleep_score": 0})
+    [log] = client.get(f"/api/parents/{parent['id']}/logs").json()
+    assert (log["mood_score"], log["sleep_score"]) == (2, 0)

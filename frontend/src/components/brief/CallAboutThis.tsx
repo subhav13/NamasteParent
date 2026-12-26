@@ -3,7 +3,7 @@
 import { AlertCircle, CheckCircle2, Clock, PhoneCall, ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
-import { brief, dayName, weekOf, type Level, type Reason } from "@/lib/brief";
+import { brief, dayName, talkedSince, weekOf, weeklyCount, type Level, type Reason } from "@/lib/brief";
 import { DEMO_PHRASES } from "@/lib/demo/phrases";
 import { useDemo } from "@/lib/demo/useDemo";
 import { careDay, daysBetween } from "@/lib/doses";
@@ -36,24 +36,26 @@ interface Props {
   logs: CallLog[];
   /** From confirmed documents. */
   reminders: Reminder[];
+  /** The clock the week beside this card is drawn for, and a way to read it at once. */
+  now: number;
+  readClock: () => void;
   /** The goal is kept with the parent, so the parent has changed. */
   onGoalChanged: () => void;
 }
 
 /** One card: what to ring about, the first thing to say, and whether you have rung. */
-export function CallAboutThis({ parent, logs, reminders, onGoalChanged }: Props) {
+export function CallAboutThis({ parent, logs, reminders, now, readClock, onGoalChanged }: Props) {
   const inDemo = useDemo();
   const zone = parent.timezone || DEFAULT_TIME_ZONE;
-  const [now] = useState(() => Date.now());
   const today = careDay(new Date(now), zone);
+  const [family, setFamily] = useState<FamilyCalls | null>(null);
   const input = useMemo(
-    () => ({ logs, timeZone: zone, gender: parent.gender, reminders, now }),
-    [logs, zone, parent.gender, reminders, now],
+    () => ({ logs, timeZone: zone, gender: parent.gender, reminders, talks: family?.days, now }),
+    [logs, zone, parent.gender, reminders, family, now],
   );
   const card = useMemo(() => brief(input), [input]);
   const week = useMemo(() => weekOf(input), [input]);
 
-  const [family, setFamily] = useState<FamilyCalls | null>(null);
   const [failure, setFailure] = useState("");
   const [saving, setSaving] = useState(false);
   const [rang, setRang] = useState(false);
@@ -77,14 +79,17 @@ export function CallAboutThis({ parent, logs, reminders, onGoalChanged }: Props)
     api.familyCalls(parent.id).then(setFamily, (cause: Error) => setFailure(cause.message));
   }, [parent.id]);
 
-  const lately = family?.days.filter((day) => daysBetween(day, today) >= 0 && daysBetween(day, today) < 7) ?? [];
-  const talkedToday = lately.includes(today);
+  const talks = family?.days ?? [];
+  const lately = talks.filter(({ day }) => daysBetween(day, today) >= 0 && daysBetween(day, today) < 7);
+  const talkedToday = lately.some(({ day }) => day === today);
+  // Something heard after today's talk: they can say they have talked again.
+  const newsSince = talkedToday && card.reasons.some((reason) => reason.kind !== "visit" && !talkedSince(reason, talks));
   const talked = () => {
     setRang(false);
-    void keep(api.recordFamilyCall(parent.id, today));
+    // Read now, not when the card was drawn: the day may have turned since.
+    readClock();
+    void keep(api.recordFamilyCall(parent.id, careDay(new Date(), zone)));
   };
-  // Talked on or after the last day a reason came up. A visit still to come is not "talked about".
-  const covered = (reason: Reason) => reason.kind !== "visit" && lately.some((day) => day >= reason.days.at(-1)!);
 
   const { box, word, Icon } = LOOKS[card.level];
   const quiet = card.reasons.length ? null : QUIET[card.level];
@@ -120,7 +125,7 @@ export function CallAboutThis({ parent, logs, reminders, onGoalChanged }: Props)
               reason={reason}
               parent={parent}
               today={today}
-              talked={covered(reason)}
+              talked={talkedSince(reason, talks)}
             />
           ))}
         </ol>
@@ -138,7 +143,7 @@ export function CallAboutThis({ parent, logs, reminders, onGoalChanged }: Props)
       )}
 
       <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-3">
-        {rang && !talkedToday ? (
+        {rang && (!talkedToday || newsSince) ? (
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-sm font-extrabold text-brand-navy">Did you talk?</p>
             <button type="button" className={styles.primary} disabled={saving} onClick={talked}>
@@ -151,6 +156,11 @@ export function CallAboutThis({ parent, logs, reminders, onGoalChanged }: Props)
         ) : talkedToday ? (
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-sm font-extrabold text-emerald-800">You talked today.</p>
+            {newsSince && (
+              <button type="button" className={styles.secondary} disabled={saving} onClick={talked}>
+                We talked again
+              </button>
+            )}
             <button type="button" className={styles.quiet} disabled={saving} onClick={() => void keep(api.removeFamilyCall(parent.id, today))}>
               Undo
             </button>
@@ -164,7 +174,7 @@ export function CallAboutThis({ parent, logs, reminders, onGoalChanged }: Props)
         {family && (
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-700">
             <p aria-live="polite" className="font-semibold">
-              You talked on {lately.length} of {family.goal} {family.goal === 1 ? "day" : "days"} this week.
+              {weeklyCount(lately.length, family.goal)}
             </p>
             <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
               Aim
@@ -187,7 +197,7 @@ export function CallAboutThis({ parent, logs, reminders, onGoalChanged }: Props)
           </div>
         )}
         <p className="text-xs text-slate-500">
-          Only your own calls count, once a day. {inDemo && family?.days.some((day) => day < today) && "The earlier one is part of the demo's story."}
+          Only your own calls count, once a day. {inDemo && talks.some(({ day }) => day < today) && "The earlier one is part of the demo's story."}
         </p>
         {failure && <ErrorNote message={failure} />}
       </div>

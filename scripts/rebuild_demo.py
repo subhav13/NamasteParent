@@ -39,6 +39,7 @@ SOUNDS = ROOT / "frontend" / "public" / "demo"
 DAY = date(2027, 1, 4)  # any day: only the time of a call matters to the rules
 # The parts of a note that the clock can take out.
 SETTLED = ("breakfast_items", "lunch_items", "dinner_items", "skipped_meals")
+GRADES = ("mood_score", "sleep_score")
 # What follows from the answer about each dose, where a call has them.
 FROM_ANSWERS = ("medicine_status", "medicines_taken", "medicines_pending")
 
@@ -54,7 +55,7 @@ def rebuild(call: dict) -> None:
         return
     said = {k: v for k, v in log.items() if k in HealthReport.model_fields and v is not None}
     said.pop("medicine_answers", None)  # the call's own list, below, is the source
-    said |= {score: trend[score] or 0 for score in ("mood_score", "sleep_score")}
+    said |= {score: trend[score] or 0 for score in GRADES}
     report = HealthReport(**said, medicine_answers=call.get("medicine_answers", []))
     report = call_plan.settle(report, _clock(call))
     if answers := call.get("medicine_answers"):
@@ -62,7 +63,8 @@ def rebuild(call: dict) -> None:
             update=dict(zip(FROM_ANSWERS, medicine_answers.tally(answers)))
         )
 
-    log.update({key: getattr(report, key) for key in (*SETTLED, *FROM_ANSWERS)})
+    # The grades go with the note, as the API sends them: the week is coloured by them.
+    log.update({key: getattr(report, key) for key in (*SETTLED, *FROM_ANSWERS, *GRADES)})
     if answers:  # as the API sends them: the dashboard reads which dose was missed
         log["medicine_answers"] = answers
     log["vitality_score"] = vitality_score(report)

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { after, before, describe, it, mock } from "node:test";
 import { api } from "./api";
-import { brief, byDay, isUrgent, medicineSummary, topicOf, weekOf, type BriefInput } from "./brief";
+import { brief, byDay, isUrgent, medicineSummary, talkedSince, topicOf, weekOf, weeklyCount, type BriefInput } from "./brief";
 import { demo } from "./demo/mode";
 import { DEMO_PHRASES } from "./demo/phrases";
 import { careDay, newerWins, tally } from "./doses";
@@ -144,13 +144,38 @@ describe("the reasons", () => {
     assert.equal(card.level, "follow-up");
   });
 
-  it("knows urgent words, and what was denied", () => {
-    for (const worry of ["chest pain", "difficulty breathing", "she fell in the bathroom", "felt faint", "slurred speech"]) {
-      assert.ok(isUrgent(worry), worry);
+  // Both columns of one table: what must send a family to the phone at once, and what must not.
+  const URGENCY: [urgent: boolean, worries: string[]][] = [
+    [
+      true,
+      [
+        "chest pain", "pain in her chest", "heaviness in chest", "chest hurts", "her chest is hurting",
+        "difficulty breathing", "breathing difficulty", "could not breathe", "heart attack",
+        "fall in the bathroom", "fall in bathroom yesterday", "recent fall", "slipped in the bathroom",
+        "she fell in the bathroom", "had a fall", "fell out of bed", "weakness on left side",
+        "blacked out", "vomiting blood", "felt faint", "slurred speech", "does not want to live",
+        "not sleeping due to chest pain", "no relief from chest pain", "no appetite and chest pain",
+      ],
+    ],
+    [
+      false,
+      [
+        "fell ill last week", "fell sick", "her sugar fell", "sugar level fell to 90", "fell asleep late",
+        "trouble falling asleep", "hair fall", "it slipped her mind", "difficulty climbing stairs",
+        "no chest pain", "denies any chest pain", "without any breathlessness", "did not fall",
+        "she didn't faint",
+      ],
+    ],
+  ];
+  for (const [urgent, worries] of URGENCY) {
+    for (const worry of worries) {
+      it(`${urgent ? "is urgent" : "is not urgent"}: ${worry}`, () => assert.equal(isUrgent(worry), urgent));
     }
-    for (const worry of ["no chest pain", "fell asleep late", "difficulty climbing stairs", "without any breathlessness"]) {
-      assert.ok(!isUrgent(worry), worry);
-    }
+  }
+
+  it("asks about a fall as a fall, and does not call an illness one", () => {
+    assert.equal(topicOf("fall in the bathroom"), "fall");
+    assert.notEqual(topicOf("fell ill with a cold"), "fall");
   });
 
   it("never tells anyone to take or skip a medicine", () => {
@@ -233,7 +258,7 @@ describe("the week", () => {
     assert.equal(week[0].medicines.text, "no call");
     assert.equal(week.at(-1)!.medicines.text, "not asked");
     assert.equal(week.at(-2)!.medicines.text, "missed");
-    assert.equal(week.at(-2)!.sleep.text, "poorly");
+    assert.equal(week.at(-2)!.sleep.text, "not very well");
     for (const view of week) {
       if (view.call !== "answered") {
         for (const cell of [view.mood, view.meals, view.medicines, view.sleep]) assert.equal(cell.state, "gap");
@@ -251,6 +276,116 @@ describe("the week", () => {
     ];
     assert.equal(medicineSummary(weekOf(input(logs))), "Taken on 3 of the 4 days we asked.");
     assert.equal(medicineSummary(weekOf(input([]))), "Not asked about medicines on any of these days.");
+  });
+});
+
+describe("mood and sleep are coloured by the note's grade", () => {
+  const cell = (row: "mood" | "sleep", values: Partial<CallLog>) => weekOf(input([call(0, values)])).at(-1)![row];
+
+  it("takes the colour from the grade, whatever the words say", () => {
+    assert.deepEqual(cell("sleep", { sleep: "Did not sleep well due to knee pain", sleep_score: 2 }), { state: "watch", text: "poor" });
+    assert.deepEqual(cell("sleep", { sleep: "slept well without any disturbance", sleep_score: 4 }), { state: "good", text: "well" });
+    assert.deepEqual(cell("mood", { mood: "not feeling well", mood_score: 1 }), { state: "watch", text: "very low" });
+    assert.deepEqual(cell("mood", { mood: "okay", mood_score: 3 }), { state: "plain", text: "okay" });
+  });
+
+  it("shows ungraded words as they are, and never as good news", () => {
+    for (const words of ["not feeling well", "not good", "crying", "scared", "doing well", "very happy"]) {
+      for (const grade of [undefined, 0, 7]) {
+        assert.deepEqual(cell("mood", { mood: words, mood_score: grade }), { state: "plain", text: words });
+        assert.deepEqual(cell("sleep", { sleep: words, sleep_score: grade }), { state: "plain", text: words });
+      }
+    }
+    assert.equal(cell("mood", { mood: "Unknown", mood_score: 0 }).state, "gap");
+  });
+
+  it("flags a low grade on the card", () => {
+    const card = brief(input([call(0, { mood: "not feeling well", mood_score: 2 })]));
+    assert.deepEqual([card.level, card.reasons.map(({ title }) => title)], ["watch", ["Sounded low"]]);
+    // A sad worry from an earlier day is not on the card, so it does not stand in for today's grade.
+    const later = brief(input([call(0, { mood_score: 1 }), call(3, { concerns: ["feeling lonely"] })]));
+    assert.deepEqual(later.reasons.map(({ title }) => title), ["Sounded low"]);
+  });
+});
+
+describe("urgent news stays until someone has talked since", () => {
+  const chest = call(1, { concerns: ["chest pain since morning"], vitality_score: 70 });
+  const ordinary = call(0, { breakfast_items: ["idli"] });
+  const heard = Date.parse(chest.created_at);
+  const talk = (ms: number, day = careDay(new Date(ms), ZONE)) => ({ day, created_at: new Date(ms).toISOString() });
+  const HOUR = 3_600_000;
+
+  it("keeps yesterday's chest pain on the card after an ordinary call", () => {
+    const card = brief(input([ordinary, chest]));
+    assert.deepEqual(card.reasons.map(({ kind, title, days }) => [kind, title, days]), [
+      ["urgent", "Chest pain since morning", ["2027-01-07"]],
+    ]);
+    assert.deepEqual([card.level, card.nice], ["follow-up", null]);
+  });
+
+  it("also after a call that said little, or nothing, and in the family's note", () => {
+    const card = brief(input([call(0, { vitality_score: null }), chest]));
+    assert.equal(card.level, "follow-up");
+  });
+
+  it("drops it once the family has talked after that check-in, and not for a talk before it", () => {
+    const open = (talks: BriefInput["talks"]) => brief(input([ordinary, chest], { talks })).reasons.length;
+    assert.equal(open([talk(heard + HOUR)]), 0);
+    assert.equal(open([talk(heard - HOUR)]), 1);
+    // A day filled in afterwards, from before the check-in, is no talk about it.
+    assert.equal(open([talk(NOW, "2027-01-06")]), 1);
+  });
+
+  it("is gone after a week", () => {
+    assert.deepEqual(titles([ordinary, call(8, { concerns: ["chest pain"] })]), []);
+  });
+
+  it("counts a talk only when it came after the news", () => {
+    const [reason] = brief(input([chest])).reasons;
+    assert.equal(talkedSince(reason, [talk(heard - 1)]), false);
+    assert.equal(talkedSince(reason, [talk(heard)]), false);
+    assert.equal(talkedSince(reason, [talk(heard + 1)]), true);
+    // With no moment saved, only a later day can be known to be after it.
+    assert.equal(talkedSince(reason, [{ day: "2027-01-07" }]), false);
+    assert.equal(talkedSince(reason, [{ day: "2027-01-08" }]), true);
+  });
+
+  it("takes the moment of the call that said it, not of a later one that day", () => {
+    const said = call(0, { concerns: ["chest pain"] });
+    const later = { ...call(0, { breakfast_items: ["idli"] }), created_at: new Date(Date.parse(said.created_at) + 3 * HOUR).toISOString() };
+    const talks = [talk(Date.parse(said.created_at) + HOUR)];
+    assert.equal(talkedSince(brief(input([later, said])).reasons[0], talks), true);
+  });
+});
+
+describe("small things the card must not get wrong", () => {
+  it("never reads as more days than the aim allows", () => {
+    assert.equal(weeklyCount(5, 3), "You talked on 5 days this week. Your aim is 3: done.");
+    assert.equal(weeklyCount(3, 3), "You talked on 3 days this week. Your aim is 3: done.");
+    assert.equal(weeklyCount(1, 3), "You talked on 1 day this week. Your aim is 3, with 2 to go.");
+    assert.equal(weeklyCount(0, 1), "You talked on 0 days this week. Your aim is 1, with 1 to go.");
+  });
+
+  it("shows a medicine saved without a name, and does not fail on it", () => {
+    for (const name of ["", "  "]) {
+      const saved = call(0, { medicine_status: "missed", medicines_pending: [name], medicine_answers: [forgot(name, "dinner")] });
+      assert.deepEqual(titles([saved]), ["Forgot a medicine last night"]);
+      assert.deepEqual(titles([call(0, { medicine_status: "missed", medicines_pending: [name] })]), ["Missed a medicine today"]);
+    }
+  });
+
+  it("offers company as something nice only when it is plainly that", () => {
+    const nice = (social_isolation_check: string) => brief(input([call(0, { social_isolation_check })])).nice;
+    for (const company of ["Attending a concert with her sister this evening", "Her neighbour visited", "Had visitors today", "Son called"]) {
+      assert.equal(nice(company), company);
+    }
+    for (const alone of [
+      "Has not met anyone this week", "Did not talk to any neighbours", "No visitors today", "No", "False",
+      "Misses her son", "Lives alone", "Feels lonely though family is nearby", "Argued with her son",
+      "Her daughter hasn't called", "Worried about her son",
+    ]) {
+      assert.equal(nice(alone), null, alone);
+    }
   });
 });
 

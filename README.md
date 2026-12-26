@@ -124,9 +124,12 @@ handwriting font was read without a mistake, which says little about a real one.
 - **What to call about:** at most three reasons, each with the day it came from and a first sentence you can have
   said in their language, next to a button that dials your parent from your phone. A missed dose, a worry on more
   than one day, a visit coming up. It is worked out from saved answers by rules, with no model and no extra cost.
+  An urgent worry, such as chest pain or a fall, stays on the card for a week, until you say you have talked
+  since it was heard.
 - **Seven days at a glance:** a day without a call, a question not asked and a missed tablet all look different.
-- **Your own calls, counted:** say "we talked" after ringing, and see "3 of 3 days this week". One count a day,
-  against a goal you set.
+  Mood and sleep are coloured by the grade the check-in note gave them; words it did not grade are never green.
+- **Your own calls, counted:** say "we talked" after ringing, and see how many days this week you rang against
+  the aim you set. One count a day.
 - **A note for the family:** a short summary to share or copy, shown in full first, with no phone number, medicine
   strength or transcript in it.
 - **Say it in their language:** type what you want to ask and read it back in theirs. It needs only a Sarvam

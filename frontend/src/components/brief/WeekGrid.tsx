@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { medicineSummary, weekOf, type CellState } from "@/lib/brief";
 import { careDay } from "@/lib/doses";
 import { DEFAULT_TIME_ZONE } from "@/lib/schedule";
@@ -12,6 +12,7 @@ const TONES: Record<CellState, string> = {
   good: "border-emerald-200 bg-emerald-50 text-emerald-900",
   watch: "border-amber-300 bg-amber-50 text-amber-900",
   bad: "border-red-300 bg-red-100 font-extrabold text-red-900",
+  plain: "border-slate-300 bg-slate-50 text-slate-800",
   gap: "border-dashed border-slate-300 bg-white text-slate-500",
 };
 
@@ -24,9 +25,8 @@ const ROWS = [
 
 const shortDay = new Intl.DateTimeFormat("en-IN", { weekday: "short", timeZone: "UTC" });
 
-export function WeekGrid({ parent, logs }: { parent: Parent; logs: CallLog[] }) {
+export function WeekGrid({ parent, logs, now }: { parent: Parent; logs: CallLog[]; now: number }) {
   const zone = parent.timezone || DEFAULT_TIME_ZONE;
-  const [now] = useState(() => Date.now());
   const week = useMemo(() => weekOf({ logs, timeZone: zone, now }), [logs, zone, now]);
   const today = careDay(new Date(now), zone);
   const medicines =

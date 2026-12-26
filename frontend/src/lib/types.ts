@@ -67,6 +67,9 @@ export interface CallLog {
   failure_reason?: string | null;
   recording_url?: string | null;
   mood?: string | null;
+  /** The note's own grades, 1 (very poor) to 5. 0 or missing: not graded. */
+  mood_score?: number | null;
+  sleep_score?: number | null;
   medicine_status?: string | null;
   medicines_taken?: string[];
   medicines_pending?: string[];
@@ -87,10 +90,16 @@ export interface CallLog {
   marked_by_hand?: string | null;
 }
 
+/** A day the family talked with a parent, and when they last said so. */
+export interface FamilyDay {
+  day: string;
+  created_at?: string | null;
+}
+
 /** The days the family says they talked with a parent, oldest first, and how many a week they aim for. */
 export interface FamilyCalls {
   goal: number;
-  days: string[];
+  days: FamilyDay[];
 }
 
 export interface TrendPoint {

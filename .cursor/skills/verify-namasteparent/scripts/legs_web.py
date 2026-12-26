@@ -627,9 +627,13 @@ def family_calls(run, api):
                      api.call("GET", path, headers=auth).json(), {"goal": 3, "days": []})
         first, second = (api.call("PUT", day, headers=auth) for _ in range(2))
         record.equal("talking twice in a day counts once",
-                     ([first.status_code, second.status_code], second.json()["days"] if second.is_success else None),
+                     ([first.status_code, second.status_code],
+                      [talk["day"] for talk in second.json()["days"]] if second.is_success else None),
                      ([200, 200], [today.isoformat()]))
         record.equal("and is stored once", len(api.rows("family_calls")), 1)
+        record.check("saying it again moves the moment on",
+                     second.json()["days"][0]["created_at"] > first.json()["days"][0]["created_at"],
+                     [first.json(), second.json()])
         record.equal("a day to come, or long gone, is refused",
                      [api.call("PUT", f"{path}/{today + timedelta(days=offset)}", headers=auth).status_code
                       for offset in (1, -36)], [422, 422])
@@ -649,6 +653,113 @@ def family_calls(run, api):
                      (api.call("DELETE", day, headers=auth).json().get("days"), api.rows("family_calls")),
                      ([], []))
         record.data["db_after"] = api.snapshot()
+
+
+CALL_112 = "If this is happening now, call 112."
+
+
+def care_truth(run, api, ui):
+    """What the card and the week must never get wrong, one scene each."""
+    with leg(run, "ui-care-truth", "dashboard-family-status", UI_LIVE, UI_MOCKED) as record:
+        def scene(*calls, talked_first: bool = False, clock: bool = False, **values):
+            """A parent with these calls, their card open. Each call is (when, what the note says)."""
+            _start(api, record)
+            ui.fresh()
+            parent = api.parent(**values)
+            if talked_first:
+                today = datetime.now(ZoneInfo(parent["timezone"])).date()
+                api.call("PUT", f"/api/parents/{parent['id']}/family-calls/{today}", headers=api.signed_in())
+                time.sleep(1)  # the check-in below is later than the talk
+            for when, said in calls:
+                api.seed("call_logs", parent_id=parent["id"], status="completed", created_at=when or ago(),
+                         extracted_data={"vitality_score": 100, **said})
+            if clock:
+                ui.page.clock.install()
+            ui.dashboard()
+            region = ui.open_parent("Asha")
+            card = region.get_by_role("region", name=re.compile("^Call Asha"))
+            card.get_by_text(re.compile("^You talked on")).wait_for()
+            return parent, region, card
+
+        def green(cell) -> bool:
+            return "emerald" in (cell.get_attribute("class") or "")
+
+        _, region, card = scene(
+            (None, {"mood": "not feeling well", "mood_score": 2,
+                    "sleep": "Did not sleep well due to knee pain", "sleep_score": 2}),
+            (ago(days=1), {"mood": "very cheerful", "sleep": "slept well"}))
+        week = region.get_by_role("region", name="Seven days at a glance")
+        graded = week.locator("tbody tr").first.locator("td")
+        texts = graded.all_inner_texts()
+        record.check("the week colours mood and sleep by the note's grade",
+                     texts[0] == "low" and texts[-1] == "poor" and not green(graded.first), texts)
+        ungraded = [week.get_by_role("cell", name=words, exact=True) for words in ("very cheerful", "slept well")]
+        record.check("words without a grade are never green",
+                     all(cell.count() == 1 and not green(cell) for cell in ungraded),
+                     week.locator("tbody tr").nth(1).inner_text())
+
+        _, _, card = scene((ago(days=1), {"concerns": ["chest pain since morning"]}),
+                           (None, {"breakfast_items": ["idli"]}))
+        record.check("yesterday's chest pain is still on the card",
+                     card.get_by_text(CALL_112).count() == 1
+                     and card.get_by_text("Nothing worrying").count() == 0, card.inner_text()[:300])
+        card.get_by_role("button", name="We talked today").click()
+        ui.sees(record, "a talk since is counted", card.get_by_text("You talked today."))
+        record.equal("and the older news goes once the family has talked since", card.get_by_text(CALL_112).count(), 0)
+
+        _, _, card = scene((None, {"concerns": ["chest pain"]}), talked_first=True)
+        record.equal("a talk before the news does not cover it", card.get_by_text("You have talked since").count(), 0)
+        again = card.get_by_role("button", name="We talked again")
+        record.check("and the family can say they talked again", again.count() == 1, card.inner_text()[:300])
+        if again.count():
+            again.click()
+        ui.sees(record, "talking again covers it", card.get_by_text("You have talked since"))
+
+        _, _, card = scene((None, {"concerns": ["fall in the bathroom"]}))
+        record.equal("a fall put as a noun is urgent", card.get_by_text(CALL_112).count(), 1)
+
+        parent, region, card = scene((None, {}))
+        auth = api.signed_in()
+        today = datetime.now(ZoneInfo(parent["timezone"])).date()
+        for back in range(5):
+            api.call("PUT", f"/api/parents/{parent['id']}/family-calls/{today - timedelta(days=back)}", headers=auth)
+        ui.dashboard()
+        card = ui.open_parent("Asha").get_by_role("region", name=re.compile("^Call Asha"))
+        ui.sees(record, "more days than the aim reads as done",
+                card.get_by_text("You talked on 5 days this week. Your aim is 3: done."))
+
+        _, region, card = scene((None, {"breakfast_items": ["idli"]}), clock=True)
+        card.get_by_role("button", name="We talked today").click()
+        card.get_by_text("You talked today.").wait_for()
+        rows = region.get_by_role("region", name="Seven days at a glance").locator("tbody tr")
+        # The date moves on with no timer run, as when a laptop wakes: only what reads the clock sees it.
+        ui.page.clock.set_system_time(datetime.now(timezone.utc) + timedelta(days=1))
+        ui.page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        time.sleep(0.5)
+        record.check("a tab looked at the next day lets the new day be counted",
+                     card.get_by_role("button", name="We talked today").count() == 1
+                     and "no call" in rows.first.inner_text() and "1 meal" in rows.nth(1).inner_text(),
+                     rows.all_inner_texts()[:3])
+        ui.page.clock.set_system_time(datetime.now(timezone.utc) + timedelta(days=2))
+        region.get_by_role("button", name="Refresh").click()
+        time.sleep(1)
+        record.check("calls loaded again bring the new day", "1 meal" in rows.nth(2).inner_text(),
+                     rows.all_inner_texts()[:3])
+
+        try:
+            _, _, card = scene((None, {
+                "medicine_status": "missed", "medicines_pending": [""],
+                "medicine_answers": [{"name": "", "dose": "dinner", "answer": "forgot it"}]}))
+            card.get_by_text(re.compile("^Forgot a medicine")).wait_for(timeout=5_000)
+            record.check("a medicine without a name is shown", True)
+        except Exception as error:  # the fault this guards against takes the whole page down
+            record.check("a medicine without a name is shown", False, type(error).__name__)
+
+        _, _, card = scene((None, {"social_isolation_check": "No visitors today", "mood_score": 4}))
+        record.equal("being alone is not offered as something nice",
+                     card.get_by_text("Something nice to ask about").count(), 0)
+        ui.shot(record, "care-truth")
+        record.check("no request left this machine", not ui.blocked, sorted(set(ui.blocked)))
 
 
 def care_brief(run, api, ui):
@@ -678,9 +789,9 @@ def care_brief(run, api, ui):
         ui.sees(record, "the first thing to say, in their language", card.locator('p[lang="ta-IN"]'))
 
         card.get_by_role("button", name="We talked today").click()
-        ui.sees(record, "a call of your own is counted", card.get_by_text("You talked on 1 of 3 days this week."))
+        ui.sees(record, "a call of your own is counted", card.get_by_text("You talked on 1 day this week. Your aim is 3, with 2 to go."))
         card.get_by_label("Aim").select_option("5")
-        ui.sees(record, "the goal can be changed", card.get_by_text("You talked on 1 of 5 days this week."))
+        ui.sees(record, "the goal can be changed", card.get_by_text("You talked on 1 day this week. Your aim is 5, with 4 to go."))
         record.equal("both are stored",
                      (len(api.rows("family_calls")), api.rows("parents")[0]["weekly_call_goal"]), (1, 5))
 
@@ -1449,5 +1560,5 @@ def judge_demo(run, api, ui):
 
 API_LEGS += [older_database_upgrade, choose_languages, translate, prescriptions]
 API_LEGS += [family_calls]
-UI_LEGS = [status_today, status_stale, care_brief, add_parent, change_schedule, check_in_now,
+UI_LEGS = [status_today, status_stale, care_brief, care_truth, add_parent, change_schedule, check_in_now,
            register_and_sign_in, languages_in_the_browser, prescription_in_the_browser, judge_demo]

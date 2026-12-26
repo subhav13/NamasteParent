@@ -55,7 +55,9 @@
         "dose": "dinner",
         "answer": "forgot it"
        }
-      ]
+      ],
+      "mood_score": 3,
+      "sleep_score": 2
      },
      "trend": {
       "mood_score": 3,
@@ -241,7 +243,9 @@
       "fluid_intake_mentioned": null,
       "social_isolation_check": null,
       "dynamic_reschedule": null,
-      "invalid_conversation_retry_scheduled": null
+      "invalid_conversation_retry_scheduled": null,
+      "mood_score": 4,
+      "sleep_score": 4
      },
      "trend": {
       "mood_score": 4,
@@ -351,7 +355,9 @@
       "fluid_intake_mentioned": null,
       "social_isolation_check": null,
       "dynamic_reschedule": null,
-      "invalid_conversation_retry_scheduled": null
+      "invalid_conversation_retry_scheduled": null,
+      "mood_score": 4,
+      "sleep_score": 4
      },
      "trend": {
       "mood_score": 4,
@@ -444,7 +450,9 @@
       "fluid_intake_mentioned": null,
       "social_isolation_check": null,
       "dynamic_reschedule": null,
-      "invalid_conversation_retry_scheduled": null
+      "invalid_conversation_retry_scheduled": null,
+      "mood_score": 4,
+      "sleep_score": 2
      },
      "trend": {
       "mood_score": 4,
@@ -569,7 +577,9 @@
       "fluid_intake_mentioned": null,
       "social_isolation_check": "attending a Carnatic music event with her sister this evening",
       "dynamic_reschedule": null,
-      "invalid_conversation_retry_scheduled": null
+      "invalid_conversation_retry_scheduled": null,
+      "mood_score": 4,
+      "sleep_score": 4
      },
      "trend": {
       "mood_score": 4,
@@ -709,7 +719,9 @@
       "fluid_intake_mentioned": null,
       "social_isolation_check": null,
       "dynamic_reschedule": null,
-      "invalid_conversation_retry_scheduled": null
+      "invalid_conversation_retry_scheduled": null,
+      "mood_score": 4,
+      "sleep_score": 4
      },
      "trend": {
       "mood_score": 4,
@@ -824,7 +836,9 @@
         "dose": "breakfast",
         "answer": "forgot it"
        }
-      ]
+      ],
+      "mood_score": 4,
+      "sleep_score": 4
      },
      "trend": {
       "mood_score": 4,
@@ -978,7 +992,9 @@
       "fluid_intake_mentioned": null,
       "social_isolation_check": null,
       "dynamic_reschedule": null,
-      "invalid_conversation_retry_scheduled": null
+      "invalid_conversation_retry_scheduled": null,
+      "mood_score": 4,
+      "sleep_score": 4
      },
      "trend": {
       "mood_score": 4,

@@ -9,7 +9,7 @@
 import { addDays, answersOf, careDay, daysBetween, newerWins, tally } from "./doses";
 import { checkInState, latestCheckIn } from "./health";
 import { zonedParts } from "./schedule";
-import type { CallLog, Gender, MedicineAnswer, Reminder } from "./types";
+import type { CallLog, FamilyDay, Gender, MedicineAnswer, Reminder } from "./types";
 
 /** A day in the parent's time zone, as 2027-01-04. */
 export type Day = string;
@@ -24,14 +24,16 @@ export type ReasonKind =
   | "skipped-meal"
   | "low-mood";
 
-export interface Reason {
-  kind: ReasonKind;
+interface Said {
   title: string;
   /** The check-ins (or, for a visit, the appointment) this comes from. Oldest first. */
   days: Days;
   /** The first thing to say, as a question. It never tells anyone to take or skip a medicine. */
   say: string;
 }
+
+/** A visit is still to come. Everything else was heard on a call, at a moment a talk can follow. */
+export type Reason = Said & ({ kind: "visit" } | { kind: Exclude<ReasonKind, "visit">; heardAt: number });
 
 export const MAX_REASONS = 3;
 export const WEEK = 7;
@@ -43,7 +45,23 @@ export interface BriefInput {
   gender?: Gender | null;
   /** From confirmed documents only. */
   reminders?: Reminder[];
+  /** When the family says they talked with this parent. */
+  talks?: FamilyDay[];
   now?: number;
+}
+
+/**
+ * Whether the family has talked with them since something heard on `day` at `heardAt`. A talk
+ * earlier the same day does not count: the news came after it.
+ */
+function talkedAfter(talks: FamilyDay[], day: Day, heardAt: number): boolean {
+  return talks.some(
+    (talk) => talk.day >= day && (talk.created_at ? Date.parse(talk.created_at) > heardAt : talk.day > day),
+  );
+}
+
+export function talkedSince(reason: Reason, talks: FamilyDay[]): boolean {
+  return reason.kind !== "visit" && talkedAfter(talks, reason.days.at(-1)!, reason.heardAt);
 }
 
 export type Level = "follow-up" | "watch" | "clear" | "unknown" | "stale" | "none";
@@ -59,20 +77,36 @@ export interface Brief {
 
 // --- one day, from all of its calls -----------------------------------------
 
+/** A worry in the note's own words, and when it was heard. */
+interface Mention {
+  words: string;
+  at: number;
+}
+
+/** How they felt or slept: the note's words, and its grade from 1 (very poor) to 5 where it gave one. */
+interface Reading {
+  words: string | null;
+  grade: number | null;
+  at: number;
+}
+
 interface DayFacts {
   day: Day;
   /** When the day's last completed call was made. */
   at: Date;
   answers: MedicineAnswer[];
+  /** When the newest call that said anything about medicines was made. */
+  medicineAt: number;
   medicineStatus: string;
   medicinesTaken: string[];
   medicinesPending: string[];
   eaten: string[];
   skipped: string[];
-  mood: string | null;
-  sleep: string | null;
-  /** Worries and difficulties, in the note's own words. */
-  worries: string[];
+  skippedAt: number;
+  mood: Reading | null;
+  sleep: Reading | null;
+  /** Worries and difficulties. */
+  worries: Mention[];
   company: string | null;
   dishes: string[];
 }
@@ -82,19 +116,27 @@ const said = (value: string | null | undefined) =>
   value && !/^(unknown|not mentioned|none|n\/a)?$/i.test(value.trim()) ? value.trim() : null;
 const union = (first: string[], second: string[]) => [...first, ...second.filter((item) => !first.includes(item))];
 
+function reading(words: string | null | undefined, grade: number | null | undefined, at: number): Reading | null {
+  const graded = grade && Number.isInteger(grade) && grade >= 1 && grade <= 5 ? grade : null;
+  return said(words) || graded ? { words: said(words), grade: graded, at } : null;
+}
+
 function factsOf(log: CallLog, day: Day): DayFacts {
+  const at = Date.parse(log.created_at);
   return {
     day,
-    at: new Date(log.created_at),
+    at: new Date(at),
     answers: log.medicine_answers ?? [],
+    medicineAt: at,
     medicineStatus: log.medicine_status || "unknown",
     medicinesTaken: log.medicines_taken ?? [],
     medicinesPending: log.medicines_pending ?? [],
     eaten: MEALS.filter((meal) => log[`${meal}_items`]?.length),
     skipped: (log.skipped_meals ?? []).map((meal) => meal.toLowerCase()),
-    mood: said(log.mood),
-    sleep: said(log.sleep),
-    worries: union(log.concerns ?? [], log.mobility_issues ?? []),
+    skippedAt: at,
+    mood: reading(log.mood, log.mood_score, at),
+    sleep: reading(log.sleep, log.sleep_score, at),
+    worries: union(log.concerns ?? [], log.mobility_issues ?? []).map((words) => ({ words, at })),
     company: said(log.social_isolation_check),
     dishes: MEALS.flatMap((meal) => log[`${meal}_items`] ?? []).filter((item) => item !== "eaten"),
   };
@@ -110,10 +152,15 @@ function merge(older: DayFacts, log: CallLog): DayFacts {
   });
   const together = tally(newerWins(before, answersOf(log)));
   const known = together.status !== "unknown";
+  const aboutMedicines = newer.answers.length > 0 || newer.medicineStatus !== "unknown";
+  // A worry said again was heard again, at the later call.
+  const again = older.worries.map((old) => newer.worries.find(({ words }) => words === old.words) ?? old);
+  const news = newer.worries.filter(({ words }) => !older.worries.some((old) => old.words === words));
   return {
     day: older.day,
     at: newer.at,
     answers: newerWins(older.answers, newer.answers),
+    medicineAt: aboutMedicines ? newer.medicineAt : older.medicineAt,
     medicineStatus: known
       ? together.status
       : newer.medicineStatus !== "unknown"
@@ -123,9 +170,10 @@ function merge(older: DayFacts, log: CallLog): DayFacts {
     medicinesPending: known ? together.pending : union(older.medicinesPending, newer.medicinesPending),
     eaten: union(older.eaten, newer.eaten),
     skipped: union(older.skipped, newer.skipped),
+    skippedAt: newer.skipped.length ? newer.skippedAt : older.skippedAt,
     mood: newer.mood ?? older.mood,
     sleep: newer.sleep ?? older.sleep,
-    worries: union(older.worries, newer.worries),
+    worries: [...again, ...news],
     company: newer.company ?? older.company,
     dishes: union(older.dishes, newer.dishes),
   };
@@ -175,8 +223,9 @@ interface Missed {
   name: string;
   dose: Dose;
   verb: "Forgot" | "Did not take" | "Missed";
-  /** The check-in that said so. */
+  /** The check-in that said so, and when it was made. */
   saidOn: Day;
+  heardAt: number;
   /** The day the dose was due. */
   dueOn: Day;
   /** Confirmed as taken before the meal, which changes the question. */
@@ -186,7 +235,9 @@ interface Missed {
 function missedOn(facts: DayFacts, timeZone: string, reminders: Reminder[]): Missed[] {
   const { year, month, day, hour, minute } = zonedParts(facts.at, timeZone);
   const calendarDay = new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10);
-  const place = (name: string, dose: Dose, verb: Missed["verb"]): Missed => {
+  const place = (given: string, dose: Dose, verb: Missed["verb"]): Missed => {
+    // A call saved with a blank name still says that something was missed.
+    const name = given.trim() || "a medicine";
     const slots = reminders
       .filter((r) => r.kind === "medicine" && r.title.toLowerCase() === name.toLowerCase())
       .flatMap((r) => r.slots);
@@ -197,7 +248,7 @@ function missedOn(facts: DayFacts, timeZone: string, reminders: Reminder[]): Mis
       const due = DOSE_AT[dose][beforeMeal ? "before" : "after"];
       dueOn = hour + minute / 60 >= due ? calendarDay : addDays(calendarDay, -1);
     }
-    return { name, dose, verb, saidOn: facts.day, dueOn, beforeMeal };
+    return { name, dose, verb, saidOn: facts.day, heardAt: facts.medicineAt, dueOn, beforeMeal };
   };
 
   const answered = facts.answers
@@ -266,6 +317,7 @@ function missedReason(
     kind: "missed-dose",
     title: names.map((name, index) => (index ? lowerFirst(said(name)) : said(name))).join("; "),
     days: [...daysMissed].toSorted() as Days,
+    heardAt: Math.max(...missed.map(({ heardAt }) => heardAt)),
     say: doseQuestion(missed[0], stale),
   };
 }
@@ -286,11 +338,19 @@ export type Topic =
   | "tired"
   | "sad";
 
+// A fall, however it is put. "Fell ill", "hair fall" and a sugar reading that fell are not one.
+const FALL = [
+  String.raw`(?<!\b(?:hair|sugar|pressure|bp|level|levels|reading|count|temperature|fever|mood|weight|price|prices|tooth|teeth) (?:has |have |had |suddenly )?)`,
+  String.raw`\b(?:fell|fall|falls|fallen|falling)\b`,
+  String.raw`(?! (?:asleep|ill|sick|short|behind|out with|from \d|to \d|by \d|in (?:blood )?(?:sugar|pressure|temperature)))`,
+  String.raw`|\bslipped\b(?! (?:(?:her|his|my|their|the) )?(?:mind|dis[ck]))`,
+].join("");
+
 // The first that matches names the worry, so the graver ones come first.
 const TOPICS: [Topic, RegExp, label: string, ask: string][] = [
   ["chest", /\bchest\b/i, "Chest discomfort", "How does your chest feel now?"],
   ["breathing", /breath|wheez|asthma/i, "Breathing trouble", "How is your breathing today?"],
-  ["fall", /\bfell\b(?! asleep)|\b(a|had a) fall\b|\bfallen\b(?! asleep)|\bslipped\b/i, "A fall", "Are you all right after the fall?"],
+  ["fall", new RegExp(FALL, "i"), "A fall", "Are you all right after the fall?"],
   ["dizziness", /dizz|giddi|vertigo|light-?headed/i, "Dizziness", "Are you still feeling dizzy?"],
   ["fever", /\bfever/i, "Fever", "Do you still have a fever?"],
   ["head", /head ?ache|migraine|head (pain|hurt)|pain in [\w ]*head\b/i, "Headache", "Are you still getting headaches?"],
@@ -313,13 +373,46 @@ const MOVING: [RegExp, what: string][] = [
 ];
 const ACHES: Topic[] = ["knee", "back", "dizziness", "fall"];
 
-const URGENT =
-  /chest (pain|tight|pressure|heaviness)|pain in (the |her |his |my )?chest|(difficult\w*|trouble|hard|unable|cannot|can't) (in |to )?breath|breathless|short(ness)? of breath|faint|unconscious|passed out|collapsed|\bfell\b(?! asleep)|had a fall|heavy bleeding|bleeding (heavily|a lot)|face [\w ]*droop|slurred|(weak|numb)\w* (on|in|down) one side|\bstroke\b|suicid|wants? to die|harm (her|him|them)self/i;
-const DENIED = /\b(no|not|without|denie[sd])\b[^,.;]{0,20}$/i;
+// What the companion itself treats as an emergency, in the words a note puts it. Unsure means urgent.
+const HURTS = String.raw`(?:pain\w*|hurt\w*|ach(?:e|es|ing)|tight\w*|pressure|heav\w*|discomfort|burn\w*)`;
+const URGENT = new RegExp(
+  [
+    String.raw`\bchest\b[^.,;]{0,20}?\b${HURTS}`,
+    String.raw`\b${HURTS}[^.,;]{0,20}?\bchest\b`,
+    "heart attack",
+    String.raw`(?:difficult\w*|trouble|problem\w*|hard|unable|not able|cannot|can't|could ?not|couldn't) (?:in |to |with )?breath\w*`,
+    String.raw`breath(?:ing)? (?:difficult\w*|problem\w*|trouble|issue\w*)`,
+    "breathless",
+    String.raw`short(?:ness)? of breath`,
+    "faint",
+    "unconscious",
+    "passed out",
+    String.raw`black(?:ed|ing) out`,
+    "collapsed",
+    FALL,
+    "heavy bleeding",
+    String.raw`bleeding (?:heavily|a lot)`,
+    String.raw`(?:vomit\w*|cough\w*(?: up)?|spit\w*) (?:of )?blood`,
+    String.raw`blood in (?:(?:the|her|his) )?(?:vomit|stool|urine|sputum)`,
+    String.raw`(?:weak|numb)\w* (?:on|in|down) (?:(?:the|her|his|my) )?(?:one|left|right) side`,
+    String.raw`(?:one|left|right)[- ]sided? (?:weakness|numbness)`,
+    "sudden weakness",
+    String.raw`face [\w ]*droop`,
+    "slurred",
+    String.raw`\bstroke\b`,
+    "suicid",
+    String.raw`wants? to die`,
+    String.raw`(?:not|n't) want to live`,
+    String.raw`end (?:her|his|my|their) (?:own )?life`,
+    String.raw`harm (?:her|him|them)self`,
+  ].join("|"),
+  "gi",
+);
+// A denial counts only right before the word, so "no relief from chest pain" stays urgent.
+const DENIED = /(?:\b(?:no|not|never|without|den(?:y|ies|ied))|n't)(?: (?:any|a|more|further|new|recent|history of|signs? of|complaints? of))* $/i;
 
 export function isUrgent(worry: string): boolean {
-  const found = URGENT.exec(worry);
-  return found !== null && !DENIED.test(worry.slice(0, found.index));
+  return [...worry.matchAll(URGENT)].some((found) => !DENIED.test(worry.slice(0, found.index)));
 }
 
 const sentence = (text: string) => {
@@ -334,18 +427,20 @@ interface Worry {
   days: Set<Day>;
   /** The newest words for it. */
   latest: string;
+  heardAt: number;
 }
 
 /** Worries of the week, grouped by topic, or by their own words when there is none. */
 function worries(days: DayFacts[]): Worry[] {
   const groups = new Map<string, Worry>();
   for (const { day, worries: mentioned } of days) {
-    for (const words of mentioned) {
+    for (const { words, at } of mentioned) {
       const topic = topicOf(words);
       const key = topic ?? words.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").trim();
       if (!key) continue;
-      const group = groups.get(key) ?? { topic, words, days: new Set<Day>(), latest: words };
+      const group = groups.get(key) ?? { topic, words, days: new Set<Day>(), latest: words, heardAt: at };
       group.days.add(day);
+      group.heardAt = Math.max(group.heardAt, at);
       groups.set(key, group);
     }
   }
@@ -362,9 +457,9 @@ function running(days: Set<Day>, latest: Day): number {
 function worryReasons(days: DayFacts[], latest: Day, stale: boolean) {
   const all = worries(days);
   const movingNow = MOVING.find(([pattern]) =>
-    days.find(({ day }) => day === latest)?.worries.some((words) => pattern.test(words)),
+    days.find(({ day }) => day === latest)?.worries.some(({ words }) => pattern.test(words)),
   );
-  const movedBefore = movingNow && days.some(({ day, worries: w }) => day !== latest && w.some((words) => movingNow[0].test(words)));
+  const movedBefore = movingNow && days.some(({ day, worries: w }) => day !== latest && w.some(({ words }) => movingNow[0].test(words)));
   // Trouble with stairs or walking rides on the ache it belongs to, where there is one.
   const ache = movingNow && all.find((worry) => worry.topic && ACHES.includes(worry.topic) && worry.days.size > 1);
   const isMoving = (worry: Worry) => !worry.topic && movingNow !== undefined && movingNow[0].test(worry.words);
@@ -389,9 +484,9 @@ function worryReasons(days: DayFacts[], latest: Day, stale: boolean) {
           say = "How is your knee today? Does it still hurt when you climb stairs?";
         }
       }
-      recurring.push({ kind: "recurring", title, days: sorted, say });
+      recurring.push({ kind: "recurring", title, days: sorted, heardAt: worry.heardAt, say });
     } else if (worry.days.has(latest)) {
-      fresh.push({ kind: "new-worry", title: sentence(worry.latest), days: sorted, say: ask });
+      fresh.push({ kind: "new-worry", title: sentence(worry.latest), days: sorted, heardAt: worry.heardAt, say: ask });
     }
   }
   return { recurring: recurring.toSorted((a, b) => b.days.length - a.days.length), fresh };
@@ -399,8 +494,14 @@ function worryReasons(days: DayFacts[], latest: Day, stale: boolean) {
 
 // --- the card -----------------------------------------------------------------
 
-const LOW_MOOD = /\b(sad|low|lonely|upset|worried|unhappy|anxious|down)\b/i;
-const NOT_COMPANY = /lonel|alone|isolat|nobody|no one|\bmiss/i;
+// The note's field is as much about being alone as about company, so what is offered as nice has to
+// say plainly that someone was with them, with nothing against it.
+const TOGETHER = /\b(with|visit\w*|met|meet\w*|came|comes|coming|called|spoke|talked|chatted|joined|together)\b/i;
+const SOMEONE =
+  /\b(sister|brother|son|daughter|grand\w+|husband|wife|family|relatives?|friends?|neighbou?rs?|children|cousins?|nieces?|nephews?|visitors?|guests?)\b/i;
+const AGAINST =
+  /\b(no|not|never|nobody|none|without|lonel\w*|alone|isolat\w*|miss\w*|cancel\w*|worr\w*|argu\w*|quarrel\w*|fight\w*|fought|sick|ill|hospital|died|death|passed away|sad|upset|angry)\b|n't\b/i;
+const isNiceCompany = (text: string) => TOGETHER.test(text) && SOMEONE.test(text) && !AGAINST.test(text);
 
 function visitReason(reminders: Reminder[], today: Day): Reason | null {
   const visit = reminders
@@ -439,12 +540,19 @@ export function brief(input: BriefInput): Brief {
   // The seven days that end with the newest check-in.
   const week = all.filter(({ day }) => daysBetween(day, latest.day) < WEEK);
 
-  const urgentWords = latest.worries.filter(isUrgent);
-  const urgent: Reason | null = urgentWords.length
+  // Urgent words stay for the week, until the family has talked with them since. The newest day's
+  // stay either way, marked as talked about.
+  const talks = input.talks ?? [];
+  const urgentNow = week
+    .flatMap(({ day, worries: mentioned }) => mentioned.map((mention) => ({ ...mention, day })))
+    .filter(({ words, day, at }) => isUrgent(words) && (day === latest.day || !talkedAfter(talks, day, at)));
+  const urgentWords = [...new Map(urgentNow.map(({ words }) => [sentence(words).toLowerCase(), sentence(words)])).values()];
+  const urgent: Reason | null = urgentNow.length
     ? {
         kind: "urgent",
-        title: urgentWords.map(sentence).join("; "),
-        days: [latest.day],
+        title: urgentWords.join("; "),
+        days: [...new Set(urgentNow.map(({ day }) => day))].toSorted() as Days,
+        heardAt: Math.max(...urgentNow.map(({ at }) => at)),
         say: "Are you all right? How do you feel right now?",
       }
     : null;
@@ -456,20 +564,20 @@ export function brief(input: BriefInput): Brief {
           kind: "skipped-meal",
           title: `Skipped ${latest.skipped.join(" and ")}`,
           days: [latest.day],
+          heardAt: latest.skippedAt,
           say: "What have you eaten today?",
         }
       : null;
   const low: Reason | null =
-    !stale && latest.mood && LOW_MOOD.test(latest.mood) && !week.some((f) => f.worries.some((w) => topicOf(w) === "sad"))
-      ? { kind: "low-mood", title: "Sounded low", days: [latest.day], say: "How are you feeling today?" }
+    !stale && latest.mood?.grade && latest.mood.grade <= 2 && !latest.worries.some(({ words }) => topicOf(words) === "sad")
+      ? { kind: "low-mood", title: "Sounded low", days: [latest.day], heardAt: latest.mood.at, say: "How are you feeling today?" }
       : null;
 
-  const said = (reason: Reason) => urgentWords.length > 0 && urgentWords.some((words) => reason.title === sentence(words));
   const reasons = [
     urgent,
     missedReason(week, latest.day, today, stale, input),
     ...recurring,
-    ...fresh.filter((reason) => !said(reason)),
+    ...fresh.filter((reason) => !urgentWords.includes(reason.title)),
     visit,
     skipped,
     low,
@@ -494,7 +602,7 @@ export function brief(input: BriefInput): Brief {
 
   let nice: string | null = null;
   if (!reasons.length && !stale && level === "clear") {
-    if (latest.company && !NOT_COMPANY.test(latest.company)) nice = sentence(latest.company);
+    if (latest.company && isNiceCompany(latest.company)) nice = sentence(latest.company);
     else if (latest.dishes[0]) nice = `The ${latest.dishes[0]}`;
   }
   return { level, reasons, nice, notes };
@@ -502,7 +610,8 @@ export function brief(input: BriefInput): Brief {
 
 // --- the week -----------------------------------------------------------------
 
-export type CellState = "good" | "watch" | "bad" | "gap";
+/** "plain" is something said that nothing graded: neither good news nor bad. */
+export type CellState = "good" | "watch" | "bad" | "plain" | "gap";
 export interface Cell {
   state: CellState;
   text: string;
@@ -519,13 +628,15 @@ export interface DayView {
 
 const gap = (text: string): Cell => ({ state: "gap", text });
 
-function moodCell(mood: string | null): Cell {
-  if (!mood) return gap("not asked");
-  if (/unwell|sick|pain|\bill\b/i.test(mood)) return { state: "watch", text: "unwell" };
-  if (LOW_MOOD.test(mood)) return { state: "watch", text: "low" };
-  if (/tired|fatigue/i.test(mood)) return { state: "watch", text: "tired" };
-  if (/happy|good|well|great|cheerful|fine|joy/i.test(mood)) return { state: "good", text: "good" };
-  return { state: "good", text: "okay" };
+const MOOD_GRADES = ["very low", "low", "okay", "good", "very good"];
+const SLEEP_GRADES = ["very poor", "poor", "okay", "well", "very well"];
+
+/** Coloured by the note's own grade, never by guessing from its words. */
+function gradedCell(said: Reading | null, names: string[]): Cell {
+  if (!said) return gap("not asked");
+  const { grade, words } = said;
+  if (grade === null) return { state: "plain", text: words! };
+  return { state: grade <= 2 ? "watch" : grade === 3 ? "plain" : "good", text: names[grade - 1] };
 }
 
 function mealsCell({ eaten, skipped }: DayFacts): Cell {
@@ -540,15 +651,6 @@ const MEDICINE_CELLS: Record<string, Cell> = {
   partial: { state: "watch", text: "partly" },
   pending: { state: "watch", text: "not yet" },
 };
-
-function sleepCell(sleep: string | null): Cell {
-  if (!sleep) return gap("not asked");
-  if (/not (so |very )?(good|well)|poor|little|bad|hardly|late|disturb|woke|couldn|could not/i.test(sleep)) {
-    return { state: "watch", text: "poorly" };
-  }
-  if (/well|good|sound|fine|okay|peaceful/i.test(sleep)) return { state: "good", text: "well" };
-  return { state: "watch", text: "mentioned" };
-}
 
 /** The last seven days up to today, oldest first. */
 export function weekOf({ logs, timeZone, now = Date.now() }: BriefInput): DayView[] {
@@ -570,10 +672,10 @@ export function weekOf({ logs, timeZone, now = Date.now() }: BriefInput): DayVie
     return {
       day,
       call: "answered",
-      mood: moodCell(known.mood),
+      mood: gradedCell(known.mood, MOOD_GRADES),
       meals: mealsCell(known),
       medicines: MEDICINE_CELLS[known.medicineStatus] ?? gap("not asked"),
-      sleep: sleepCell(known.sleep),
+      sleep: gradedCell(known.sleep, SLEEP_GRADES),
     };
   });
 }
@@ -585,4 +687,10 @@ export function medicineSummary(week: DayView[]): string {
   if (!asked.length) return "Not asked about medicines on any of these days.";
   if (asked.length === 1) return taken ? "Taken on the one day we asked." : "Not fully taken on the one day we asked.";
   return `Taken on ${taken} of the ${asked.length} days we asked.`;
+}
+
+/** Days the family rang this week, against their aim. Doing more than the aim is not "5 of 3". */
+export function weeklyCount(days: number, goal: number): string {
+  const talked = `You talked on ${days} ${days === 1 ? "day" : "days"} this week.`;
+  return `${talked} Your aim is ${goal}${days >= goal ? ": done" : `, with ${goal - days} to go`}.`;
 }

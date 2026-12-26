@@ -281,6 +281,7 @@ def drive(names: list[str]) -> bool:
         ("api-prescriptions", documents), ("api-family-calls", status)], strict=True))
     ui_names = dict(zip(legs_web.UI_LEGS, [
         ("ui-dashboard-status", status), ("ui-dashboard-stale-status", status), ("ui-care-brief", status),
+        ("ui-care-truth", status),
         ("ui-add-parent", family), ("ui-change-schedule", family), ("ui-check-in-now", family),
         ("ui-register-and-sign-in", accounts), ("ui-languages-and-translate", translation),
         ("ui-prescription", documents), ("ui-judge-demo", "judge-demo")],

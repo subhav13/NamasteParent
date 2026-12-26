@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import { move, matchesRecording, START, STEP_ORDER, STEPS, type Story as State } from "@/lib/demo/story";
 import { demo } from "@/lib/demo/mode";
 import { nextCall } from "@/lib/nextCall";
+import { useClock } from "@/lib/useClock";
 import { longDate, printedLine, SLOTS, timingNote } from "@/lib/prescriptions";
 import { DEFAULT_TIME_ZONE, zonedDay, zonedParts, zonedTimeToUtc } from "@/lib/schedule";
 import type { CallLog, CareDocument, NoteTranslation, Parent, Reminder } from "@/lib/types";
@@ -147,6 +148,7 @@ interface StepProps {
 function StepView({ story, data, language, onMove, onConfirmed, onTranslated }: StepProps) {
   const { parent, logs, document } = data;
   const [time, setTime] = useState(CALL_TIMES[0]);
+  const [now, readClock] = useClock();
   const recorded = logs.find(({ id }) => id === "basanti-1");
 
   const nav = (next?: string, back = true) => (
@@ -276,7 +278,14 @@ function StepView({ story, data, language, onMove, onConfirmed, onTranslated }: 
           <section aria-label="The note from that call" className={styles.card}>
             <CallNote key={language} parentId={parent.id} log={recorded} readingLanguage={language} onTranslated={onTranslated} />
           </section>
-          <CallAboutThis parent={parent} logs={logs} reminders={story.confirmed} onGoalChanged={() => {}} />
+          <CallAboutThis
+            parent={parent}
+            logs={logs}
+            reminders={story.confirmed}
+            now={now}
+            readClock={readClock}
+            onGoalChanged={() => {}}
+          />
           <div className="flex flex-wrap justify-between gap-2">
             <button type="button" className={styles.quiet} onClick={() => onMove({ type: "back" })}>
               Back
