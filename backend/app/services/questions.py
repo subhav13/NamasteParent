@@ -3,7 +3,8 @@
 A question may not mention a medicine, a dose or a treatment at all. Asha already asks about
 each confirmed medicine by name and time, so nothing is lost, and no question can carry advice
 about one into a call. The gate reads the raw transcript of a voice note as well as the text the
-family confirmed, when it is saved and again when a call starts.
+family confirmed, when it is heard and when it is saved. The transcript is not kept: when a call
+starts, the confirmed text is checked again, against the medicines confirmed by then.
 
 A call asks at most two, the oldest first. What the parent said in answer is one line of the
 transcript, found by the Decisions model (`evidence.py`), never a summary. After two calls

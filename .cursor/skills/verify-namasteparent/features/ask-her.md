@@ -7,7 +7,7 @@ of the parent's own, or given back to the family.
 
 - `services/dictation.py` sends a voice note to Sarvam's Dictate once. Odia goes as `or-IN`. The recording is not kept.
 - `services/questions.py` refuses any medicine, dose or treatment, in ten languages and English, in what was heard and
-  in what was confirmed, when saved and again when a call starts.
+  in what was confirmed, when saved. The confirmed text is checked again when a call starts.
 - A call is given at most two questions, the oldest first, as data. The voice agent notes which call has each.
 - `services/evidence.py` asks the Decisions model which line answers each. After two calls without an answer the
   question returns to the card.
