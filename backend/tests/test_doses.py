@@ -1,6 +1,7 @@
 """A dose is a medicine, a meal and a day: what is asked, what is known and what it adds up to."""
 
 import json
+import random
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -522,3 +523,23 @@ def test_a_general_name_is_still_the_one_medicine_when_yesterdays_dose_is_open_t
         ("Amlodipine", "breakfast", "no answer", "2027-01-04"),
         ("Amlodipine", "breakfast", "took it", "2027-01-05"),
     ]
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_no_dose_is_asked_about_on_a_third_day_whenever_the_calls_come(seed):
+    """R9-1's other half, for any hours and any number of calls a day, none of them answered."""
+    rng = random.Random(seed)
+    reminders = [medicine("Amlodipine", "after_breakfast", "after_dinner", "bedtime")]
+    calls = []
+    for day in range(4, 18):
+        for hour in sorted(rng.sample(range(24), rng.randint(1, 3))):
+            now = at(f"2027-01-{day:02}T{hour:02}:{rng.randrange(60):02}")
+            recent = [c for c in calls if datetime.fromisoformat(c["created_at"]) >= now - doses.CARRY]
+            daily_call(reminders, f"{now:%Y-%m-%dT%H:%M}", recent)
+            calls += [c for c in recent if c not in calls]
+    asked_on = {}
+    for call in calls:
+        when = datetime.fromisoformat(call["created_at"]).astimezone(pytz.timezone(INDIA))
+        for answer in call["extracted_data"]["medicine_answers"]:
+            asked_on.setdefault((answer["dose"], answer["day"]), set()).add((when - timedelta(hours=4)).date())
+    assert max(len(days) for days in asked_on.values()) == 2

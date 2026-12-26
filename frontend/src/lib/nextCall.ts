@@ -36,7 +36,7 @@ const EARLIER: Record<string, string> = {
   bedtime: "the night before last",
 };
 /** On how many days a dose is asked about at most. */
-const ASKS = 2;
+const CARRY_DAYS = 2;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const FOLLOW_UP_DAYS = 3;
 const MAX_MEDICINES = 8;
@@ -130,11 +130,11 @@ function toCall(reminders: NonNullable<CallContext["reminders"]>, now: number, a
   const today = isoDay(now - DAY_STARTS_HOUR * 60 * 60 * 1000);
   const window = dosesDue(reminders, now);
   const inWindow = (dose: Dose) => window.some((one) => one.name === dose.name && one.meal === dose.meal && one.day === dose.day);
-  const carried = dosesDue(reminders, now, ASKS).filter(
+  const carried = dosesDue(reminders, now, CARRY_DAYS).filter(
     (dose) => !inWindow(dose) && timesAsked(dose, answers, today) === 1 && !answerTo(dose, answers),
   );
   const doses = [...carried, ...window];
-  return { doses, asked: doses.filter((dose) => !answerTo(dose, answers) && timesAsked(dose, answers, today) < ASKS) };
+  return { doses, asked: doses.filter((dose) => !answerTo(dose, answers)) };
 }
 
 const words = (dose: Dose, now: number) => {

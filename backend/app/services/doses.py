@@ -25,7 +25,6 @@ from app.utils.scheduling import DAY_STARTS_HOUR, parse_iso, to_local
 # about a dose that the call of the day before left open.
 LOOK_BACK = timedelta(hours=24)
 CARRY = 2 * LOOK_BACK
-ASKS = 2  # on how many days a dose is asked about at most
 MAX_MEDICINES = 8  # more would turn a chat into a checklist
 ANY_MEAL = "not said"
 NO_ANSWER = "no answer"
@@ -159,7 +158,8 @@ def to_call(reminders: list[dict], local: datetime, answers: list[dict]) -> tupl
     """The doses a call is about, and those of them it has to ask about.
 
     It is about the doses of the last day, and any that the day before's call asked about and
-    left open. None is asked about on a third day.
+    left open. None is asked about on a third day: a dose of the last day can have been asked
+    about on one day before this one at most, and an older one is carried only after just one.
     """
     today = _care_day(local)
     window = due(reminders, local)
@@ -171,12 +171,7 @@ def to_call(reminders: list[dict], local: datetime, answers: list[dict]) -> tupl
         and not _answer_to(dose, answers)
     }
     found = carried | window
-    asked = {
-        dose: slots
-        for dose, slots in found.items()
-        if not _answer_to(dose, answers) and _times_asked(dose, answers, today) < ASKS
-    }
-    return found, asked
+    return found, {dose: slots for dose, slots in found.items() if not _answer_to(dose, answers)}
 
 
 def _when(slot: str, day: date, today: date) -> str:
