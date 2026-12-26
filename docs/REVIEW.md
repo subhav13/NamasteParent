@@ -1799,3 +1799,24 @@ No problems found in the range.
 ### Suggested order
 
 R10-1 and R10-2 first: both are short, and both stand between this PR and the demo. R10-3, R10-4 and R10-5 meet in `Spoken`, so fix them together, and #99 with them.
+
+### Resolution of R10-1 to R10-5
+
+Fixed in `8c5632e` by the session that reviewed, on another model, so it is not an independent check. No Sarvam call was made.
+
+| Finding | What changed | Proof that the fix holds |
+|---|---|---|
+| R10-1 | The Kannada entry is gone and the build script will not refill it. `Spoken` requires every sentence of yours to say who translated it, so a machine's is marked wherever it is drawn. A missing `source` does not build. | `sentences.test.ts`, `test_first_sentences.py`, `spoken.test.ts`, `ui-care-brief`, `ui-languages-and-translate`, a control |
+| R10-2 | `--save-quotes` keeps the English and the letters of a line that stays the same. It says what to write again for one that changed. The demo test accepts either chooser. | two tests in `test_decisions_check.py`, the same line and another one. The first fails without the fix |
+| R10-3 | `inTheirLanguage` returns the translation with its letters still on the way. Both cards use it. | `spoken.test.ts` with letters that never come, `ui-languages-and-translate` with slow ones, a control |
+| R10-4 | One component asks for letters on a tap. A refusal shows the server's words and leaves the button. | `spoken.test.ts`, `ui-languages-and-translate` (refused, then tapped again), two controls |
+| R10-5 | One tap writes the short answer and the question it answered. `Spoken` draws both, and the question stays marked as Asha's. Neither can be given a voice. | `ui-care-brief`, a control. The unit test sees one button and the label, not the tap |
+
+- **Also:** a line already in English letters is not offered them, or sent (#99). The privacy page now names Asha's question among what may be sent.
+- **Choices to know about:**
+  - Letters that nobody asked for and that fail are still left out without a word or a button, as before.
+  - Asha's recorded question on Basanti's card is not marked: she said it that way, and nothing translated it.
+  - A Kannada family gets the knee-and-stairs sentence by live translation, which may give the same words. It is now marked. The demo offers one Kannada sentence, not two.
+- **Proof, on `8c5632e`:** 1174 backend tests on SQLite and the same 1174 through the D1 client, 264 frontend tests, lint and build, the three `--check` scripts, the safety scan,
+  60 of 60 legs of `verify.py run` with everything restored, and 87 of 87 negative controls.
+- **Still open:** #98, #100, #101 and #40, all below 5. The real services have not been tried on any of this.
