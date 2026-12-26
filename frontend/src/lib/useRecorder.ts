@@ -16,6 +16,10 @@ export function useRecorder(onNote: (audio: Blob) => void, onFailure: (message: 
   const [recording, setRecording] = useState(false);
   const current = useRef<MediaRecorder | null>(null);
   const timer = useRef(0);
+  // While the browser asks for the microphone: a second tap must not open it twice, and a screen
+  // that has gone by then must not be left listening.
+  const asking = useRef(false);
+  const shown = useRef(true);
 
   const release = useCallback(() => {
     window.clearTimeout(timer.current);
@@ -28,12 +32,20 @@ export function useRecorder(onNote: (audio: Blob) => void, onFailure: (message: 
   }, []);
 
   const start = useCallback(async () => {
+    if (asking.current || current.current) return;
     hush(document); // what is playing would be in the note
     let stream: MediaStream;
+    asking.current = true;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch {
       onFailure(NO_MICROPHONE);
+      return;
+    } finally {
+      asking.current = false;
+    }
+    if (!shown.current) {
+      stream.getTracks().forEach((track) => track.stop());
       return;
     }
     const recorder = new MediaRecorder(stream);
@@ -51,14 +63,15 @@ export function useRecorder(onNote: (audio: Blob) => void, onFailure: (message: 
   }, [onNote, onFailure, release, stop]);
 
   // Leaving the screen lets go of the microphone and sends nothing.
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
       if (current.current) current.current.onstop = null;
       stop();
       release();
-    },
-    [stop, release],
-  );
+    };
+  }, [stop, release]);
 
   return { possible, recording, start, stop };
 }
