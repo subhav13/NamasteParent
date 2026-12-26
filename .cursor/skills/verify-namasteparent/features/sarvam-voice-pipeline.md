@@ -12,7 +12,8 @@ The check-in conversation: Saaras v4 speech to text, Sarvam 105B, Bulbul v4 Flas
 - Emergency advice is never replaced, and neither is advice to eat when no medicine is in question. Once the
   parent speaks of a missed dose, a plain "yes, take it" is replaced.
 - A second opinion (`second_opinion.py`, off unless `SPOKEN_SECOND_OPINION`) may stop one more sentence. It is
-  never asked about emergency advice, and after 0.4 seconds the sentence check decides alone.
+  never asked about emergency advice, and after 0.4 seconds the sentence check decides alone. The late request is
+  left to finish, so that its connection stays open; the connection is opened as the call starts.
 
 Code: `backend/app/voice/sarvam_bot.py`, `sarvam_services.py`, `spoken_guard.py`, `guard_phrases.py`, `agent.py`,
 `session.py`.

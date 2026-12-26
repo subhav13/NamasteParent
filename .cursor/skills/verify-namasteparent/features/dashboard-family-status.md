@@ -40,9 +40,9 @@ python $V drive dashboard-family-status
 | --- | --- |
 | `ui-dashboard-status`, `ui-dashboard-stale-status` | A good day, and news that is too old to call good |
 | `ui-care-brief` | A worry on two days and one on a single day, days without a call, a first sentence in Tamil, a call counted, the goal, the family note, a phone |
-| `ui-care-truth` | A bad night is never green, urgent words outlast an ordinary call until a talk after them, a fall is urgent, more days than the aim, a tab left open, a blank medicine name, being alone, the parent's quoted words |
+| `ui-care-truth` | A bad night is never green, urgent words outlast an ordinary call until a talk after them, a fall is urgent, more days than the aim, a tab left open, a blank medicine name, being alone, the parent's quoted words, a short answer with its question, a found line outlasting a later call |
 | `api-family-calls` | Once a day, no days to come, another account refused, the goal, taking a day back |
-| `api-note-evidence` | A call ends against stand-ins for Sarvam 105B and the Decisions API: the parent's line for a worry, only their lines offered, unsure, refused, malformed, switched off |
+| `api-note-evidence` | A call ends against stand-ins for Sarvam 105B and the Decisions API: the parent's line for a worry, only their lines offered and each with what it answered, a worry said twice, unsure, refused, malformed, switched off |
 
 Proof: `screenshots/care-note.png`, `screenshots/dashboard-status.png`, `screenshots/dashboard-stale.png`, and the seeded
 `call_logs` rows under `db_before` in `results.json`.

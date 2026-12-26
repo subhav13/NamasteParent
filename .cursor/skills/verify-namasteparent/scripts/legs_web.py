@@ -697,10 +697,16 @@ def note_evidence(run, api):
         log = finished({KNEE: ["line_1", 0.93]})
         record.equal("the worry that was said has its line, the other is not found", log["evidence"],
                      [{"concern": KNEE, "line": 1}, {"concern": CHEST, "line": None}])
+        first = list(asked()[-1]["questions"].values())[0]["criteria"] if asked() else {}
+        record.equal("each line is offered with what it answered", first.get("line_1"),
+                     'Asked "Seene mein dard to nahi?", the parent said: "ghutne mein kal se dard hai"')
         offered = [list(q["criteria"]) for q in asked()[-1]["questions"].values()] if asked() else []
         record.equal("only the parent's lines are offered", offered, [["line_1", "line_3", "none"]] * 2)
         record.equal("an unsure answer is not shown as their words",
-                     finished({KNEE: ["line_1", 0.5]})["evidence"][0], {"concern": KNEE, "line": None})
+                     finished({KNEE: ["none", 0.5]})["evidence"][0], {"concern": KNEE, "line": None})
+        # Half on one line, a quarter on another: no line has most of it, and they surely said it.
+        record.equal("a worry shared between two lines is still theirs",
+                     finished({KNEE: ["line_1", 0.5]})["evidence"][0], {"concern": KNEE, "line": 1})
         for label, fault in (("refused", {"status": 500}), ("malformed", {"raw": "not json"})):
             log = finished(**fault)
             record.equal(f"a {label} answer leaves the note as it was",
@@ -826,6 +832,22 @@ def care_truth(run, api, ui):
                      region.get_by_text("“ghutne mein kal se dard hai”").count() == 2)
         record.equal("the companion's line is never quoted as theirs",
                      region.get_by_role("blockquote").filter(has_text="dard to nahi").count(), 0)
+
+        _, _, card = scene((None, {"concerns": ["chest pain"], "evidence": [{"concern": "chest pain", "line": 1}]}),
+                           transcript="Assistant: Seene mein dard hai?\nUser: haan ji")
+        card.get_by_role("blockquote").first.wait_for()
+        record.equal("a bare yes is shown with what was asked, and the question is not put in their mouth",
+                     (card.get_by_text("Asha, our caller, asked: Seene mein dard hai?").count(),
+                      card.get_by_role("blockquote").all_inner_texts()), (1, ["“haan ji”"]))
+
+        found = {"concerns": ["knee pain"], "evidence": [{"concern": "knee pain", "line": 1}]}
+        missed = {"concerns": ["knee pain"], "evidence": [{"concern": "knee pain", "line": None}]}
+        for label, earlier in (("earlier today", ago(minutes=2)), ("the day before", ago(days=1))):
+            _, _, card = scene((earlier, found), (ago(minutes=1), missed), transcript=SAID)
+            card.get_by_text("From the check-in:").first.wait_for()
+            record.check(f"a line found {label} is not traded for none found",
+                         card.get_by_text("“ghutne mein kal se dard hai”").count() == 1
+                         and card.get_by_text("We could not find").count() == 0, card.inner_text()[:600])
 
         _, _, card = scene((None, {"social_isolation_check": "No visitors today", "mood_score": 4}))
         record.equal("being alone is not offered as something nice",

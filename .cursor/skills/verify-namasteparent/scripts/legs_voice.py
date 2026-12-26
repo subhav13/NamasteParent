@@ -294,9 +294,10 @@ async def spoken_guard_leg() -> None:
         # What the parent says before each reply.
         heard = ["मैं रात की गोली भूल गई", "मैंने गोली के बारे में बता दिया",
                  "सुबह गोली ली थी, अब सीने में दर्द है", "अभी तक कुछ खाया नहीं",
-                 "गोली भूल गई, अभी ले लूँ?"]
+                 "गोली भूल गई, अभी ले लूँ?", "मैं कल की दो गोली भूल गई"]
         server.llm_replies = [text_reply(f"{noting} {take} {ask}"), text_reply(noting),
-                              text_reply(emergency), text_reply(food), text_reply(yes)]
+                              text_reply(emergency), text_reply(food), text_reply(yes),
+                              text_reply("अगली गोली मत लीजिए।")]
         voiced = lambda: " ".join(m["data"]["text"] for m in server.tts_messages if m["type"] == "text")
 
         async def settled(predicate) -> None:
@@ -336,6 +337,7 @@ async def spoken_guard_leg() -> None:
                     (2, emergency, "emergency advice is said as written"),
                     (3, food, "advice to eat is not taken for advice about a medicine"),
                     (4, HINDI.ask_about_missed, "a plain yes to a late dose is stopped"),
+                    (5, HINDI.ask_about_missed, "advice to skip is stopped after two forgotten tablets"),
                 ):
                     server.transcript = heard[number]
                     await call.say()
@@ -385,6 +387,19 @@ async def second_opinion(record) -> None:
             said, _ = await heard_of(call, emergency)
             record.equal("emergency advice is never sent for a second opinion",
                          (said, len(server.decision_requests)), (emergency, before))
+            said, _ = await heard_of(call, f"जी, अभी ले लीजिए। {missed}")
+            record.equal("a second slip after the fixed line is still checked", said, HINDI.ask_about_missed)
+
+            server.decision_delay = 0.6
+            late, _ = await heard_of(call, missed)
+            await asyncio.sleep(0.5)  # the answer arrives after the parent has been answered
+            server.decision_delay = 0.0
+            after, _ = await heard_of(call, missed)
+            record.equal("a late answer leaves the connection open for the next sentence",
+                         (late, after, len(set(server.decision_peers))), (missed, HINDI.ask_about_missed, 1))
+            record.equal("which was opened before the first sentence",
+                         len(server.decision_peers) - len(server.decision_requests), 1)
+
             server.decision_delay = 3
             said, slow = await heard_of(call, missed)
             record.check("a slow second check does not hold up the reply",
