@@ -195,6 +195,15 @@ def test_a_medicine_mentioned_twice_is_counted_once():
     assert report.medicine_status == "taken"
 
 
+@pytest.mark.parametrize("name", ["", "   "])
+def test_an_answer_about_no_named_medicine_is_left_out(name):
+    """A blank name once took the dashboard down: there is no dose to match it to."""
+    medicines = [{"name": name, "answer": "forgot it"}, {"name": " Iron ", "answer": "took it"}]
+    report = to_report(ExtractedReport(summary=NOTE, medicines=medicines, **GRADES))
+    assert [answer.name for answer in report.medicine_answers] == ["Iron"]
+    assert (report.medicines_taken, report.medicines_pending) == (["Iron"], [])
+
+
 @pytest.mark.parametrize("order", [1, -1])
 def test_a_forgotten_dose_is_not_hidden_by_a_taken_one(order):
     medicines = [

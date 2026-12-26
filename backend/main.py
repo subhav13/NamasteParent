@@ -8,7 +8,16 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import database
 from app.logger import logger
-from app.routers import auth, calls, cron, parents, prescriptions, translate, user
+from app.routers import (
+    auth,
+    calls,
+    cron,
+    family_calls,
+    parents,
+    prescriptions,
+    translate,
+    user,
+)
 from app.services import local_scheduler
 from app.startup import validate_startup
 from config import settings
@@ -56,7 +65,7 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["*"],
 )
-for module in (auth, parents, prescriptions, user, calls, cron, translate):
+for module in (auth, parents, family_calls, prescriptions, user, calls, cron, translate):
     app.include_router(module.router, prefix="/api")
 
 

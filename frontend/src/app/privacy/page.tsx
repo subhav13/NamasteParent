@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Privacy" };
 const SECTIONS = [
   {
     title: "What the app stores",
-    text: "Your account email and any profile details you add, including the language you read in. For each family member: name, phone number, the name they know you by, your notes, medicine preference, language, call time and time zone. For each call: its status, transcript, summary, check-in details such as meals, medicines, mood, sleep and concerns, translations of the summary and worries, a rolling memory used in later calls, and a link to the recording when one exists. For each prescription or lab report you add: the medicines or test results read from it, and the reminders you confirm, but not the page itself or its file name. Daily counts of characters translated and pages read are kept to limit costs.",
+    text: "Your account email and any profile details you add, including the language you read in. For each family member: name, phone number, the name they know you by, your notes, medicine preference, language, call time and time zone, and how many days a week you aim to ring them. The days you say you talked with them yourself, and when you last said so. For each call: its status, transcript, summary, check-in details such as meals, medicines, mood, sleep and concerns, translations of the summary and worries, a rolling memory used in later calls, and a link to the recording when one exists. For each prescription or lab report you add: the medicines or test results read from it, and the reminders you confirm, but not the page itself or its file name. Daily counts of characters translated and pages read are kept to limit costs.",
   },
   {
     title: "Which services process it",

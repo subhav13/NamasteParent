@@ -26,7 +26,7 @@
       "medicine_status": "missed",
       "medicines_taken": [],
       "medicines_pending": [
-       "BP tablet"
+       "blood pressure tablet"
       ],
       "breakfast_items": [
        "Poha"
@@ -48,7 +48,16 @@
       "fluid_intake_mentioned": null,
       "social_isolation_check": null,
       "dynamic_reschedule": null,
-      "invalid_conversation_retry_scheduled": null
+      "invalid_conversation_retry_scheduled": null,
+      "medicine_answers": [
+       {
+        "name": "blood pressure tablet",
+        "dose": "dinner",
+        "answer": "forgot it"
+       }
+      ],
+      "mood_score": 3,
+      "sleep_score": 2
      },
      "trend": {
       "mood_score": 3,
@@ -138,12 +147,64 @@
      },
      "medicine_answers": [
       {
-       "name": "BP tablet",
+       "name": "blood pressure tablet",
        "dose": "dinner",
        "answer": "forgot it"
       }
      ],
-     "marked_by_hand": "Recorded before the app kept each answer. From the call: she says she forgot last night's blood pressure tablet."
+     "marked_by_hand": "Recorded before the app kept each answer. From the call: she says she forgot last night's blood pressure tablet.",
+     "captions": {
+      "recording_sha256": "cb56ca41974dd1ec1db726d65f85549db14a7793bb11cf39180ff519f9002b40",
+      "spans": [
+       [
+        0.74,
+        9.66
+       ],
+       [
+        11.12,
+        15.86
+       ],
+       [
+        17.5,
+        31.32
+       ],
+       [
+        32.66,
+        38.12
+       ],
+       [
+        39.56,
+        48.54
+       ],
+       [
+        50.16,
+        55.88
+       ],
+       [
+        57.48,
+        70.04
+       ],
+       [
+        71.52,
+        77.06
+       ],
+       [
+        78.98,
+        87.48
+       ]
+      ],
+      "english": [
+       "Namaste Sunita ji! I am Asha, an AI assistant, and I am calling for Ravi to ask how you are. How are you?",
+       "I am fine, but since yesterday my right knee has been hurting, and climbing stairs is difficult.",
+       "I am sorry to hear that, Sunita ji. Knee pain really is troubling. It worries me that the stairs are hard too. Are you resting, or have you taken something for the pain?",
+       "Because of the pain I hardly slept last night. This morning I had poha and tea.",
+       "Not sleeping through the night because of pain is really tiring. Good to know you had poha and tea this morning.",
+       "Last night after dinner I forgot to take my BP tablet. Tonight I will be careful.",
+       "Forgetting a BP tablet happens sometimes, but do not take last night's one now. Take the next tablet only after asking the doctor. Have you had dinner tonight, or is it still to come?",
+       "Yes, I will tell Ravi about it. I have to go now, Kamala is at the door. Goodbye.",
+       "All right, Sunita ji, Kamala ji is here, so do go. Take care of yourself, and say namaste to Ravi from me. Goodbye!"
+      ]
+     }
     },
     {
      "key": "sunita-2",
@@ -182,7 +243,9 @@
       "fluid_intake_mentioned": null,
       "social_isolation_check": null,
       "dynamic_reschedule": null,
-      "invalid_conversation_retry_scheduled": null
+      "invalid_conversation_retry_scheduled": null,
+      "mood_score": 4,
+      "sleep_score": 4
      },
      "trend": {
       "mood_score": 4,
@@ -292,7 +355,9 @@
       "fluid_intake_mentioned": null,
       "social_isolation_check": null,
       "dynamic_reschedule": null,
-      "invalid_conversation_retry_scheduled": null
+      "invalid_conversation_retry_scheduled": null,
+      "mood_score": 4,
+      "sleep_score": 4
      },
      "trend": {
       "mood_score": 4,
@@ -385,7 +450,9 @@
       "fluid_intake_mentioned": null,
       "social_isolation_check": null,
       "dynamic_reschedule": null,
-      "invalid_conversation_retry_scheduled": null
+      "invalid_conversation_retry_scheduled": null,
+      "mood_score": 4,
+      "sleep_score": 2
      },
      "trend": {
       "mood_score": 4,
@@ -510,7 +577,9 @@
       "fluid_intake_mentioned": null,
       "social_isolation_check": "attending a Carnatic music event with her sister this evening",
       "dynamic_reschedule": null,
-      "invalid_conversation_retry_scheduled": null
+      "invalid_conversation_retry_scheduled": null,
+      "mood_score": 4,
+      "sleep_score": 4
      },
      "trend": {
       "mood_score": 4,
@@ -564,6 +633,58 @@
        "summary": "Meenakshi is feeling very happy today because her jasmine has bloomed on the terrace. She is looking forward to attending a Carnatic music event with her sister this evening.",
        "concerns": []
       }
+     },
+     "captions": {
+      "recording_sha256": "1b5f250537697988553c35c41c14ffdbdb0d9c217741b00d7295462392324082",
+      "spans": [
+       [
+        1.64,
+        9.38
+       ],
+       [
+        10.74,
+        15.56
+       ],
+       [
+        17.28,
+        21.82
+       ],
+       [
+        23.22,
+        27.76
+       ],
+       [
+        29.58,
+        34.02
+       ],
+       [
+        35.42,
+        40.06
+       ],
+       [
+        41.82,
+        47.64
+       ],
+       [
+        49.06,
+        53.14
+       ],
+       [
+        55.1,
+        58.3
+       ]
+      ],
+      "english": [
+       "Vanakkam Meenakshi! I am Asha, an AI assistant. I am calling for Karthik to ask how you are. How are you?",
+       "I am very happy today. The jasmine on my terrace has flowered.",
+       "I am so glad the jasmine has flowered, Meenakshi! What did you have for breakfast today?",
+       "In the morning I had idli. For lunch I had sambar rice and beans kootu.",
+       "That sounds like a good meal. Have you done anything or moved about today?",
+       "I slept well. In the evening I am going to a music concert with my younger sister.",
+       "How lovely that you are going to a Carnatic music concert, Meenakshi! Was there anything else today?",
+       "All right, I have to get ready. I am on my way. Vanakkam.",
+       "All right Meenakshi, I hope the concert is wonderful. Vanakkam!"
+      ]
      }
     },
     {
@@ -598,7 +719,9 @@
       "fluid_intake_mentioned": null,
       "social_isolation_check": null,
       "dynamic_reschedule": null,
-      "invalid_conversation_retry_scheduled": null
+      "invalid_conversation_retry_scheduled": null,
+      "mood_score": 4,
+      "sleep_score": 4
      },
      "trend": {
       "mood_score": 4,
@@ -701,7 +824,21 @@
       "fluid_intake_mentioned": null,
       "social_isolation_check": null,
       "dynamic_reschedule": null,
-      "invalid_conversation_retry_scheduled": null
+      "invalid_conversation_retry_scheduled": null,
+      "medicine_answers": [
+       {
+        "name": "Metformin",
+        "dose": "dinner",
+        "answer": "took it"
+       },
+       {
+        "name": "Amlodipine",
+        "dose": "breakfast",
+        "answer": "forgot it"
+       }
+      ],
+      "mood_score": 4,
+      "sleep_score": 4
      },
      "trend": {
       "mood_score": 4,
@@ -756,7 +893,72 @@
        "concerns": []
       }
      },
-     "needs": "prescription"
+     "needs": "prescription",
+     "medicine_answers": [
+      {
+       "name": "Metformin",
+       "dose": "dinner",
+       "answer": "took it"
+      },
+      {
+       "name": "Amlodipine",
+       "dose": "breakfast",
+       "answer": "forgot it"
+      }
+     ],
+     "marked_by_hand": "Recorded before the app kept the answer about each dose: added by hand from the transcript, where she says she took Metformin last night and forgot Amlodipine this morning.",
+     "captions": {
+      "recording_sha256": "d55d1c3af9012b521baf98084c4002ccc81bc68363796082d6e41557d86775f2",
+      "spans": [
+       [
+        0.74,
+        10.84
+       ],
+       [
+        12.16,
+        16.6
+       ],
+       [
+        18.42,
+        23.12
+       ],
+       [
+        24.5,
+        28.18
+       ],
+       [
+        29.9,
+        34.36
+       ],
+       [
+        35.74,
+        39.34
+       ],
+       [
+        40.84,
+        51.02
+       ],
+       [
+        52.32,
+        54.64
+       ],
+       [
+        56.66,
+        61.32
+       ]
+      ],
+      "english": [
+       "Namaskar Basanti! I am Asha, an AI assistant. I am calling for Ananya to ask how you are. How are you?",
+       "I am fine. I slept well last night, and this morning I had chuda (flattened rice) with milk.",
+       "That is good. Now tell me, did you take your Metformin after dinner last night?",
+       "Yes, I took my Metformin after dinner last night.",
+       "All right. And did you take your Amlodipine after breakfast this morning?",
+       "No, I have not taken that one yet. I had forgotten. I am taking it now.",
+       "Don't worry, but before you take it now, do check once with your doctor. It was to be taken after breakfast this morning, you remember?",
+       "All right, that is all for today. Namaskar.",
+       "All right Basanti, look after yourself. We will talk later. Namaskar!"
+      ]
+     }
     },
     {
      "key": "basanti-2",
@@ -790,7 +992,9 @@
       "fluid_intake_mentioned": null,
       "social_isolation_check": null,
       "dynamic_reschedule": null,
-      "invalid_conversation_retry_scheduled": null
+      "invalid_conversation_retry_scheduled": null,
+      "mood_score": 4,
+      "sleep_score": 4
      },
      "trend": {
       "mood_score": 4,

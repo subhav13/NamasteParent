@@ -4,13 +4,16 @@ The dashboard answers one question: should I ring them now, and what about?
 
 ## Sub-features
 
-- A green "Latest check-in" card with when it happened and "Something to ask".
+- A "Call <name>" card: at most three reasons to ring, each with the day it came from and a first sentence, or
+  "Nothing worrying" and something nice to ask about.
 - A grey "No recent check-in" card once the last check-in is more than 48 hours old.
 - A note that the newest call did not reach them, even when an older one did.
-- "Call them yourself", a `tel:` link to the parent's own number.
+- "Call <name> yourself", a `tel:` link to the parent's own number.
+- "Seven days at a glance": a row a day, where "no call", "no answer", "not asked" and "missed" differ.
+- The family's own calls, counted once a day against a weekly goal (`routers/family_calls.py`), and a note for the
+  rest of the family with no phone number or medicine strength (`lib/careNote.ts`).
 
-Code: `frontend/src/lib/health.ts`, `frontend/src/components/HealthStatusHero.tsx`,
-`frontend/src/components/parents/CallThemCard.tsx` and `DetailPane.tsx`.
+Code: `frontend/src/lib/brief.ts`, `frontend/src/components/brief/` and `parents/DetailPane.tsx`.
 
 ## How to get to it (user POV)
 
@@ -28,10 +31,17 @@ python $V drive dashboard-family-status
 | Dashboard loaded | heading `Your family` |
 | Open a parent | button matching `^<name>\s*,? view details` |
 | Detail pane | region `Details for <name>` |
-| Status | heading `Latest check-in` or `No recent check-in` |
+| Status | region `Call <name>` or `Call <name> about this`, holding `Nothing worrying`, `No recent check-in`, … |
 | Call yourself | link `Call <name> yourself` |
 
-Proof: `screenshots/dashboard-status.png`, `screenshots/dashboard-stale.png`, and the seeded
+| Leg | Path |
+| --- | --- |
+| `ui-dashboard-status`, `ui-dashboard-stale-status` | A good day, and news that is too old to call good |
+| `ui-care-brief` | A worry on two days and one on a single day, days without a call, a first sentence in Tamil, a call counted, the goal, the family note, a phone |
+| `ui-care-truth` | A bad night is never green, urgent words outlast an ordinary call until a talk after them, a fall is urgent, more days than the aim, a tab left open, a blank medicine name, being alone |
+| `api-family-calls` | Once a day, no days to come, another account refused, the goal, taking a day back |
+
+Proof: `screenshots/care-note.png`, `screenshots/dashboard-status.png`, `screenshots/dashboard-stale.png`, and the seeded
 `call_logs` rows under `db_before` in `results.json`.
 
 ## Gotchas

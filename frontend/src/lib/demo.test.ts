@@ -38,6 +38,13 @@ describe("the demo", () => {
     assert.equal(await (await api.getRecording(person.id, log.id)).text(), "sound");
     assert.ok((await api.translateNote(person.id, log.id, "ta-IN")).summary);
     assert.ok((await api.translate(DEMO_PHRASES[0], "en-IN", "od-IN")).translated_text);
+    const day = zonedDay(new Date(), DEFAULT_TIME_ZONE);
+    const before = await api.familyCalls(person.id);
+    assert.equal(before.days.length, 1, "one earlier call is part of the story");
+    for (let press = 0; press < 3; press += 1) await api.recordFamilyCall(person.id, day);
+    const days = async () => (await api.familyCalls(person.id)).days.map((talk) => talk.day);
+    assert.deepEqual(await days(), [before.days[0].day, day], "pressing again counts nothing");
+    assert.deepEqual((await api.removeFamilyCall(person.id, day)).days, before.days);
     await assert.rejects(api.translate("My own words", "en-IN", "od-IN"), { message: ONLY_READY_SENTENCES });
     await assert.rejects(api.callNow(person.id), refused);
     await assert.rejects(api.createParent({} as ParentPayload), refused);
@@ -55,6 +62,7 @@ describe("the demo", () => {
       "listParents", "getCallLogs", "getTrends", "getRecording", "translateNote", "translate", "callNow",
       "createParent", "updateParent", "deleteParent", "pauseParent", "resumeParent", "deleteRecording",
       "deleteAccount", "getProfile", "updateProfile", "readDocument",
+      "familyCalls", "recordFamilyCall", "removeFamilyCall",
       // These have a test of their own, below.
       "listDocuments", "getDocument", "confirmDocument", "deleteDocument",
     ];

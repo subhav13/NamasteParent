@@ -7,7 +7,7 @@ import { useDemo } from "@/lib/demo/useDemo";
 import { reminderText } from "@/lib/prescriptions";
 import { formatWhen, zonedDay } from "@/lib/schedule";
 import type { CareDocument } from "@/lib/types";
-import { useDocuments } from "@/lib/useDocuments";
+import type { useDocuments } from "@/lib/useDocuments";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { ErrorNote, Loading, StatusNote } from "../ui/Feedback";
 import { styles } from "../ui/styles";
@@ -18,6 +18,8 @@ interface Props {
   parentId: string;
   parentName: string;
   timeZone: string;
+  /** The parent's documents, shared with the card above. */
+  care: ReturnType<typeof useDocuments>;
   /** What the calls ask about has changed, so the parent has too. */
   onChanged: () => void;
 }
@@ -32,9 +34,9 @@ function demoHint(parentName: string, documents: CareDocument[] | null): string 
 }
 
 /** From a photo of a prescription to what a call asks about, with the family in between. */
-export function Medicines({ parentId, parentName, timeZone, onChanged }: Props) {
+export function Medicines({ parentId, parentName, timeZone, care, onChanged }: Props) {
   const inDemo = useDemo();
-  const { documents, error, load, show } = useDocuments(parentId);
+  const { documents, error, load, show } = care;
   const [notice, setNotice] = useState("");
   const [changing, setChanging] = useState<string | null>(null);
   const [removing, setRemoving] = useState<CareDocument | null>(null);

@@ -104,7 +104,7 @@ READ = json.loads((Path(__file__).parent / "read_document.json").read_text())
 LISTS = json.loads(
     (Path(__file__).parents[4] / "backend/tests/fixtures/sarvam_lists.json").read_text()
 )
-# What the release before languages did not have, and the one before prescriptions.
+# What the release before languages did not have, and every release since.
 ADDED_SINCE_M2_3 = (
     "DROP TABLE care_reminders",
     "DROP TABLE prescriptions",
@@ -113,6 +113,8 @@ ADDED_SINCE_M2_3 = (
     "DROP TABLE translation_usage",
     "ALTER TABLE parents DROP COLUMN language",
     "ALTER TABLE users DROP COLUMN reading_language",
+    "DROP TABLE family_calls",
+    "ALTER TABLE parents DROP COLUMN weekly_call_goal",
 )
 DEFAULTS = {name: getattr(settings, name) for name in TOGGLES}
 RETRY_SECONDS = 1  # really 12 minutes

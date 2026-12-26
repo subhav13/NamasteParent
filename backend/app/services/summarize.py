@@ -102,7 +102,12 @@ def to_report(extracted: BaseModel) -> HealthSummarySchema:
     for score, (grade, _) in _GRADED.items():
         found[score] = _GRADES[found.pop(grade)]
     # The last answer about a dose is the one that counts.
-    doses = {(m["name"], m["dose"]): m["answer"] for m in found.pop("medicines")}
+    # An answer about no named medicine cannot be shown or matched to a dose, so it is left out.
+    doses = {
+        (name, m["dose"]): m["answer"]
+        for m in found.pop("medicines")
+        if (name := m["name"].strip())
+    }
     answers = [
         {"name": name, "dose": dose, "answer": answer} for (name, dose), answer in doses.items()
     ]

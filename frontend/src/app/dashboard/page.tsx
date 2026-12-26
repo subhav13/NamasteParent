@@ -4,6 +4,7 @@ import { LogOut, Plus, Settings } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Brand } from "@/components/BrandLogo";
+import { LanguageBar } from "@/components/demo/LanguageBar";
 import { AddParentSlideOver } from "@/components/parents/AddParentSlideOver";
 import { DetailPane } from "@/components/parents/DetailPane";
 import { ParentListCard } from "@/components/parents/ParentListCard";
@@ -94,6 +95,16 @@ export default function DashboardPage() {
       </header>
 
       <main className="space-y-4">
+        {inDemo && (
+          <LanguageBar
+            value={readingLanguage}
+            onChange={(code) => {
+              setReadingLanguage(code);
+              setOpenCalls({});
+              callPlaced();
+            }}
+          />
+        )}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-extrabold text-brand-navy">Your family</h1>
           {parents && parents.length > 0 && (
@@ -120,7 +131,7 @@ export default function DashboardPage() {
         )}
 
         {parents && shown && (
-          <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             <ul className={`space-y-4 ${selected ? "hidden lg:block" : ""}`}>
               {parents.map((parent) => (
                 <li key={parent.id}>

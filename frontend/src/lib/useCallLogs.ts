@@ -13,6 +13,7 @@ import type { CallLog, NoteTranslation } from "./types";
 export function useCallLogs(parentId: string, readingLanguage: string, refreshKey: number, onSettled: () => void) {
   const [logs, setLogs] = useState<CallLog[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loadedAt, setLoadedAt] = useState(0);
   const [version, setVersion] = useState(0);
   const onSettledRef = useRef(onSettled);
   const wasActive = useRef(false);
@@ -46,6 +47,7 @@ export function useCallLogs(parentId: string, readingLanguage: string, refreshKe
         if (id !== waiting.id) waiting = { id, since: Date.now() };
         latest = next;
         setLogs(next);
+        setLoadedAt(Date.now());
         setError(null);
         const active = hasActiveCall(next);
         if (wasActive.current && !active) onSettledRef.current();
@@ -84,5 +86,5 @@ export function useCallLogs(parentId: string, readingLanguage: string, refreshKe
     },
     [readingLanguage],
   );
-  return { logs, error, reload, addTranslation };
+  return { logs, loadedAt, error, reload, addTranslation };
 }

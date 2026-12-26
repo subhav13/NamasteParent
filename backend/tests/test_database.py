@@ -194,7 +194,7 @@ async def test_a_missing_column_is_reported_at_startup(db, capsys):
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
-OLDER_SCHEMAS = ("schema_m2_3.sql", "schema_m2_4.sql")
+OLDER_SCHEMAS = ("schema_m2_3.sql", "schema_m2_4.sql", "schema_m2_5.sql")
 
 
 def make_older_database(path, schema=OLDER_SCHEMAS[0]):
@@ -230,6 +230,8 @@ def test_an_older_database_gains_what_is_new_and_keeps_its_rows(
 
     parent = Query(db_backend, "parents").execute().data[0]
     assert parent["name"] == "Asha" and parent["language"] is None
+    assert parent["weekly_call_goal"] == 3
+    assert Query(db_backend, "family_calls").execute().data == []
     assert Query(db_backend, "users").execute().data[0]["reading_language"] is None
     assert Query(db_backend, "call_logs").execute().data[0]["summary"] == "Slept well."
     assert table_shapes(path) == table_shapes(empty_database)

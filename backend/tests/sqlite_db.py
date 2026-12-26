@@ -5,7 +5,7 @@ from collections.abc import MutableMapping
 
 from app.db.query import DatabaseError, Query, Statement, decode
 
-KEYS = {"user_credentials": "user_id", "parent_dynamic_memory": "parent_id"}
+KEYS = {"user_credentials": "user_id", "parent_dynamic_memory": "parent_id", "family_calls": "day"}
 
 
 def db_error(code: str, message: str = "database error") -> DatabaseError:

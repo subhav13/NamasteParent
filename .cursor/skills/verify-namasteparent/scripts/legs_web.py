@@ -17,6 +17,7 @@ from pypdf import PdfWriter
 from isolation import EMAIL, JWT_SECRET, PASSWORD, USER_ID, WEBHOOK_SECRET
 from proof import leg, now
 
+_REPOSITORY = Path(__file__).resolve().parents[4]
 SECRET = {"x-webhook-secret": WEBHOOK_SECRET}
 ZONES = [
     "Asia/Kolkata", "Asia/Dubai", "Asia/Tokyo", "Australia/Sydney", "Pacific/Auckland",
@@ -582,9 +583,11 @@ def status_today(run, api, ui):
         record.data["db_before"] = api.snapshot()
         ui.dashboard()
         region = ui.open_parent("Asha")
-        ui.sees(record, "status is green", region.get_by_role("heading", name="Latest check-in"))
-        ui.sees(record, "says when", region.get_by_text(re.compile(r"Check-in: (Today|Yesterday)")))
-        ui.sees(record, "suggests something to ask", region.get_by_text("Ask about the poha."))
+        card = region.get_by_role("region", name="Call Asha")
+        ui.sees(record, "status is green", card.get_by_text("Nothing worrying", exact=True))
+        ui.sees(record, "suggests something to ask", card.get_by_text("Something nice to ask about: The poha."))
+        week = region.get_by_role("region", name="Seven days at a glance")
+        ui.sees(record, "the week names its gaps", week.get_by_role("cell", name="no call"))
         href = region.get_by_role("link", name="Call Asha yourself").get_attribute("href")
         record.equal("own-call link dials the parent", href, "tel:+919999900001")
         ui.shot(record, "dashboard-status")
@@ -603,12 +606,209 @@ def status_stale(run, api, ui):
         record.data["db_before"] = api.snapshot()
         ui.dashboard()
         region = ui.open_parent("Asha")
-        ui.sees(record, "no longer green", region.get_by_role("heading", name="No recent check-in"))
+        ui.sees(record, "no longer green", region.get_by_text("No recent check-in", exact=True))
         ui.sees(record, "says how long", region.get_by_text("The last check-in was 6 days ago."))
         ui.sees(record, "says today's did not reach them",
                 region.get_by_text("The latest check-in did not reach them."))
-        record.equal("no green heading", region.get_by_role("heading", name="Latest check-in").count(), 0)
+        record.equal("nothing green", region.get_by_text("Nothing worrying", exact=True).count(), 0)
         ui.shot(record, "dashboard-stale")
+        record.data["db_after"] = api.snapshot()
+
+
+def family_calls(run, api):
+    with api.leg(run, "api-family-calls", "dashboard-family-status", BACKEND_LIVE, BACKEND_MOCKED) as record:
+        _start(api, record)
+        auth = api.signed_in()
+        parent = api.parent()
+        today = datetime.now(ZoneInfo(parent["timezone"])).date()
+        path = f"/api/parents/{parent['id']}/family-calls"
+        day = f"{path}/{today.isoformat()}"
+        record.equal("starts with a goal of three days and nothing counted",
+                     api.call("GET", path, headers=auth).json(), {"goal": 3, "days": []})
+        first, second = (api.call("PUT", day, headers=auth) for _ in range(2))
+        record.equal("talking twice in a day counts once",
+                     ([first.status_code, second.status_code],
+                      [talk["day"] for talk in second.json()["days"]] if second.is_success else None),
+                     ([200, 200], [today.isoformat()]))
+        record.equal("and is stored once", len(api.rows("family_calls")), 1)
+        record.check("saying it again moves the moment on",
+                     second.json()["days"][0]["created_at"] > first.json()["days"][0]["created_at"],
+                     [first.json(), second.json()])
+        record.equal("a day to come, or long gone, is refused",
+                     [api.call("PUT", f"{path}/{today + timedelta(days=offset)}", headers=auth).status_code
+                      for offset in (1, -36)], [422, 422])
+
+        api.register("other@example.com")
+        other = api.signed_in("other@example.com")
+        refused = [api.call(method, url, headers=other).status_code
+                   for method, url in (("GET", path), ("PUT", day), ("DELETE", day))]
+        record.equal("another account can neither read nor change them",
+                     (refused, len(api.rows("family_calls"))), ([403, 403, 403], 1))
+
+        goal = lambda days: api.call("PUT", f"/api/parents/{parent['id']}",
+                                     json={"weekly_call_goal": days}, headers=auth).status_code
+        record.equal("the goal can be changed, within a week", (goal(5), goal(8), goal(0)), (200, 422, 422))
+        record.equal("and is read back with the days", api.call("GET", path, headers=auth).json()["goal"], 5)
+        record.equal("a day can be taken back",
+                     (api.call("DELETE", day, headers=auth).json().get("days"), api.rows("family_calls")),
+                     ([], []))
+        record.data["db_after"] = api.snapshot()
+
+
+CALL_112 = "If this is happening now, call 112."
+
+
+def care_truth(run, api, ui):
+    """What the card and the week must never get wrong, one scene each."""
+    with leg(run, "ui-care-truth", "dashboard-family-status", UI_LIVE, UI_MOCKED) as record:
+        def scene(*calls, talked_first: bool = False, clock: bool = False, **values):
+            """A parent with these calls, their card open. Each call is (when, what the note says)."""
+            _start(api, record)
+            ui.fresh()
+            parent = api.parent(**values)
+            if talked_first:
+                today = datetime.now(ZoneInfo(parent["timezone"])).date()
+                api.call("PUT", f"/api/parents/{parent['id']}/family-calls/{today}", headers=api.signed_in())
+                time.sleep(1)  # the check-in below is later than the talk
+            for when, said in calls:
+                api.seed("call_logs", parent_id=parent["id"], status="completed", created_at=when or ago(),
+                         extracted_data={"vitality_score": 100, **said})
+            if clock:
+                ui.page.clock.install()
+            ui.dashboard()
+            region = ui.open_parent("Asha")
+            card = region.get_by_role("region", name=re.compile("^Call Asha"))
+            card.get_by_text(re.compile("^You talked on")).wait_for()
+            return parent, region, card
+
+        def green(cell) -> bool:
+            return "emerald" in (cell.get_attribute("class") or "")
+
+        _, region, card = scene(
+            (None, {"mood": "not feeling well", "mood_score": 2,
+                    "sleep": "Did not sleep well due to knee pain", "sleep_score": 2}),
+            (ago(days=1), {"mood": "very cheerful", "sleep": "slept well"}))
+        week = region.get_by_role("region", name="Seven days at a glance")
+        graded = week.locator("tbody tr").first.locator("td")
+        texts = graded.all_inner_texts()
+        record.check("the week colours mood and sleep by the note's grade",
+                     texts[0] == "low" and texts[-1] == "poor" and not green(graded.first), texts)
+        ungraded = [week.get_by_role("cell", name=words, exact=True) for words in ("very cheerful", "slept well")]
+        record.check("words without a grade are never green",
+                     all(cell.count() == 1 and not green(cell) for cell in ungraded),
+                     week.locator("tbody tr").nth(1).inner_text())
+
+        _, _, card = scene((ago(days=1), {"concerns": ["chest pain since morning"]}),
+                           (None, {"breakfast_items": ["idli"]}))
+        record.check("yesterday's chest pain is still on the card",
+                     card.get_by_text(CALL_112).count() == 1
+                     and card.get_by_text("Nothing worrying").count() == 0, card.inner_text()[:300])
+        card.get_by_role("button", name="We talked today").click()
+        ui.sees(record, "a talk since is counted", card.get_by_text("You talked today."))
+        record.equal("and the older news goes once the family has talked since", card.get_by_text(CALL_112).count(), 0)
+
+        _, _, card = scene((None, {"concerns": ["chest pain"]}), talked_first=True)
+        record.equal("a talk before the news does not cover it", card.get_by_text("You have talked since").count(), 0)
+        again = card.get_by_role("button", name="We talked again")
+        record.check("and the family can say they talked again", again.count() == 1, card.inner_text()[:300])
+        if again.count():
+            again.click()
+        ui.sees(record, "talking again covers it", card.get_by_text("You have talked since"))
+
+        _, _, card = scene((None, {"concerns": ["fall in the bathroom"]}))
+        record.equal("a fall put as a noun is urgent", card.get_by_text(CALL_112).count(), 1)
+
+        parent, region, card = scene((None, {}))
+        auth = api.signed_in()
+        today = datetime.now(ZoneInfo(parent["timezone"])).date()
+        for back in range(5):
+            api.call("PUT", f"/api/parents/{parent['id']}/family-calls/{today - timedelta(days=back)}", headers=auth)
+        ui.dashboard()
+        card = ui.open_parent("Asha").get_by_role("region", name=re.compile("^Call Asha"))
+        ui.sees(record, "more days than the aim reads as done",
+                card.get_by_text("You talked on 5 days this week. Your aim is 3: done."))
+
+        _, region, card = scene((None, {"breakfast_items": ["idli"]}), clock=True)
+        card.get_by_role("button", name="We talked today").click()
+        card.get_by_text("You talked today.").wait_for()
+        rows = region.get_by_role("region", name="Seven days at a glance").locator("tbody tr")
+        # The date moves on with no timer run, as when a laptop wakes: only what reads the clock sees it.
+        ui.page.clock.set_system_time(datetime.now(timezone.utc) + timedelta(days=1))
+        ui.page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        time.sleep(0.5)
+        record.check("a tab looked at the next day lets the new day be counted",
+                     card.get_by_role("button", name="We talked today").count() == 1
+                     and "no call" in rows.first.inner_text() and "1 meal" in rows.nth(1).inner_text(),
+                     rows.all_inner_texts()[:3])
+        ui.page.clock.set_system_time(datetime.now(timezone.utc) + timedelta(days=2))
+        region.get_by_role("button", name="Refresh").click()
+        time.sleep(1)
+        record.check("calls loaded again bring the new day", "1 meal" in rows.nth(2).inner_text(),
+                     rows.all_inner_texts()[:3])
+
+        try:
+            _, _, card = scene((None, {
+                "medicine_status": "missed", "medicines_pending": [""],
+                "medicine_answers": [{"name": "", "dose": "dinner", "answer": "forgot it"}]}))
+            card.get_by_text(re.compile("^Forgot a medicine")).wait_for(timeout=5_000)
+            record.check("a medicine without a name is shown", True)
+        except Exception as error:  # the fault this guards against takes the whole page down
+            record.check("a medicine without a name is shown", False, type(error).__name__)
+
+        _, _, card = scene((None, {"social_isolation_check": "No visitors today", "mood_score": 4}))
+        record.equal("being alone is not offered as something nice",
+                     card.get_by_text("Something nice to ask about").count(), 0)
+        ui.shot(record, "care-truth")
+        record.check("no request left this machine", not ui.blocked, sorted(set(ui.blocked)))
+
+
+def care_brief(run, api, ui):
+    with leg(run, "ui-care-brief", "dashboard-family-status", UI_LIVE, UI_MOCKED) as record:
+        _start(api, record)
+        ui.fresh()
+        parent = api.parent(language="ta-IN")
+        for when, worries, summary in (
+            (ago(days=1, hours=1), ["knee pain"], "Knee pain since the morning."),
+            (ago(hours=1), ["knee pain", "a cough"],
+             "Takes Amlodipine 5 mg. Says to ring the neighbour on +91 99999 00002."),
+        ):
+            api.seed("call_logs", parent_id=parent["id"], status="completed", created_at=when,
+                     summary=summary, extracted_data={"concerns": worries, "breakfast_items": ["idli"]})
+        record.data["db_before"] = api.snapshot()
+        ui.dashboard()
+        region = ui.open_parent("Asha")
+        card = region.get_by_role("region", name="Call Asha about this")
+        ui.sees(record, "two days of the same worry are one reason", card.get_by_text("Knee pain, two days running"))
+        ui.sees(record, "one day's worry is shown", card.get_by_text("A cough", exact=True))
+        record.equal("and is not called recurring",
+                     card.get_by_text(re.compile(r"cough.*(running|of the last)", re.I)).count(), 0)
+        week = region.get_by_role("region", name="Seven days at a glance")
+        record.equal("five days without a call say so, and nothing else",
+                     week.get_by_role("row").filter(has_text="no call").count(), 5)
+        card.get_by_role("button", name="Say it in Tamil").first.click()
+        ui.sees(record, "the first thing to say, in their language", card.locator('p[lang="ta-IN"]'))
+
+        card.get_by_role("button", name="We talked today").click()
+        ui.sees(record, "a call of your own is counted", card.get_by_text("You talked on 1 day this week. Your aim is 3, with 2 to go."))
+        card.get_by_label("Aim").select_option("5")
+        ui.sees(record, "the goal can be changed", card.get_by_text("You talked on 1 day this week. Your aim is 5, with 4 to go."))
+        record.equal("both are stored",
+                     (len(api.rows("family_calls")), api.rows("parents")[0]["weekly_call_goal"]), (1, 5))
+
+        card.get_by_role("button", name="A note for the family").click()
+        note = ui.page.get_by_role("dialog", name="A note about Asha")
+        ui.sees(record, "the note says who wrote it", note.get_by_text("Written by an AI"))
+        text = note.inner_text()
+        record.check("the note has the reason", "Knee pain, two days running" in text, text)
+        record.check("and no phone number", not re.search(r"\d[\d ]{7,}\d", text), text)
+        record.check("and no medicine strength", "5 mg" not in text, text)
+        ui.shot(record, "care-note")
+        note.get_by_role("button", name="Close").click()
+        ui.page.set_viewport_size({"width": 360, "height": 780})
+        width = ui.page.evaluate("document.documentElement.scrollWidth")
+        record.check("fits a phone without sideways scrolling", width <= 360, width)
+        ui.shot(record, "care-phone")
+        record.check("no request left this machine", not ui.blocked, sorted(set(ui.blocked)))
         record.data["db_after"] = api.snapshot()
 
 
@@ -740,7 +940,7 @@ def outcome(response: httpx.Response) -> tuple[int, str | None]:
 def older_database_upgrade(run, api):
     with api.leg(run, "api-older-database-upgrade", LANGUAGES,
                  ["schema upgrade", *BACKEND_LIVE],
-                 [*TRANSLATE_MOCKED, "the older database is made by removing what M2.4 and M2.5 added"]
+                 [*TRANSLATE_MOCKED, "the older database is made by removing what M2.4 to M3 added"]
                  ) as record:
         _start(api, record)
         parent = api.parent()
@@ -753,6 +953,7 @@ def older_database_upgrade(run, api):
         stored, user = api.rows("parents")[0], api.rows("users")[0]
         record.check("the columns were added", "language" in stored and "reading_language" in user,
                      sorted(stored))
+        record.equal("an old parent gets the weekly goal of three", stored.get("weekly_call_goal"), 3)
         record.equal("the parent and the call are still there",
                      (stored["name"], api.rows("call_logs")[0]["summary"]), ("Asha", "Slept well."))
         auth = api.signed_in()
@@ -769,6 +970,10 @@ def older_database_upgrade(run, api):
         note = api.call("POST", f"/api/parents/{parent['id']}/logs/{call['id']}/translation",
                         json={"language": "bn-IN"}, headers=auth)
         record.equal("an old call can be translated", note.status_code, 200)
+        today = datetime.now(ZoneInfo(parent["timezone"])).date()
+        talked = api.call("PUT", f"/api/parents/{parent['id']}/family-calls/{today}", headers=auth)
+        record.equal("a call of the family's own can be counted",
+                     (talked.status_code, len(api.rows("family_calls"))), (200, 1))
         sent = send_document(api, auth, parent)
         record.equal("a prescription can be added", (sent.status_code, len(api.rows("prescriptions"))),
                      (202, 1))
@@ -1191,6 +1396,96 @@ def prescription_in_the_browser(run, api, ui):
         record.data["db_after"] = api.snapshot()
 
 
+def _demo_story(ui, record, sounds: list) -> bool:
+    """From the landing page through all six steps, on a small phone. False if it could not start."""
+    page = ui.page
+    trace = json.loads((_REPOSITORY / "frontend/src/lib/demo/trace.json").read_text(encoding="utf-8"))
+    button = lambda name: page.get_by_role("button", name=name, exact=True)
+    told = page.get_by_role("region", name="What Asha is told")
+    playing = "() => { const a = document.querySelector('audio'); return !!a && !a.paused && a.currentTime > 0.5 }"
+
+    def plays(name: str, label: str):
+        button(label).click()
+        try:
+            page.wait_for_function(playing, timeout=15_000)
+            record.check(name, True)
+        except Exception as error:
+            record.check(name, False, type(error).__name__)
+
+    def press(label: str):
+        """By keyboard, as far as the story's own buttons go."""
+        button(label).focus()
+        page.keyboard.press("Enter")
+
+    def on(title: str):
+        ui.sees(record, f"reaches '{title}'", page.get_by_role("heading", level=1, name=title))
+        width = page.evaluate("document.documentElement.scrollWidth")
+        record.check(f"'{title}' fits a phone without sideways scrolling", width <= 360, width)
+
+    record.check("the landing page opens", page.goto(f"{ui.web}/").ok)
+    record.equal("the landing page downloads no sound by itself", sounds, [])
+    plays("one click plays a call", "Play the call, with captions")
+    ui.sees(record, "with its words in step", page.get_by_role("figure").get_by_text("calling for Ananya"))
+
+    page.get_by_role("link", name="Try the live demo").first.click()
+    try:
+        button("See the prescription").wait_for(timeout=10_000)
+    except Exception as error:
+        record.check("one click from the landing page to the story", False, type(error).__name__)
+        return False
+    on("A clue")
+    ui.sees(record, "says that the people are invented", page.get_by_text("are invented"))
+    ui.sees(record, "the first note has the clue", page.locator("main article").get_by_text("new medicine"))
+    record.equal("no call names a medicine before it is confirmed",
+                 [m for m in ("Metformin", "Amlodipine") if m in page.locator("main").inner_text()], [])
+    press("See the prescription")
+    on("The paper")
+    record.equal("a keyboard is taken to the new step", page.evaluate("document.activeElement.tagName"), "H1")
+    ui.sees(record, "shows the page that was read", page.get_by_role("img", name=re.compile("sample")))
+    ui.sees(record, "and where the reading was not sure", page.get_by_text("Not sure of the frequency"))
+    press("Check it yourself")
+    on("You decide")
+    press("This is right, confirm")
+    on("What Asha will be told")
+    record.check("she is told what the server would tell her",
+                 "; ".join(trace["asked_about"]) in told.inner_text(), told.inner_text())
+    record.check("no meal is due at 9:45", "breakfast, lunch, dinner" in told.inner_text(), told.inner_text())
+    button("A call at 14:30").click()
+    record.check("two meals are by 14:30", "breakfast (due), lunch (due)" in told.inner_text(), told.inner_text())
+    ui.shot(record, "demo-told")
+
+    press("Back")
+    amlodipine = page.get_by_role("group", name="Medicine 2").get_by_label("After breakfast")
+    amlodipine.uncheck()
+    press("This is right, confirm")
+    on("What Asha will be told")
+    record.check("a medicine switched off is not asked about", "Amlodipine" not in told.inner_text(), told.inner_text())
+    press("Hear the call")
+    ui.sees(record, "and the recording says it was made otherwise", page.get_by_text("You confirmed something else"))
+    press("Back")
+    press("Back")
+    amlodipine.check()
+    press("This is right, confirm")
+    press("Hear the call")
+    on("The call")
+    record.equal("with both confirmed, it matches", page.get_by_text("You confirmed something else").count(), 0)
+    plays("the call is heard", "Play Basanti's call")
+    ui.sees(record, "how it works is shown", page.get_by_role("heading", name="How it works"))
+    ui.sees(record, "and the slips that were caught", page.get_by_role("heading", name="Slips we caught"))
+    ui.shot(record, "demo-call")
+
+    press("Your turn")
+    on("Your turn")
+    page.get_by_role("button", name=re.compile("^Hindi")).click()
+    ui.sees(record, "the note is read in Hindi", page.locator('main p[lang="hi-IN"]'))
+    ui.sees(record, "what to ring about", page.get_by_role("heading", name="Call Basanti about this"))
+    ui.sees(record, "names the missed tablet", page.get_by_text("Forgot Amlodipine"))
+    ui.shot(record, "demo-story-end")
+    page.get_by_role("link", name="Explore the whole dashboard").click()
+    ui.sees(record, "and the dashboard is one click away", page.get_by_role("heading", name="Your family"))
+    return True
+
+
 def judge_demo(run, api, ui):
     with leg(run, "ui-judge-demo", DEMO, ["exported dashboard in Chrome"],
              ["Cloudflare Pages routing (a local static server)",
@@ -1200,19 +1495,18 @@ def judge_demo(run, api, ui):
         page.on("request", lambda r: asked.append(f"{r.method} {r.url}")
                 if r.url.startswith("http") and urlparse(r.url).netloc != own else None)
         ui.context.route(re.compile(re.escape(str(api.client.base_url).rstrip("/"))), lambda route: route.abort())
-        reachable = page.goto(f"{ui.web}/").ok
-        started = time.monotonic()
-        page.get_by_role("link", name="Try the live demo").first.click()
-        opened = True
-        try:
-            page.get_by_role("button", name=re.compile("^Sunita")).first.wait_for(timeout=10_000)
-        except Exception:
-            opened = False
+        sounds = []
+        page.on("request", lambda r: sounds.append(r.url) if r.url.endswith(".m4a") else None)
+        page.set_viewport_size({"width": 360, "height": 780})
+        opened = _demo_story(ui, record, sounds)
         record.equal("nothing was asked of the API or anyone else", asked, [])
-        record.check("one click from the landing page to the family", reachable and opened,
-                     f"{time.monotonic() - started:.1f} s")
         if not opened:
             return
+
+        # The dashboard, from a fresh load: nothing the story confirmed is left.
+        page.set_viewport_size({"width": 1280, "height": 900})
+        page.goto(f"{ui.web}/dashboard")
+        page.get_by_role("button", name=re.compile("^Sunita")).first.wait_for()
         ui.sees(record, "says that the people are invented", page.get_by_text("these people are invented"))
         ui.shot(record, "demo-family")
 
@@ -1265,5 +1559,6 @@ def judge_demo(run, api, ui):
 
 
 API_LEGS += [older_database_upgrade, choose_languages, translate, prescriptions]
-UI_LEGS = [status_today, status_stale, add_parent, change_schedule, check_in_now,
+API_LEGS += [family_calls]
+UI_LEGS = [status_today, status_stale, care_brief, care_truth, add_parent, change_schedule, check_in_now,
            register_and_sign_in, languages_in_the_browser, prescription_in_the_browser, judge_demo]

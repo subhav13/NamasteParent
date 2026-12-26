@@ -9,10 +9,15 @@ was said. What the app makes of it (which meals count, the scores on the charts)
 here by the same functions a live call goes through, so the demo cannot show a result the app
 would not give. `pytest` runs the check.
 
+The captions of a recording (where each turn starts and ends, and our own English for it) are
+typed into the data, not made by any step here. The check is that they still fit the transcript
+and the sound file.
+
 A recording made before the app kept the answer about each dose can have it added by hand:
 `medicine_answers` with `marked_by_hand` saying why. The dashboard labels such a call.
 """
 
+import hashlib
 import json
 import sys
 from datetime import date, datetime, time, timedelta
@@ -30,9 +35,11 @@ from app.services.metrics_service import (  # noqa: E402
 )
 
 DATA = ROOT / "frontend" / "src" / "lib" / "demo" / "data.json"
+SOUNDS = ROOT / "frontend" / "public" / "demo"
 DAY = date(2027, 1, 4)  # any day: only the time of a call matters to the rules
 # The parts of a note that the clock can take out.
 SETTLED = ("breakfast_items", "lunch_items", "dinner_items", "skipped_meals")
+GRADES = ("mood_score", "sleep_score")
 # What follows from the answer about each dose, where a call has them.
 FROM_ANSWERS = ("medicine_status", "medicines_taken", "medicines_pending")
 
@@ -47,7 +54,8 @@ def rebuild(call: dict) -> None:
     if not trend:
         return
     said = {k: v for k, v in log.items() if k in HealthReport.model_fields and v is not None}
-    said |= {score: trend[score] or 0 for score in ("mood_score", "sleep_score")}
+    said.pop("medicine_answers", None)  # the call's own list, below, is the source
+    said |= {score: trend[score] or 0 for score in GRADES}
     report = HealthReport(**said, medicine_answers=call.get("medicine_answers", []))
     report = call_plan.settle(report, _clock(call))
     if answers := call.get("medicine_answers"):
@@ -55,7 +63,10 @@ def rebuild(call: dict) -> None:
             update=dict(zip(FROM_ANSWERS, medicine_answers.tally(answers)))
         )
 
-    log.update({key: getattr(report, key) for key in (*SETTLED, *FROM_ANSWERS)})
+    # The grades go with the note, as the API sends them: the week is coloured by them.
+    log.update({key: getattr(report, key) for key in (*SETTLED, *FROM_ANSWERS, *GRADES)})
+    if answers:  # as the API sends them: the dashboard reads which dose was missed
+        log["medicine_answers"] = answers
     log["vitality_score"] = vitality_score(report)
     trend.update(
         nutrition_score=nutrition_score(report),
@@ -116,6 +127,28 @@ def story_problems(person: dict) -> list[str]:
     return problems
 
 
+def caption_problems(person: dict) -> list[str]:
+    """Each recording the demo plays is captioned, turn by turn, and the captions are its own."""
+    problems = []
+    for call in person["calls"]:
+        if call["days_ago"]:
+            continue
+        key, captions = call["key"], call.get("captions")
+        if not captions:
+            problems.append(f"{key} has a recording and no captions")
+            continue
+        sound = hashlib.sha256((SOUNDS / f"{key}.m4a").read_bytes()).hexdigest()
+        if sound != captions["recording_sha256"]:
+            problems.append(f"{key}: the captions were timed on another recording")
+        turns = len(call["transcript"].split("\n"))
+        if not turns == len(captions["spans"]) == len(captions["english"]):
+            problems.append(f"{key}: {turns} turns need {turns} timed captions")
+        times = [moment for span in captions["spans"] for moment in span]
+        if times != sorted(set(times)):
+            problems.append(f"{key}: the captions are out of order or overlap")
+    return problems
+
+
 def main(check: bool) -> int:
     recorded = DATA.read_text(encoding="utf-8")
     data = json.loads(recorded)
@@ -123,7 +156,12 @@ def main(check: bool) -> int:
         for call in person["calls"]:
             rebuild(call)
     rebuilt = json.dumps(data, ensure_ascii=False, indent=1) + "\n"
-    problems = [p for person in data["people"] for p in story_problems(person)]
+    problems = [
+        problem
+        for person in data["people"]
+        for find in (story_problems, caption_problems)
+        for problem in find(person)
+    ]
 
     if check and rebuilt != recorded:
         problems.append(f"{DATA.name} is not what the app's rules give: run scripts/rebuild_demo.py")

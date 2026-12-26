@@ -102,7 +102,8 @@ async def check_connection() -> None:
         await execute(table("call_logs").select("failure_reason, next_retry_at").limit(1))
         await execute(table("user_credentials").select("token_version").limit(1))
         await execute(table("users").select("reading_language").limit(1))
-        await execute(table("parents").select("language").limit(1))
+        await execute(table("parents").select("language, weekly_call_goal").limit(1))
+        await execute(table("family_calls").select("day").limit(1))
         await execute(table("translation_usage").select("day").limit(1))
         await execute(table("call_translations").select("language").limit(1))
         await execute(table("care_reminders").select("slots").limit(1))
@@ -304,6 +305,34 @@ async def get_confirmed_reminders(parent_id: str) -> list[dict[str, Any]]:
         "WHERE r.parent_id = ? AND p.status = 'confirmed' ORDER BY p.created_at DESC, r.id",
         parent_id,
     )
+
+
+async def add_family_call(parent_id: str, day: str) -> None:
+    """One row a day. Saying it again only moves the moment on: they have talked again since."""
+    await _sql(
+        "family_calls",
+        "rpc",
+        "INSERT INTO family_calls (parent_id, day, created_at) VALUES (?, ?, ?) "
+        "ON CONFLICT (parent_id, day) DO UPDATE SET created_at = excluded.created_at",
+        parent_id,
+        day,
+        encode("created_at", utc_now()),
+    )
+
+
+async def remove_family_call(parent_id: str, day: str) -> None:
+    await execute(table("family_calls").delete().eq("parent_id", parent_id).eq("day", day))
+
+
+async def family_call_days(parent_id: str, since: str) -> list[dict[str, str]]:
+    response = await execute(
+        table("family_calls")
+        .select("day, created_at")
+        .eq("parent_id", parent_id)
+        .gte("day", since)
+        .order("day")
+    )
+    return response.data
 
 
 async def soft_delete_parents(column: str, value: str, deleted_by: str) -> None:

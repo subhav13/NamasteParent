@@ -24,7 +24,7 @@ COLUMNS = {
         "verification_status", "consent_confirmed_at", "allow_audio_recording", "call_count",
         "ad_hoc_calls_remaining", "ad_hoc_reset_month", "reschedule_count_this_week",
         "reschedule_window_start", "next_call_at", "paused_until", "is_active", "deleted_at",
-        "deleted_by", "created_at", "language",
+        "deleted_by", "created_at", "language", "weekly_call_goal",
     ),
     "call_logs": (
         "id", "parent_id", "status", "attempt_count", "is_ad_hoc", "transcript", "summary",
@@ -38,6 +38,7 @@ COLUMNS = {
         "sleep_score", "concerns_count", "vitality_score", "raw_report", "coverage_report",
         "coverage_score", "report_state",
     ),
+    "family_calls": ("parent_id", "day", "created_at"),
     "system_controls": ("id", "communications_stopped", "reason", "updated_at", "updated_by"),
     "translation_usage": ("user_id", "day", "characters"),
     "document_usage": ("user_id", "day", "pages"),

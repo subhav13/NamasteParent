@@ -1,12 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { exitDemo } from "@/lib/demo/mode";
 import { useDemo } from "@/lib/demo/useDemo";
 import { Dialog } from "../ui/Dialog";
 import { styles } from "../ui/styles";
 
-export function DemoBanner() {
+export function DemoBanner({ inStory = false }: { inStory?: boolean }) {
   const inDemo = useDemo();
   const [explaining, setExplaining] = useState(false);
   if (!inDemo) return null;
@@ -15,9 +16,16 @@ export function DemoBanner() {
     <aside aria-label="Demo" className="border-b border-amber-300 bg-amber-50">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 px-4 py-1 text-sm text-slate-800">
         <p className="py-2 font-semibold">
-          Demo: these people are invented. Play a call, read its note in another language, or open Basanti&apos;s medicines.
+          {inStory
+            ? "Demo: Basanti and her family are invented."
+            : "Demo: these people are invented. Play a call, read its note in another language, or open Basanti's medicines."}
         </p>
         <div className="flex flex-wrap gap-1">
+          {!inStory && (
+            <Link href="/demo" className={styles.quiet}>
+              Follow the story
+            </Link>
+          )}
           <button type="button" className={styles.quiet} onClick={() => setExplaining(true)}>
             How this was made
           </button>
@@ -38,6 +46,12 @@ export function DemoBanner() {
               replied and wrote the notes, Bulbul spoke, Mayura translated, and Document AI read a prescription
               that we drew. In the recordings, only the time our script took to prepare the parent&apos;s words
               is cut out.
+            </p>
+            <p>
+              Three things are ours and labelled where they appear: the English under each recorded turn (no Sarvam
+              model wrote it, and no fluent speaker has checked it), the answers about each dose in two calls made
+              before the app saved them, and the days the family already rang. The requests under &quot;How it
+              works&quot; were captured from the code with stand-ins for Sarvam.
             </p>
             <p>
               This page runs in your browser. It has no account, calls nobody and sends nothing to our server.

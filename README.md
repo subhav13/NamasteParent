@@ -3,28 +3,39 @@
 **A voice companion that phones your parents in their own language, so you know when to call home and what to ask.**
 
 Your parent needs no app and no smartphone. They pick up an ordinary phone call and chat for a few minutes in
-their own language, mixed with English as they normally would. You get a short note in the language you read:
-how they sounded, whether they ate, slept and took their medicines, and anything worth asking about. The point
-is to prompt your own call, not to replace it.
+their own language, mixed with English as they normally would. The point is your own call, not the companion's:
 
-![The demo's dashboard: Sunita mentioned knee pain this morning, with three things to ask her about](docs/images/dashboard.png)
+1. **The paper.** You photograph a prescription and check what was read. Only what you confirm reaches a call.
+2. **The call.** At the time you pick, the companion rings and asks, by name, about the doses that have come round.
+3. **The note.** You read how it went in your own language, with what was missed or worrying set apart.
+4. **What to call about.** One card gives the reasons, the day each came up, and a first thing to say, in their
+   language.
+5. **Your call.** You ring them yourself. The app counts your calls against a weekly goal, not its own.
+
+![The demo's dashboard: Sunita forgot a tablet and has had knee pain two days running, each with a first sentence to say](docs/images/dashboard.png)
 
 Built for the Sarvam Year-End Hackathon, Resolution 06: *Call Family More*. It works in **10 Indian languages**
 and uses **5 Sarvam AI products**, with Piopiy for the phone line.
 
 ## Try the demo
 
-Press **Try the live demo** on the landing page. There is no account, key or phone, and nothing to wait for: it
-runs in your browser and asks no server for anything. To open it from a fresh clone:
+The landing page plays a whole call with captions in one click. **Try the live demo** then tells one story in
+six steps, in about two minutes: a clue in a check-in note, the prescription, your own confirmation, what the
+next call will be told, the recorded call, and the card to ring about. Then the whole dashboard is yours. There
+is no account, key or phone; it runs in your browser and asks no server for anything. From a fresh clone:
 
 ```bash
 cd frontend && npm ci && npm run dev      # then http://localhost:3000/demo
 ```
 
-You can listen to whole calls in Hindi, Tamil and Odia, read each note in another language, and check a
-prescription that Sarvam read. The three people are invented. The calls, notes and translations are unedited
-Sarvam output, mistakes included. What the app makes of them (which meals count, the scores on the charts) is
-worked out by the app's own rules, and one forgotten dose is added by hand from its call and labelled so.
+<img src="docs/images/card.png" alt="Call Basanti about this: a forgotten tablet, the first thing to say, and the family's own calls counted" width="320">
+
+The three people are invented. The calls, notes and translations are unedited Sarvam output, mistakes included.
+What the app makes of them (which meals count, the scores on the charts) is worked out by the app's own rules.
+Ours, and labelled where they show: the English under each recorded turn (not checked by a fluent speaker), the
+answers about each dose in two calls made before the app saved them, and the days the family already rang. Beside the recorded call, "How it
+works" shows the requests this code sends each Sarvam product, captured on local stand-ins, and "Slips we
+caught" shows real replies the sentence check would now replace.
 
 ![A prescription as Sarvam read it, waiting for the family to check and confirm it](docs/images/prescription.png)
 
@@ -50,6 +61,8 @@ flowchart LR
   llm -- transcript --> note[Sarvam 105B<br/>writes the note]
   note --> tr[Mayura or Sarvam Translate]
   tr -- in your language --> web
+  web --> card[What to call about<br/>rules, no model]
+  card -- your own call --> parent
 ```
 
 ## 5 Sarvam AI products
@@ -108,7 +121,17 @@ handwriting font was read without a mistake, which says little about a real one.
 
 **On the dashboard**
 
-- The latest check-in suggests a few things to ask, next to a button that dials your parent from your phone.
+- **What to call about:** at most three reasons, each with the day it came from and a first sentence you can have
+  said in their language, next to a button that dials your parent from your phone. A missed dose, a worry on more
+  than one day, a visit coming up. It is worked out from saved answers by rules, with no model and no extra cost.
+  An urgent worry, such as chest pain or a fall, stays on the card for a week, until you say you have talked
+  since it was heard.
+- **Seven days at a glance:** a day without a call, a question not asked and a missed tablet all look different.
+  Mood and sleep are coloured by the grade the check-in note gave them; words it did not grade are never green.
+- **Your own calls, counted:** say "we talked" after ringing, and see how many days this week you rang against
+  the aim you set. One count a day.
+- **A note for the family:** a short summary to share or copy, shown in full first, with no phone number, medicine
+  strength or transcript in it.
 - **Say it in their language:** type what you want to ask and read it back in theirs. It needs only a Sarvam
   key, so you can try it before setting up any phone line.
 - Check-in summaries and worries appear in your reading language (Settings), marked as machine translated, with
@@ -269,6 +292,10 @@ cd frontend && npm run lint && npm test && npm run build
 python scripts/public_safety_scan.py
 ```
 
+The backend tests also fail if the demo has drifted from the code: its cards (`scripts/rebuild_demo.py`), the
+requests it shows (`scripts/build_demo_trace.py`) or the cases the browser's preview is held to
+(`scripts/build_next_call_cases.py`).
+
 `python scripts/check_languages_live.py` tries the ten languages against the real Sarvam service with your own
 key: it translates a sentence, speaks each greeting to an audio file and sends that back to Saaras. It costs a
 few rupees and never dials anyone. All ten passed on 25 December 2026. That shows the service accepts the
@@ -291,6 +318,12 @@ CI runs all of this on every pull request.
   English into the other languages mostly worked, though short worries were sometimes garbled. Out of an Indian
   language it was uneven, and sometimes came back as Hindi in Latin letters.
 - The dashboard's own labels, suggested questions and status messages are in English.
+- What to call about is worked out by rules over the English note. About a dozen kinds of worry are matched by
+  keyword, and so are the urgent ones: a worry worded another way is shown as the note has it, may not be joined
+  with the day before, and may not be marked urgent. It can only be as right as the note.
+- The count of your own calls is what you tell it. The app cannot know whether you rang.
+- The demo's preview of the next call is a copy of the server's rule in the browser, held to it by the same test
+  cases. It shows what is asked about, not the whole prompt.
 - Reading a prescription can be wrong, and sometimes the wrong field is not marked as unsure. Compare every line
   with the paper. Lab values are shown as printed and never explained.
 - Sarvam may keep a document it has read for up to 45 days. This app does not keep it at all.

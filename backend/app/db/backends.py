@@ -19,7 +19,15 @@ D1_TIMEOUT_SECONDS = 15
 D1_SETTINGS = ("CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_D1_DATABASE_ID", "CLOUDFLARE_API_TOKEN")
 # `CREATE TABLE IF NOT EXISTS` skips a table that exists, so a database made by an earlier version
 # gains these one at a time. Each is also in the schema file, as the last columns of its table.
-ADDED_COLUMNS = (("users", "reading_language", "TEXT"), ("parents", "language", "TEXT"))
+ADDED_COLUMNS = (
+    ("users", "reading_language", "TEXT"),
+    ("parents", "language", "TEXT"),
+    (
+        "parents",
+        "weekly_call_goal",
+        "INTEGER NOT NULL DEFAULT 3 CHECK (weekly_call_goal BETWEEN 1 AND 7)",
+    ),
+)
 
 
 def schema_statements() -> list[str]:
