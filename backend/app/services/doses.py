@@ -249,6 +249,28 @@ def _close(one: list[str], other: list[str]) -> bool:
     return marks[0] == marks[1] and min(len(joined), len(others)) >= 5 and _one_slip(joined, others)
 
 
+# The ways two written names can be one medicine, the surest first.
+_SUREST_FIRST = (_same_words, _number_left_out, _close)
+
+
+def likeness(one: str, other: str) -> int | None:
+    """How surely two written names mean one medicine: 0 is the surest, None is not at all."""
+    mine, theirs = _words(one), _words(other)
+    if not mine or not theirs:
+        return None
+    return next((tier for tier, alike in enumerate(_SUREST_FIRST) if alike(mine, theirs)), None)
+
+
+def spelling(name: str) -> str:
+    """A name as it is spelled, without its form, its strength or a bare number."""
+    return "".join(word for word in _words(name) if not _NUMBER.fullmatch(word))
+
+
+def numbers_in_name(name: str) -> list[str]:
+    """The strength a name carries, as in "Telma 40" or "Dolo 650". Not the 12 of "B12"."""
+    return [*_STRENGTH.findall(name.casefold()), *(w for w in _words(name) if _NUMBER.fullmatch(w))]
+
+
 def confirmed_name(said: str, names: list[str]) -> str:
     """The confirmed medicine meant by `said`, when exactly one is. Else the name as it was said."""
     known = {name.casefold(): name for name in names}
@@ -257,7 +279,7 @@ def confirmed_name(said: str, names: list[str]) -> str:
     mine = _words(said)
     if not mine:
         return said
-    for alike in (_same_words, _number_left_out, _close):  # the surest first
+    for alike in _SUREST_FIRST:
         if found := [name for name in known.values() if alike(mine, _words(name))]:
             return found[0] if len(found) == 1 else said
     return said

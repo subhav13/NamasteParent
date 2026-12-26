@@ -17,6 +17,9 @@ The parent's words behind each worry are line numbers: `evidence` in a call's no
 `evidence_by` saying who chose them, "hand" or the model that was asked. The check is that every
 worry has one and that each is a line the parent said.
 
+The second reading of the sample prescription (`second_reading.json`) is compared with the first
+one here, by the rules the server compares with: what the dashboard shows as a difference is one.
+
 A recording made before the app kept the answer about each dose can have it added by hand:
 `medicine_answers` with `marked_by_hand` saying why. The dashboard labels such a call.
 """
@@ -31,7 +34,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
 from app.schemas import HealthReport  # noqa: E402
-from app.services import call_plan, doses, evidence  # noqa: E402
+from app.services import call_plan, doses, evidence, prescriptions  # noqa: E402
 from app.services.metrics_service import (  # noqa: E402
     medication_score,
     nutrition_score,
@@ -41,6 +44,7 @@ from app.services.metrics_service import (  # noqa: E402
 DATA = ROOT / "frontend" / "src" / "lib" / "demo" / "data.json"
 SOUNDS = ROOT / "frontend" / "public" / "demo"
 MOMENT = ROOT / "frontend" / "src" / "lib" / "demo" / "moment.json"
+SECOND = DATA.with_name("second_reading.json")
 DAY = date(2027, 1, 4)  # any day: only the time of a call matters to the rules
 # The parts of a note that the clock can take out.
 SETTLED = ("breakfast_items", "lunch_items", "dinner_items", "skipped_meals")
@@ -227,6 +231,15 @@ def quote_problems(person: dict) -> list[str]:
     return problems
 
 
+def compared(data: dict, saved: dict) -> str:
+    """The sample prescription's second reading, with what comparing it with the first gives."""
+    document = next(p["document"] for p in data["people"] if p.get("document"))
+    looked = {"by": saved["by"], "why_not": None, "medicines": saved["medicines"]}
+    draft = prescriptions.with_second(document["draft"], looked)
+    saved = saved | {"compared": draft["medicines"], "also": draft["second"]["also"]}
+    return json.dumps(saved, ensure_ascii=False, indent=1) + "\n"
+
+
 def main(check: bool) -> int:
     recorded = DATA.read_text(encoding="utf-8")
     data = json.loads(recorded)
@@ -241,11 +254,15 @@ def main(check: bool) -> int:
         for problem in find(person)
     ]
 
-    if check and rebuilt != recorded:
-        problems.append(f"{DATA.name} is not what the app's rules give: run scripts/rebuild_demo.py")
-    elif not check and rebuilt != recorded:
-        DATA.write_text(rebuilt, encoding="utf-8")
-        print(f"Rewrote {DATA.name}.")
+    second = json.loads(SECOND.read_text(encoding="utf-8"))
+    for path, now in ((DATA, rebuilt), (SECOND, compared(data, second))):
+        if now == path.read_text(encoding="utf-8"):
+            continue
+        if check:
+            problems.append(f"{path.name} is not what the app's rules give: run scripts/rebuild_demo.py")
+        else:
+            path.write_text(now, encoding="utf-8")
+            print(f"Rewrote {path.name}.")
     for problem in problems:
         print(problem, file=sys.stderr)
     return 1 if problems else 0

@@ -5,7 +5,8 @@
 Your parent needs no app and no smartphone. They pick up an ordinary phone call and chat for a few minutes in
 their own language, mixed with English as they normally would. The point is your own call, not the companion's:
 
-1. **The paper.** You photograph a prescription and check what was read. Only what you confirm reaches a call.
+1. **The paper.** You photograph a prescription and check what was read. Two readers read it (the second is not
+   yet tried live), and where they differ you choose. Only what you confirm reaches a call.
 2. **The call.** At the time you pick, the companion rings and asks, by name, about the doses that have come round.
 3. **The note.** You read how it went in your own language, with what was missed or worrying set apart, and
    under each worry the words your parent said, or that no line of theirs says it.
@@ -19,7 +20,7 @@ their own language, mixed with English as they normally would. The point is your
 </p>
 
 Built for the Sarvam Year-End Hackathon, Resolution 06: *Call Family More*. It works in **10 Indian languages**
-and uses **7 of Sarvam's 11 products** (two of them not yet tried live), with Piopiy for the phone line.
+and uses **8 of Sarvam's 11 products** (three of them not yet tried live), with Piopiy for the phone line.
 
 ## Try the demo
 
@@ -54,8 +55,9 @@ What the app makes of them (which meals count, the scores on the charts) is work
 The 22 seconds are cut from the recording of the whole call (`scripts/cut_moment.py`): nothing is spoken again.
 Ours, and labelled where they show: the English under each recorded turn (not checked by a fluent speaker), the
 answers about each dose in two calls made before the app saved them, the line quoted under each of Sunita's
-worries and her line for the family (picked by hand: the model that picks them has not been run), and the days
-the family already rang. Folded under **For engineers** in the first step are the requests this code sends each
+worries and her line for the family (picked by hand: the model that picks them has not been run), the second
+reading of the prescription, with one difference put in (5 mg and 50 mg; no second model has read it), and the
+days the family already rang. Folded under **For engineers** in the first step are the requests this code sends each
 Sarvam product, captured on local stand-ins, what happens when each fails, and replies from recorded calls that
 the sentence check would now replace.
 
@@ -70,7 +72,10 @@ flowchart LR
   api <--> db[(SQLite or<br/>Cloudflare D1)]
   web -- photo or PDF --> api
   api --> doc[Document AI<br/>reads the prescription]
-  doc -- family confirms --> db
+  api --> again[Token Factory<br/>reads it again, on its own]
+  doc --> compare[Compared by rules]
+  again --> compare
+  compare -- family settles and confirms --> db
   api -- daily, on time --> phone[Piopiy phone call]
   subgraph talk [During the call]
     direction LR
@@ -91,7 +96,7 @@ flowchart LR
   say --> family
 ```
 
-## 7 of Sarvam's 11 products
+## 8 of Sarvam's 11 products
 
 | Sarvam product | Model | Code | What it does here | Tried live |
 | --- | --- | --- | --- | --- |
@@ -102,10 +107,11 @@ flowchart LR
 | **Document AI** | Extract, `basic` mode | [`document_ai.py`](backend/app/services/document_ai.py) | Reads a photographed prescription or lab report into fields for the family to check | 2026-12-25 |
 | **Sarvam Prism** | sarvam-prism (Decisions API) | [`evidence.py`](backend/app/services/evidence.py), [`second_opinion.py`](backend/app/voice/second_opinion.py), [`decisions.py`](backend/app/services/decisions.py) | Finds their own words behind each worry, the line their family would want to hear, and the answer to each question of yours. A second check on sentences about medicines, off by default | **Not yet tried live** |
 | **Dictate** | `dictate-v1` | [`dictation.py`](backend/app/services/dictation.py) | Turns your voice note into a clean question for the next call, with their name spelled right | **Not yet tried live** |
+| **Token Factory** | `gemma4` (or `glm5.3-flash`), Chat Completions v2 | [`second_reader.py`](backend/app/services/second_reader.py) | Reads a photographed prescription a second time, not told what Document AI read. Where the two differ, you choose | **Not yet tried live** |
 
 The list is [`products.json`](frontend/src/lib/products.json), by Sarvam's own names: their list counts transliteration
 as part of translation. A test fails when this table or the count differs from it, or when nothing imports the code
-it names. The other four of the eleven are Token Factory, Content Studio, Voice Agents and Cowork.
+it names. The other three of the eleven are Content Studio, Voice Agents and Cowork.
 
 [`sarvam_bot.py`](backend/app/voice/sarvam_bot.py) wires Saaras, Sarvam 105B and Bulbul into one phone call. Set
 `VOICE_PROVIDER=gemini_live` to use Gemini Live instead. If only one provider has a key, that one is used.
@@ -189,7 +195,11 @@ handwriting font was read without a mistake, which says little about a real one.
 - Check-in summaries and worries appear in your reading language (Settings), marked as machine translated, with
   the English one click away. Any call can be read in another language.
 - **Medicines:** photograph a prescription. You check what was read, and the calls ask about those medicines by
-  name, at the times you confirmed. Nothing you have not confirmed can reach a call. The companion is told
+  name, at the times you confirmed. Nothing you have not confirmed can reach a call. A photo is read twice, by
+  Document AI and by a second model that is not told what the first read (not yet tried live). Where they differ in
+  a name, a strength, the times or the number of days, both readings are shown with nothing chosen, and neither the
+  screen nor the server will confirm until you have answered. Two readers agreeing is not proof, so every line
+  still needs comparing with the paper. The companion is told
   only to ask, never to say how much or what it is for, and to send anyone who missed one to their doctor.
 - A lab report is kept with its values as printed, with or without a next visit.
 - Pick a daily time, pause for a trip, or ask the companion to check in right now.
@@ -259,7 +269,8 @@ Create an account on the sign-in page, add a parent and set a call time. No call
 `NOTE_EVIDENCE=false` stops the transcript being sent to Sarvam's Decisions API after a call.
 
 Reading prescriptions, translating and hearing a sentence need only `SARVAM_API_KEY` in `.env`, so you can try them before setting up
-any phone line. Each page costs about one rupee.
+any phone line. Each page costs about one rupee, and a photo of a prescription about ₹0.20 more for its second
+reading (an estimate; `SECOND_READER=false` stops it).
 
 **4. Phone calls.** In `.env`, set `SARVAM_API_KEY`, `AGENT_ID`, `AGENT_TOKEN`, `PIOPIY_API_TOKEN` and
 `PIOPIY_CALLER_ID`, then `VOICE_AGENT_ENABLED=true`. Restart the backend and check that

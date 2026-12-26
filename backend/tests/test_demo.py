@@ -1,3 +1,4 @@
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -15,3 +16,11 @@ SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
 def test_what_the_demo_shows_matches_the_code(script):
     ran = subprocess.run([sys.executable, str(SCRIPTS / script), "--check"], capture_output=True, text=True)
     assert ran.returncode == 0, ran.stderr or ran.stdout
+
+
+def test_the_readme_says_who_wrote_the_demos_second_reading():
+    """It is our example until a model has read the picture, and no longer after."""
+    repository = SCRIPTS.parent
+    saved = json.loads((repository / "frontend/src/lib/demo/second_reading.json").read_text(encoding="utf-8"))
+    readme = " ".join((repository / "README.md").read_text(encoding="utf-8").split())
+    assert ("no second model has read it" in readme) == (saved["by"] == "hand")

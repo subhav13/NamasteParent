@@ -58,8 +58,9 @@ export function UploadForm({ parentId, onSent }: { parentId: string; onSent: (do
         </Field>
       </div>
       <p className="rounded-xl bg-brand-cream p-3 text-sm text-slate-700">
-        <strong>Before you choose a file:</strong> the whole page, with any names on it, is sent to Sarvam AI to be read, and Sarvam may
-        keep it for up to 45 days. We do not keep the page. Ask the person it belongs to first.
+        <strong>Before you choose a file:</strong> the whole page, with any names on it, is sent to Sarvam AI to be read. A photo of a
+        prescription is read twice, by Document AI and by a second model there, unless whoever runs this copy has switched that off.
+        Sarvam may keep a page sent to Document AI for up to 45 days. We do not keep the page. Ask the person it belongs to first.
       </p>
       <Field label="Photo or PDF" error={problem} hint="A sharp, straight photo works best. JPEG, PNG or PDF, up to 10 MB and 5 pages.">
         {(control) => (
@@ -79,6 +80,9 @@ export function UploadForm({ parentId, onSent }: { parentId: string; onSent: (do
       <button type="submit" className={styles.primary} disabled={!file || Boolean(problem) || sending}>
         <FileUp size={16} aria-hidden="true" /> {sending ? "Sending…" : "Read it"}
       </button>
+      {sending && kind === "prescription" && file?.type.startsWith("image/") && (
+        <p className="text-sm text-slate-600" role="status">Sending the page. This can take 20 seconds.</p>
+      )}
       {state.status === "failed" && <ErrorNote message={state.message} onRetry={state.canRetry ? send : undefined} />}
     </form>
   );

@@ -1,0 +1,47 @@
+{
+  "source": "https://docs.sarvam.ai/openapi/apis.yaml, POST /v2/chat/completions (CreateChatCompletionV2Request and Response), and https://docs.sarvam.ai/api/token-factory/models.md, read 27 December 2026. No request was made: the response below is written to the published schema.",
+  "url": "https://api.sarvam.ai/v2/chat/completions",
+  "key_header": "api-subscription-key",
+  "models": {
+    "gemma4": {"reasoning_effort": [null]},
+    "glm5.3-flash": {"reasoning_effort": ["low", "high", "max"]}
+  },
+  "request_fields": [
+    "messages",
+    "model",
+    "temperature",
+    "top_p",
+    "reasoning_effort",
+    "max_tokens",
+    "stream",
+    "stop",
+    "n",
+    "seed",
+    "response_format",
+    "tools",
+    "tool_choice"
+  ],
+  "content_part_types": ["text", "image_url"],
+  "image_url_prefixes": ["data:image/jpeg;base64,", "data:image/png;base64,"],
+  "image_detail": ["auto", "low", "high"],
+  "response_format_type": "json_schema",
+  "json_schema_name_pattern": "^[A-Za-z0-9_-]+$",
+  "max_request_bytes": 10485760,
+  "finish_reasons": ["stop", "length", "tool_calls", "content_filter", "function_call"],
+  "response": {
+    "id": "chatcmpl-sample",
+    "object": "chat.completion",
+    "created": 1798329600,
+    "model": "gemma4",
+    "choices": [
+      {
+        "index": 0,
+        "finish_reason": "stop",
+        "message": {"role": "assistant", "content": "{}", "refusal": null, "reasoning_content": null, "tool_calls": null},
+        "logprobs": null
+      }
+    ],
+    "system_fingerprint": null,
+    "usage": {"prompt_tokens": 900, "completion_tokens": 120, "total_tokens": 1020}
+  }
+}

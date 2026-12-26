@@ -50,6 +50,13 @@
       "model": "dictate-v1",
       "code": ["backend/app/services/dictation.py"],
       "tried": null
+    },
+    {
+      "name": "Token Factory",
+      "job": "Reads a photographed prescription a second time, not told what Document AI read. Where the two differ, you choose",
+      "model": "gemma4 (or glm5.3-flash), Chat Completions v2",
+      "code": ["backend/app/services/second_reader.py"],
+      "tried": null
     }
   ]
 }

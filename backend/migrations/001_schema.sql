@@ -147,7 +147,9 @@ CREATE TABLE IF NOT EXISTS prescriptions (
     status     TEXT NOT NULL CHECK (status IN ('reading', 'review', 'confirmed', 'failed')),
     job_id     TEXT,                            -- Sarvam's, to ask how it is going
     draft      TEXT CHECK (json_valid(draft)),  -- what was read; never used in a call
-    created_at TEXT NOT NULL CHECK (created_at GLOB '????-??-??T??:??:??.??????+00:00')
+    created_at TEXT NOT NULL CHECK (created_at GLOB '????-??-??T??:??:??.??????+00:00'),
+    -- what a second model read in the same photo, or why it did not: to compare with the draft
+    second_reading TEXT CHECK (json_valid(second_reading))
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS idx_prescriptions_parent ON prescriptions (parent_id, created_at DESC);

@@ -31,7 +31,8 @@ POSSIBLE_FROM = {
 AS_NEEDED, NOT_DAILY, UNCLEAR = "as_needed", "not_daily", "unclear"
 
 _COUNT = r"(?:\d(?:[./]\d+)?|½|¼)"
-_GRID = re.compile(rf"(?<![\d/]){_COUNT}(?:\s*[-–—+]\s*{_COUNT}){{2,3}}(?![\d/])")
+# "1-0-1": how many at breakfast, lunch, dinner and bedtime.
+GRID = re.compile(rf"(?<![\d/]){_COUNT}(?:\s*[-–—+]\s*{_COUNT}){{2,3}}(?![\d/])")
 _NEEDED = re.compile(r"\b(sos|prn|s\.o\.s|p\.r\.n)\b|\bas needed\b|\b(if|when) (needed|required)\b|ज़?रूरत|जरूरत")
 _RARELY = re.compile(
     r"week|month|altern|every other|fortnight|\beod\b|\bstat\b|\bonly once\b|हफ़?्?त|सप्ताह|महीन"
@@ -69,7 +70,7 @@ def timing(frequency: str | None, food: str | None) -> Timing:
         return Timing(note=NOT_DAILY)
     if _HOURLY.search(text):
         return Timing(note=UNCLEAR)
-    if grid := _GRID.search(text):
+    if grid := GRID.search(text):
         doses = re.split(r"\s*[-–—+]\s*", grid[0])
         due = [name for name, dose in zip((*MEALS, "bedtime"), doses) if dose.strip("0./")]
     else:

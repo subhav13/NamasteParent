@@ -16,8 +16,8 @@ from pypdf import PdfReader
 from app import database
 from app.db.query import Statement
 from app.logger import logger
-from app.schemas import PrescriptionConfirm
-from app.services import document_ai, dose_times
+from app.schemas import PrescriptionConfirm, RowAnswer
+from app.services import comparison, document_ai, dose_times, second_reader
 from app.utils.scheduling import parse_iso, to_local, utc_now
 from config import settings
 
@@ -102,6 +102,11 @@ async def submit(user_id: str, parent_id: str, kind: str, language: str, documen
     except document_ai.DocumentFailed as e:
         await _give_back(user_id, pages)
         raise HTTPException(status_code=503, detail=str(e)) from e
+    # The page is not kept, so a second reading is made now or never. Only of a page that Document
+    # AI took: that one has counted against the day, so the second readings are limited with it.
+    looked = None
+    if kind == "prescription" and settings.SECOND_READER:
+        looked = (await second_reader.read(document, form)).kept()
     saved = await database.with_retries(
         lambda: database.execute(
             database.table("prescriptions").upsert(
@@ -111,6 +116,7 @@ async def submit(user_id: str, parent_id: str, kind: str, language: str, documen
                     "kind": kind,
                     "status": "reading",
                     "job_id": job_id,
+                    "second_reading": looked,
                 },
                 "id",
             )
@@ -139,6 +145,35 @@ def _confidence(node: object, name: str) -> float:
     return value if isinstance(value, (int, float)) else 0.0
 
 
+def tidy_row(kind: str, read: object) -> dict[str, Any] | None:
+    """One line of a reading, with when it is taken worked out. None if it names nothing."""
+    if not isinstance(read, dict):
+        return None
+    item: dict[str, Any] = {name: _text(read.get(name)) for name in _COLUMNS[kind]}
+    if not item["name"]:
+        return None
+    if kind == "prescription":
+        timing = dose_times.timing(item["frequency"], item["food"])
+        item |= {
+            "slots": timing.slots,
+            "timing_note": timing.note,
+            "days": dose_times.days(item["duration"]),
+        }
+    return item
+
+
+def with_second(draft: dict[str, Any], looked: dict[str, Any] | None) -> dict[str, Any]:
+    """The draft with what the second reader made of each line, or why it did not read the page."""
+    if not looked:
+        return draft
+    second = {"by": looked["by"], "why_not": looked["why_not"], "also": []}
+    if looked["medicines"] is None:
+        return draft | {"second": second}
+    rows = [row for read in looked["medicines"] if (row := tidy_row("prescription", read))]
+    medicines, also = comparison.compare(draft["medicines"], rows)
+    return draft | {"medicines": medicines, "second": second | {"also": also}}
+
+
 def make_draft(kind: str, reading: document_ai.Reading) -> dict[str, Any]:
     """Tidy fields for the family to check. Whatever is not text of a sensible length is dropped."""
     result, notes = reading.result or {}, reading.annotations or {}
@@ -147,22 +182,12 @@ def make_draft(kind: str, reading: document_ai.Reading) -> dict[str, Any]:
     marks = notes.get(rows) if isinstance(notes.get(rows), list) else []
     items = []
     for index, row in enumerate(found[:MAX_ROWS]):
-        if not isinstance(row, dict):
-            continue
-        item: dict[str, Any] = {name: _text(row.get(name)) for name in columns}
-        if not item["name"]:
+        if not (item := tidy_row(kind, row)):
             continue
         mark = marks[index] if index < len(marks) else None
         item["unsure"] = [
             name for name in columns if item[name] and _confidence(mark, name) < UNSURE_BELOW
         ]
-        if kind == "prescription":
-            timing = dose_times.timing(item["frequency"], item["food"])
-            item |= {
-                "slots": timing.slots,
-                "timing_note": timing.note,
-                "days": dose_times.days(item["duration"]),
-            }
         items.append(item)
     printed = _text(result.get("follow_up_date"))
     day = dose_times.printed_date(printed)
@@ -210,6 +235,7 @@ async def progress(parent_id: str, prescription_id: str) -> dict:
         if reading.status == "done":
             draft = make_draft(row["kind"], reading)
             empty = not draft[_ROWS[row["kind"]]] and not draft["follow_up"]["printed"]
+            draft = with_second(draft, row.get("second_reading"))
             updates = {"status": "failed"} if empty else {"status": "review", "draft": draft}
             row = await _finish(row, updates)
         elif reading.status == "failed" or _too_old(row):
@@ -259,6 +285,9 @@ async def confirm(parent: dict, prescription_id: str, payload: PrescriptionConfi
     row = await _owned(parent["id"], prescription_id)
     if row["status"] not in ("review", "confirmed"):
         raise HTTPException(status_code=409, detail="This document has not been read yet.")
+    # Once, before the first confirmation: each difference has to be answered.
+    if row["status"] == "review" and (open_line := _unanswered(row.get("draft"), payload.answers)):
+        raise HTTPException(status_code=422, detail=open_line)
     if row["kind"] == "lab_report" and payload.medicines:
         raise HTTPException(status_code=422, detail="A lab report has no medicines to ask about.")
     # A lab report can be kept for its values alone. A prescription with nothing in it cannot.
@@ -304,6 +333,18 @@ async def confirm(parent: dict, prescription_id: str, payload: PrescriptionConfi
     ]
     await database.execute_all(statements)
     return present({**row, "status": "confirmed"}, await _reminders(parent["id"]))
+
+
+def _unanswered(draft: dict | None, answers: list[RowAnswer]) -> str | None:
+    """Why this cannot be confirmed yet: a line the two readers did not agree on, unanswered."""
+    given = {answer.row: answer.choice for answer in answers}
+    for line, row in enumerate((draft or {}).get("medicines", [])):
+        check, choice = row.get("check"), given.get(line)
+        if check == "differ" and choice not in ("first", "second", "typed", "removed"):
+            return f"The two readers differ on {row['name']}. Choose a reading, or type it."
+        if check == "only_first" and choice not in ("checked", "removed"):
+            return f"Only one reader saw {row['name']}. Check it on the paper, or remove it."
+    return None
 
 
 def _last_day(today: date, days: int | None) -> str | None:
