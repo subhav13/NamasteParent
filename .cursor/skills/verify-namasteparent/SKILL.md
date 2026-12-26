@@ -20,6 +20,7 @@ V=.cursor/skills/verify-namasteparent/scripts/verify.py
 python3.12 -m venv backend/.venv && source backend/.venv/bin/activate
 pip install -r backend/requirements-dev.txt playwright
 playwright install chromium     # skip if Google Chrome is installed: the harness falls back to it
+playwright install webkit       # for the leg that checks WebKit is silent too
 (cd frontend && npm ci)
 ```
 
@@ -148,6 +149,7 @@ All in [scripts/](scripts/):
 | `scratch_database.py` | The guard that lets `--live-d1` take only a scratch database |
 | `legs_web.py` | HTTP and Playwright legs |
 | `legs_voice.py` | Voice pipeline legs, using the fakes in `backend/tests/voice/` |
+| `browsers.py` | The one place a browser is started, silent, and the guardrail on any other |
 | `proof.py` | Ledger, per-leg results and attempt history |
 
 To add a leg, write a function with the `leg(...)` context manager, list it in `API_LEGS` or

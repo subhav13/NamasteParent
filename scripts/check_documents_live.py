@@ -22,6 +22,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "backend"))
+sys.path.insert(0, str(REPO / ".cursor/skills/verify-namasteparent/scripts"))  # every browser starts there
 os.environ.setdefault("CRON_SECRET", "unused-by-this-script")  # the settings insist on one
 
 from app.services import document_ai  # noqa: E402
@@ -122,14 +123,12 @@ DOCUMENTS = {
 
 
 def draw(names: list[str], out: Path) -> dict[str, Path]:
+    import browsers
     from playwright.sync_api import sync_playwright
 
     drawn = {}
     with sync_playwright() as playwright:
-        try:
-            browser = playwright.chromium.launch()
-        except Exception:  # no bundled Chromium: use an installed Chrome
-            browser = playwright.chromium.launch(channel="chrome")
+        browser = browsers.start(playwright)
         page = browser.new_page(viewport={"width": 794, "height": 1123}, device_scale_factor=2)
         for name in names:
             _, _, content, _, as_pdf = DOCUMENTS[name]

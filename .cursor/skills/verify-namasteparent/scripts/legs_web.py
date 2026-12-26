@@ -19,6 +19,7 @@ import httpx
 import jwt
 from pypdf import PdfWriter
 
+import browsers
 from isolation import EMAIL, JWT_SECRET, PASSWORD, USER_ID, WEBHOOK_SECRET
 from proof import leg, now
 
@@ -527,11 +528,8 @@ API_LEGS = [no_duplicate_calls, webhook_signature, no_answer_retry_cap, dropped_
 
 class Browser:
     def __init__(self, playwright, web: str, run: Path):
-        self.web, self.run, self.blocked = web, run, []
-        try:
-            self.browser = playwright.chromium.launch(headless=True)
-        except Exception:  # no bundled Chromium: use an installed Chrome
-            self.browser = playwright.chromium.launch(channel="chrome", headless=True)
+        self.playwright, self.web, self.run, self.blocked = playwright, web, run, []
+        self.browser = browsers.start(playwright)
         self.context = None
         self.fresh()
 
@@ -2303,8 +2301,59 @@ def dashboard_without_a_server(run, api, ui):
             shutil.rmtree(folder, ignore_errors=True)
 
 
+# --- the harness itself --------------------------------------------------------
+
+# What a page's own script could do to make a noise: a player never put on the page, one that
+# starts itself, and turning the sound back up.
+_MAKE_NOISE = """async () => {
+  const settle = () => new Promise((done) => setTimeout(done, 200));
+  const first = document.querySelector('audio');
+  const never = new Audio(first.src);
+  await never.play().catch(() => {});
+  const itself = Object.assign(document.createElement('audio'), { autoplay: true, src: first.src });
+  document.body.append(itself);
+  await settle();
+  first.muted = false;
+  first.volume = 1;
+  await settle();
+  return { 'a player never on the page': never, 'one that starts itself': itself, 'one turned back up': first };
+}"""
+
+
+def harness_quiet(run, api, ui):
+    """The demo's first tap, in both engines, with nothing coming out of the speakers."""
+    with leg(run, "harness-quiet", "test-harness",
+             ["Chrome and WebKit on this machine", "exported dashboard"],
+             ["Cloudflare Pages routing (a local static server)"]) as record:
+        for engine in browsers.ENGINES:
+            browser = browsers.start(ui.playwright, engine)
+            try:
+                context = browser.new_context(viewport={"width": 390, "height": 780})
+                context.route("**/*", ui._guard)
+                page = context.new_page()
+                page.set_default_timeout(30_000)
+                page.goto(f"{ui.web}/")
+                page.get_by_role("button", name=re.compile("^Play the moment")).click()
+                page.wait_for_function(
+                    "() => { const a = document.querySelector('audio'); return !!a && !a.paused && a.currentTime > 0 }",
+                    timeout=20_000)
+                heard = page.evaluate("[...document.querySelectorAll('audio')].map((a) => [a.muted, a.volume])")
+                record.check(f"{engine}: a recording plays, with its sound off",
+                             bool(heard) and all(muted and volume == 0 for muted, volume in heard), heard)
+                loud = page.evaluate(
+                    f"async () => Object.entries(await ({_MAKE_NOISE})()).filter(([, a]) => !a.muted).map(([n]) => n)")
+                record.equal(f"{engine}: nor can a page's own script turn it on", loud, [])
+                path = f"screenshots/quiet-{engine}.png"
+                page.screenshot(path=str(run / path))
+                record.data["artifacts"].append(path)
+            finally:
+                browser.close()
+        record.equal("no other file in the repository starts a browser",
+                     browsers.others_that_start_browsers(_REPOSITORY), [])
+
+
 API_LEGS += [older_database_upgrade, choose_languages, translate, prescriptions]
 API_LEGS += [family_calls, note_evidence, dose_answers, speech_and_letters]
 UI_LEGS = [status_today, status_stale, care_brief, care_truth, add_parent, change_schedule, check_in_now,
            register_and_sign_in, languages_in_the_browser, prescription_in_the_browser, judge_demo,
-           dashboard_without_a_server]
+           dashboard_without_a_server, harness_quiet]

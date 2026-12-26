@@ -344,7 +344,7 @@ def copy_repo(target: Path, web: bool) -> None:
 
 def run_control(number: int, control: tuple, folder: Path, work: Path) -> dict:
     label, leg_name, file, text, replacement, expected = control
-    web = leg_name.startswith("ui-")
+    web = leg_name.startswith(("ui-", "harness-"))  # the legs that need the dashboard
     copy = work / f"copy-{number}"
     copy_repo(copy, web)
     source = (copy / file).read_text()

@@ -286,8 +286,8 @@ def drive(names: list[str]) -> bool:
         ("ui-care-truth", status),
         ("ui-add-parent", family), ("ui-change-schedule", family), ("ui-check-in-now", family),
         ("ui-register-and-sign-in", accounts), ("ui-languages-and-translate", translation),
-        ("ui-prescription", documents), ("ui-judge-demo", "judge-demo"), ("ui-no-server", "judge-demo")],
-        strict=True))
+        ("ui-prescription", documents), ("ui-judge-demo", "judge-demo"), ("ui-no-server", "judge-demo"),
+        ("harness-quiet", "test-harness")], strict=True))
 
     known = {n for pair in (*api_names.values(), *ui_names.values()) for n in pair}
     known |= {"sarvam-voice-pipeline", "voice-round-trip", "voice-model-timeout-fallback",

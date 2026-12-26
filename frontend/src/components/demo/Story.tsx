@@ -20,7 +20,7 @@ import { DemoBanner } from "./DemoBanner";
 import { HowSheKnew } from "./HowSheKnew";
 import { LanguageBar } from "./LanguageBar";
 import { Moment } from "./Moment";
-import { OnePlayer, StoryActions } from "./StoryActions";
+import { StoryActions } from "./StoryActions";
 import { Unfit } from "./Unfit";
 
 const BASANTI = "basanti";
@@ -101,7 +101,7 @@ export function Story() {
   const number = STEP_ORDER.indexOf(story.step) + 1;
 
   return (
-    <OnePlayer>
+    <div>
       {data && <DemoBanner inStory />}
       <div className="mx-auto max-w-2xl px-4 pb-16">
         <header className="flex flex-wrap items-center justify-between gap-2 py-3">
@@ -152,7 +152,7 @@ export function Story() {
           )}
         </main>
       </div>
-    </OnePlayer>
+    </div>
   );
 }
 
