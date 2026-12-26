@@ -71,3 +71,62 @@ async def test_the_demos_quotes_can_be_saved_as_the_models(sarvam, tmp_path):
     for call in saved:
         for entry in call["log"]["evidence"]:
             assert call["transcript"].split("\n")[entry["line"]].startswith("User: ")
+    # Every call is asked what is for the family, and only a line of the parent's is kept.
+    assert {c["family_line_by"] for c in calls} == {"sarvam-prism"}
+    for call in calls:
+        assert call["transcript"].split("\n")[call["log"]["family_line"]["line"]].startswith("User: ")
+
+
+def _picking(family: str):
+    """A stand-in that picks the lines a person picked, and this option for the family."""
+
+    def decide(question):
+        if "own family" in question["instructions"]:
+            return chosen(question, family if family in question["criteria"] else "none", 0.9)
+        return chosen(question, "line_1", 0.9)
+
+    return decide
+
+
+def _with_letters(tmp_path) -> Path:
+    """The demo's data as the build script leaves it: each quoted line in English letters too."""
+    data = json.loads(check.DEMO.read_text(encoding="utf-8"))
+    for person in data["people"]:
+        for call in person["calls"]:
+            log = call["log"]
+            for holder in [*log.get("evidence", []), *([log["family_line"]] if "family_line" in log else [])]:
+                holder["latin"] = f"{call['key']} line {holder['line']}"
+    demo = tmp_path / "data.json"
+    demo.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    return demo
+
+
+def _calls(demo: Path) -> dict:
+    data = json.loads(demo.read_text(encoding="utf-8"))
+    return {call["key"]: call for person in data["people"] for call in person["calls"]}
+
+
+async def test_saving_the_same_line_keeps_its_english_and_its_letters(sarvam, tmp_path, capsys):
+    demo = _with_letters(tmp_path)
+    before = _calls(demo)
+    sarvam.decide = _picking("line_1")
+    assert await check.quotes(demo, save=True) is True
+    after = _calls(demo)
+    assert after["sunita-3"]["log"]["family_line"] == before["sunita-3"]["log"]["family_line"]
+    assert after["sunita-3"]["log"]["family_line"]["english"] and after["sunita-3"]["family_line_by"] == "sarvam-prism"
+    assert after["sunita-1"]["log"]["evidence"] == before["sunita-1"]["log"]["evidence"]
+    printed = capsys.readouterr().out
+    assert "NEW ENGLISH NEEDED: sunita-3" not in printed
+    assert "NEW ENGLISH LETTERS NEEDED" not in printed
+
+
+async def test_saving_another_line_drops_what_was_written_for_the_old_one(sarvam, tmp_path, capsys):
+    demo = _with_letters(tmp_path)
+    sarvam.decide = _picking("line_3")
+    assert await check.quotes(demo, save=True) is True
+    assert _calls(demo)["sunita-3"]["log"]["family_line"] == {"line": 3}
+    printed = capsys.readouterr().out
+    assert "NEW ENGLISH NEEDED: sunita-3's line for the family is now line 3." in printed
+    assert "NEW ENGLISH LETTERS NEEDED: a quoted line of sunita-3 changed." in printed
+    # A recording's captions give its English, so only the lines without one are asked for.
+    assert "NEW ENGLISH NEEDED: sunita-1" not in printed

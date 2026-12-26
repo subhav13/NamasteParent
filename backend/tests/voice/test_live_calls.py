@@ -75,7 +75,7 @@ def _params() -> TransportParams:
 
 
 async def test_a_call_is_held_measured_and_saved(service, tmp_path, capsys):
-    [result] = await live.run([PERSON], 1, tmp_path, ["How are you?"])
+    [result] = await live.run([PERSON], 1, tmp_path)
     assert "error" not in result, result["error"]
     assert result["checks"]["heard every line"] and result["checks"]["answered every line"]
     assert result["checks"]["completed"] and result["checks"]["note in English"]
@@ -90,7 +90,6 @@ async def test_a_call_is_held_measured_and_saved(service, tmp_path, capsys):
     assert call["log"]["medicines_taken"] == ["Amlodipine"] and call["trend"]["concerns_count"] == 1
     assert set(call["translations"]) == set(languages.READING_LANGUAGES)
     assert call["translations"]["ta-IN"]["concerns"] == ["[ta-IN] knee pain"]
-    assert set(saved["phrases"]["How are you?"]) == set(languages.CALL_LANGUAGES)
     with wave.open(str(tmp_path / "sunita-1.wav")) as audio:
         assert audio.getframerate() == 24000
         assert abs(audio.getnframes() / 24000 - call["seconds"]) <= 1

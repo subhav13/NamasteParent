@@ -1,0 +1,149 @@
+{
+  "all-right": {
+    "en": "Are you all right? How do you feel right now?"
+  },
+  "medicines": {
+    "en": "Did you remember your medicines?"
+  },
+  "breakfast-before": {
+    "en": "Did you take your morning medicine before breakfast?"
+  },
+  "breakfast-after": {
+    "en": "Did you take your morning medicine after breakfast?"
+  },
+  "lunch-before": {
+    "en": "Did you take your afternoon medicine before lunch?"
+  },
+  "lunch-after": {
+    "en": "Did you take your afternoon medicine after lunch?"
+  },
+  "dinner-before": {
+    "en": "Did you take your evening medicine before dinner?"
+  },
+  "dinner-after": {
+    "en": "Did you take your evening medicine after dinner?",
+    "hi-IN": {
+      "text": "क्या आपने dinner के बाद अपनी evening medicine ली?",
+      "source": "recorded"
+    },
+    "bn-IN": {
+      "text": "আপনি কি dinner-এর পর evening medicine-টা নিয়েছেন?",
+      "source": "recorded"
+    },
+    "ta-IN": {
+      "text": "Dinner-க்கு அப்புறம் evening medicine-அ நீங்க எடுத்தீங்களா?",
+      "source": "recorded"
+    },
+    "te-IN": {
+      "text": "Dinner తర్వాత మీరు evening medicine తీసుకున్నారా?",
+      "source": "recorded"
+    },
+    "mr-IN": {
+      "text": "तुम्ही dinner नंतर evening medicine घेतली का?",
+      "source": "recorded"
+    },
+    "gu-IN": {
+      "text": "શું તમે dinner પછી evening medicine લીધી હતી?",
+      "source": "recorded"
+    },
+    "kn-IN": {
+      "text": "Dinner ಆದ್ಮೇಲೆ ನೀವು evening medicine ತಗೊಂಡ್ರಾ?",
+      "source": "recorded"
+    },
+    "ml-IN": {
+      "text": "Dinner കഴിഞ്ഞിട്ട് evening medicine എടുത്തോ?",
+      "source": "recorded"
+    },
+    "pa-IN": {
+      "text": "ਕੀ ਤੁਸੀਂ dinner ਤੋਂ ਬਾਅਦ ਆਪਣੀ evening medicine ਲਈ ਸੀ?",
+      "source": "recorded"
+    },
+    "od-IN": {
+      "text": "ଆପଣ dinner ପରେ ଆପଣଙ୍କର evening medicine-ଟା ନେଇଥିଲେ କି?",
+      "source": "recorded"
+    }
+  },
+  "bedtime": {
+    "en": "Did you take your medicine at bedtime?"
+  },
+  "chest": {
+    "en": "How does your chest feel now?"
+  },
+  "breathing": {
+    "en": "How is your breathing today?"
+  },
+  "fall": {
+    "en": "Are you all right after the fall?"
+  },
+  "dizziness": {
+    "en": "Are you still feeling dizzy?"
+  },
+  "fever": {
+    "en": "Do you still have a fever?"
+  },
+  "head": {
+    "en": "Are you still getting headaches?"
+  },
+  "knee": {
+    "en": "How is your knee today?"
+  },
+  "knee-stairs": {
+    "en": "How is your knee today? Does it still hurt when you climb stairs?",
+    "hi-IN": {
+      "text": "आज आपकी knee कैसी है? क्या अभी भी stairs climb करते time आपको pain होता है?",
+      "source": "recorded"
+    },
+    "ta-IN": {
+      "text": "உங்க knee இன்னைக்கு எப்படி இருக்கு? இன்னும் stairs ஏறும்போது வலிக்குதா?",
+      "source": "recorded"
+    },
+    "te-IN": {
+      "text": "ఈ రోజు మీ knee ఎలా ఉంది? మీరు మెట్లు ఎక్కుతున్నప్పుడు ఇంకా pain ఉందా?",
+      "source": "recorded"
+    },
+    "mr-IN": {
+      "text": "आज तुमचा knee कसा आहे? तुम्हाला अजूनही stairs चढताना pain होतो का?",
+      "source": "recorded"
+    },
+    "gu-IN": {
+      "text": "આજે તમારું knee કેવું છે? શું હજુ પણ stairs climb કરવાથી pain થાય છે?",
+      "source": "recorded"
+    },
+    "ml-IN": {
+      "text": "ഇന്ന് നിങ്ങളുടെ knee എങ്ങനെയുണ്ട്? താങ്കൾക്ക് ഇപ്പോഴും stairs climb ചെയ്യാൻ pain ഉണ്ടോ?",
+      "source": "recorded"
+    },
+    "pa-IN": {
+      "text": "ਅੱਜ ਤੁਹਾਡਾ knee ਕਿੱਦਾਂ ਹੈ? ਕੀ ਤੁਹਾਨੂੰ ਅਜੇ ਵੀ stairs ਚੜ੍ਹਨ ਵਿੱਚ ਦਰਦ ਹੁੰਦਾ ਹੈ?",
+      "source": "recorded"
+    },
+    "od-IN": {
+      "text": "ଆଜି ଆପଣଙ୍କର knee କେମିତି ଅଛି? ଆପଣ ସିଡ଼ି ଚଢ଼ିଲା ବେଳେ ଏବେ ବି କଷ୍ଟ ହେଉଛି କି?",
+      "source": "recorded"
+    }
+  },
+  "back": {
+    "en": "How is your back today?"
+  },
+  "stomach": {
+    "en": "How is your stomach today?"
+  },
+  "sleep": {
+    "en": "Did you sleep better last night?"
+  },
+  "tired": {
+    "en": "Are you still feeling tired?"
+  },
+  "feeling": {
+    "en": "How are you feeling today?"
+  },
+  "since-last": {
+    "en": "How have you been since we last spoke?"
+  },
+  "visit": {
+    "en": "Your visit to the doctor is coming up. Do you need any help getting there?"
+  },
+  "eaten": {
+    "en": "What have you eaten today?"
+  }
+}

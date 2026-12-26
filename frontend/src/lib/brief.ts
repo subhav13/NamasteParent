@@ -9,6 +9,7 @@
 import { addDays, careDay, daysBetween, LATER, medicineDays, NO_ANSWER, type MedicineDay } from "./doses";
 import { checkInState, latestCheckIn } from "./health";
 import { quoteFor, type Quote } from "./herWords";
+import type { SentenceId } from "./sentences";
 import type { CallLog, FamilyDay, Gender, MedicineAnswer, Reminder } from "./types";
 
 /** A day in the parent's time zone, as 2027-01-04. */
@@ -29,8 +30,10 @@ interface Said {
   title: string;
   /** The check-ins (or, for a visit, the appointment) this comes from. Oldest first. */
   days: Days;
-  /** The first thing to say, as a question. It never tells anyone to take or skip a medicine. */
-  say: string;
+  /** The first thing to say, one of the 25. Each is a question: none tells anyone to take or skip a medicine. */
+  say: SentenceId;
+  /** For a dose: the medicine that question is about. */
+  tablet?: string;
   /** For a worry: what they said, where that was checked. */
   quotes?: Quote[];
 }
@@ -253,15 +256,9 @@ function theirs(name: string, gender: Gender | null | undefined): string {
 }
 
 /** About the dose itself, which comes round every day. Old news gets the general question. */
-function doseQuestion({ dose, beforeMeal }: Missed, stale: boolean): string {
-  const meal = beforeMeal ? "before" : "after";
-  if (stale || dose === "not said") return "Did you remember your medicines?";
-  return {
-    breakfast: `Did you take your morning medicine ${meal} breakfast?`,
-    lunch: `Did you take your afternoon medicine ${meal} lunch?`,
-    dinner: `Did you take your evening medicine ${meal} dinner?`,
-    bedtime: "Did you take your medicine at bedtime?",
-  }[dose];
+function doseQuestion({ dose, beforeMeal }: Missed, stale: boolean): SentenceId {
+  if (stale || dose === "not said") return "medicines";
+  return dose === "bedtime" ? dose : `${dose}-${beforeMeal ? "before" : "after"}`;
 }
 
 const lowerFirst = (text: string) => text[0].toLowerCase() + text.slice(1);
@@ -294,6 +291,7 @@ function missedReason(
     days: [...daysMissed].toSorted() as Days,
     heardAt: Math.max(...missed.map(({ heardAt }) => heardAt)),
     say: doseQuestion(missed[0], stale),
+    tablet: missed[0].name,
   };
 }
 
@@ -331,6 +329,7 @@ function openReason(days: Medicines, latest: Day, today: Day, { gender, reminder
     days: [...new Set(open.map(({ saidOn }) => saidOn))].toSorted() as Days,
     heardAt: Math.max(...open.map(({ heardAt }) => heardAt)),
     say: doseQuestion({ ...open[0], verb: "Missed" }, false),
+    tablet: open[0].name,
   };
 }
 
@@ -359,19 +358,19 @@ const FALL = [
 ].join("");
 
 // The first that matches names the worry, so the graver ones come first.
-const TOPICS: [Topic, RegExp, label: string, ask: string][] = [
-  ["chest", /\bchest\b/i, "Chest discomfort", "How does your chest feel now?"],
-  ["breathing", /breath|wheez|asthma/i, "Breathing trouble", "How is your breathing today?"],
-  ["fall", new RegExp(FALL, "i"), "A fall", "Are you all right after the fall?"],
-  ["dizziness", /dizz|giddi|vertigo|light-?headed/i, "Dizziness", "Are you still feeling dizzy?"],
-  ["fever", /\bfever/i, "Fever", "Do you still have a fever?"],
-  ["head", /head ?ache|migraine|head (pain|hurt)|pain in [\w ]*head\b/i, "Headache", "Are you still getting headaches?"],
-  ["knee", /\bknees?\b/i, "Knee pain", "How is your knee today?"],
-  ["back", /back ?ache|back pain|(lower|upper|my|her|his) back\b|back (is )?(hurt|sore|stiff)/i, "Back pain", "How is your back today?"],
-  ["stomach", /stomach|abdom|indigestion|acidity|constipat|diarrh|nausea|vomit|loose motion/i, "Stomach trouble", "How is your stomach today?"],
-  ["sleep", /\bsleep|\bslept\b|insomnia/i, "Trouble sleeping", "Did you sleep better last night?"],
-  ["tired", /tired|fatigue|weakness|exhaust/i, "Tiredness", "Are you still feeling tired?"],
-  ["sad", /\bsad|lonel|low mood|feeling low|depress|upset|anxi/i, "Feeling low or lonely", "How are you feeling today?"],
+const TOPICS: [Topic, RegExp, label: string, ask: SentenceId][] = [
+  ["chest", /\bchest\b/i, "Chest discomfort", "chest"],
+  ["breathing", /breath|wheez|asthma/i, "Breathing trouble", "breathing"],
+  ["fall", new RegExp(FALL, "i"), "A fall", "fall"],
+  ["dizziness", /dizz|giddi|vertigo|light-?headed/i, "Dizziness", "dizziness"],
+  ["fever", /\bfever/i, "Fever", "fever"],
+  ["head", /head ?ache|migraine|head (pain|hurt)|pain in [\w ]*head\b/i, "Headache", "head"],
+  ["knee", /\bknees?\b/i, "Knee pain", "knee"],
+  ["back", /back ?ache|back pain|(lower|upper|my|her|his) back\b|back (is )?(hurt|sore|stiff)/i, "Back pain", "back"],
+  ["stomach", /stomach|abdom|indigestion|acidity|constipat|diarrh|nausea|vomit|loose motion/i, "Stomach trouble", "stomach"],
+  ["sleep", /\bsleep|\bslept\b|insomnia/i, "Trouble sleeping", "sleep"],
+  ["tired", /tired|fatigue|weakness|exhaust/i, "Tiredness", "tired"],
+  ["sad", /\bsad|lonel|low mood|feeling low|depress|upset|anxi/i, "Feeling low or lonely", "feeling"],
 ];
 
 export function topicOf(worry: string): Topic | null {
@@ -501,7 +500,7 @@ function worryReasons(days: DayFacts[], latest: Day, stale: boolean) {
   const fresh: Reason[] = [];
   for (const worry of all) {
     if (ache && isMoving(worry)) continue;
-    const [, , label, ask] = TOPICS.find(([topic]) => topic === worry.topic) ?? [null, null, null, "How have you been since we last spoke?"];
+    const [, , label, ask] = TOPICS.find(([topic]) => topic === worry.topic) ?? [null, null, null, "since-last" as const];
     const sorted = [...worry.days].toSorted() as Days;
     if (worry.days.size > 1) {
       const inARow = running(worry.days, latest);
@@ -514,7 +513,7 @@ function worryReasons(days: DayFacts[], latest: Day, stale: boolean) {
       if (worry === ache) {
         title += `; ${movingNow![1]} ${movedBefore ? "still" : "now"} difficult`;
         if (worry.topic === "knee" && movingNow![1] === "stairs are") {
-          say = "How is your knee today? Does it still hurt when you climb stairs?";
+          say = "knee-stairs";
         }
       }
       // Trouble with stairs that rides on this ache is quoted with it.
@@ -551,7 +550,7 @@ function visitReason(reminders: Reminder[], today: Day): Reason | null {
     kind: "visit",
     title: `A visit to the doctor ${when}${visit.title ? `: ${visit.title.replace(/[.\s]+$/, "")}` : ""}`,
     days: [visit.ends_on!],
-    say: "Your visit to the doctor is coming up. Do you need any help getting there?",
+    say: "visit",
   };
 }
 
@@ -594,7 +593,7 @@ export function brief(input: BriefInput): Brief {
         title: urgentWords.join("; "),
         days: [...new Set(urgentNow.map(({ day }) => day))].toSorted() as Days,
         heardAt: Math.max(...urgentNow.map(({ at }) => at)),
-        say: "Are you all right? How do you feel right now?",
+        say: "all-right",
         quotes: urgentQuotes,
       }
     : null;
@@ -610,12 +609,12 @@ export function brief(input: BriefInput): Brief {
           title: `Skipped ${latest.skipped.join(" and ")}`,
           days: [latest.day],
           heardAt: latest.skippedAt,
-          say: "What have you eaten today?",
+          say: "eaten",
         }
       : null;
   const low: Reason | null =
     !stale && latest.mood?.grade && latest.mood.grade <= 2 && !latest.worries.some(({ words }) => topicOf(words) === "sad")
-      ? { kind: "low-mood", title: "Sounded low", days: [latest.day], heardAt: latest.mood.at, say: "How are you feeling today?" }
+      ? { kind: "low-mood", title: "Sounded low", days: [latest.day], heardAt: latest.mood.at, say: "feeling" }
       : null;
 
   const reasons = [

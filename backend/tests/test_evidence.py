@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -38,6 +39,7 @@ def prism(monkeypatch):
     server = type("Server", (), {})()
     server.requests, server.status, server.delay, server.raw = [], 200, 0.0, None
     server.answers = {KNEE: ("line_1", 0.93), CHEST: ("none", 0.97)}
+    server.family = ("none", 0.99)
     real = httpx.AsyncClient
 
     async def handler(request):
@@ -49,7 +51,8 @@ def prism(monkeypatch):
         if server.raw is not None:
             return httpx.Response(200, content=server.raw)
         answers = {
-            key: choice(q, next(v for worry, v in server.answers.items() if f'"{worry}"' in q["instructions"]))
+            key: choice(q, server.family if key == "family" else
+                        next(v for worry, v in server.answers.items() if f'"{worry}"' in q["instructions"]))
             for key, q in body["questions"].items()
         }  # fmt: skip
         return httpx.Response(200, json={"model": body["model"], "answers": answers})
@@ -111,7 +114,9 @@ async def test_a_note_gets_the_line_that_says_each_worry(backend, llm, prism, ad
             'Asked "Kaisi hain? Seene mein dard to nahi?", the parent said: "ghutne mein kal se dard hai"'
         )
         assert question["criteria"]["line_3"] == 'Asked "Aur neend?", the parent said: "theek se soyi"'
-        assert "agreeing to what they were asked" in question["instructions"]
+    assert list(body["questions"]) == ["worry_0", "worry_1", "family"]
+    assert "agreeing to what they were asked" in body["questions"]["worry_0"]["instructions"]
+    assert "family line" not in json.dumps(note) and "family_line" not in note
 
 
 @pytest.mark.parametrize(
@@ -182,18 +187,55 @@ async def test_without_an_answer_the_note_is_as_it_was(
     assert "evidence" not in note and "evidence_pending" not in note
 
 
-@pytest.mark.parametrize("off", ["the flag", "no key", "no worry"])
+@pytest.mark.parametrize("off", ["the flag", "no key"])
 async def test_nothing_is_asked_when_there_is_nothing_to_ask(
     backend, llm, prism, add_parent, add_log, monkeypatch, off
 ):
     if off == "the flag":
         monkeypatch.setattr(settings, "NOTE_EVIDENCE", False)
-    elif off == "no key":
-        monkeypatch.setattr(settings, "SARVAM_API_KEY", None)
     else:
-        llm.update(concerns=[], mobility_issues=[])
+        monkeypatch.setattr(settings, "SARVAM_API_KEY", None)
     note = (await finish(add_parent, add_log))["extracted_data"]
     assert prism.requests == [] and "evidence_pending" not in note and "evidence" not in note
+
+
+@pytest.mark.parametrize(
+    ("family", "kept"),
+    [(("line_3", 0.9), {"line": 3}), (("line_3", 0.3), None), (("none", 0.99), None)],
+    ids=["sure", "unsure", "none"],
+)
+async def test_a_call_with_no_worry_is_still_asked_what_is_for_the_family(
+    backend, llm, prism, add_parent, add_log, client, family, kept
+):
+    llm.update(concerns=[], mobility_issues=[])
+    prism.family = family
+    log = await finish(add_parent, add_log)
+    [request] = prism.requests
+    question = request["body"]["questions"]["family"]
+    assert list(request["body"]["questions"]) == ["family"]
+    assert list(question["criteria"]) == ["line_1", "line_3", "none"]
+    note = log["extracted_data"]
+    assert note.get("family_line") == kept and "evidence" not in note and "evidence_pending" not in note
+    [listed] = client.get(f"/api/parents/{log['parent_id']}/logs").json()
+    assert listed["family_line"] == kept
+
+
+@pytest.mark.parametrize(
+    ("minutes", "made", "waiting"),
+    [(1, "marked", True), (11, "marked", False), (1, True, True), (11, True, False)],
+    ids=["a-check-running", "cut-short", "old-mark-new-call", "old-mark-old-call"],
+)
+async def test_a_check_that_was_cut_short_is_not_waited_for(
+    backend, add_parent, add_log, client, minutes, made, waiting
+):
+    """#86. A mark saved before it kept its time goes by the time of the call."""
+    parent = add_parent()
+    then = datetime.now(UTC) - timedelta(minutes=minutes)
+    mark = then.isoformat() if made == "marked" else True
+    created = then if made is True else datetime.now(UTC) - timedelta(minutes=30)
+    add_log(parent, created_at=created.isoformat(), extracted_data={"evidence_pending": mark})
+    [listed] = client.get(f"/api/parents/{parent['id']}/logs").json()
+    assert (listed["evidence_pending"], listed["evidence"]) == (waiting, [])
 
 
 async def test_the_api_says_where_they_said_it(backend, llm, prism, add_parent, add_log, client):

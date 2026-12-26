@@ -7,8 +7,9 @@ The shipped dashboard with three invented people, answered from recorded data in
 - The landing page plays a captioned call in one click, and downloads no sound or words before that.
 - "Try the live demo" on the landing and sign-in pages; `/demo` opens a story in six steps (`lib/demo/story.ts`): yesterday's note, the prescription, the visitor's own confirmation, what Asha will then be told (`lib/nextCall.ts`, checked against the server's `CallPlan`), the recorded call with how it works and the slips caught, and the card to ring about.
 - Every request of the dashboard is answered by `demoFetch`; one it does not know fails instead of reaching a server.
-- Whole calls to listen to, notes in 11 languages, a sample prescription, three ready sentences.
-- What it cannot do (calling, adding, uploading) says so.
+- Whole calls to listen to, notes in 11 languages, a sample prescription, ready sentences from the table of 25.
+- Basanti's missed tablet is asked in Asha's own voice, a stretch of the recording; Sunita's card has one line of hers for the family, picked by hand.
+- What it cannot do (adding, uploading) says so. Where a number would be dialled, it says that this is where you ring.
 - A story in order: a call marked `needs` is shown once that document is confirmed.
 
 Code: `frontend/src/lib/demo/`, `src/app/demo/`, `src/components/demo/`; sounds and the sample page in `frontend/public/demo/`.
@@ -21,7 +22,7 @@ python $V drive judge-demo
 
 | Leg | Path |
 | --- | --- |
-| `ui-judge-demo` | On a 360 px phone: a call played on the landing page, the six steps by keyboard, a medicine switched off and on again, the note in Hindi. Then the dashboard from a fresh load: a call played, a note in Bengali, no medicine named until the prescription is confirmed, then the call that asks, a sentence in Odia, exit |
+| `ui-judge-demo` | On a 360 px phone: a call played on the landing page, the six steps by keyboard, a medicine switched off and on again, the note in Hindi. Asha's question heard from where she asks to where she stops, and again. Then the dashboard from a fresh load: a call played, a note in Bengali, no medicine named until the prescription is confirmed, then the call that asks, a sentence in Odia, exit |
 
 ## Gotchas
 

@@ -40,11 +40,11 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus
 from websockets.protocol import State
 
 from app.logger import logger
+from app.services.speech import TTS_URL
 from app.voice import spoken
 from app.voice.session import CallSession, SpokenTextTracker
 
 STT_URL = "wss://api.sarvam.ai/speech-to-text-realtime/ws"
-TTS_URL = "wss://api.sarvam.ai/text-to-speech/ws"
 AUTH_HEADER = "api-subscription-key"
 
 MAX_RECONNECTS = 3

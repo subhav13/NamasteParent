@@ -161,8 +161,8 @@ async def _save_completed(
     refused = getattr(report, "explicit_recording_refusal", False)
 
     note = report.model_dump(mode="json")
-    if evidence.wanted(transcript, note):
-        note["evidence_pending"] = True
+    if evidence.wanted(transcript):
+        note["evidence_pending"] = evidence.pending_mark()
     result = {
         "status": "completed",
         "transcript": transcript,

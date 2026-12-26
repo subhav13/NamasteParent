@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { brief } from "./brief";
-import { quoteFor } from "./herWords";
+import { familyLine, quoteFor } from "./herWords";
 import { awaitingNote } from "./translation";
 import type { CallLog, NoteEvidence } from "./types";
 
@@ -135,6 +135,19 @@ describe("the parent's words behind a worry", () => {
       call(1, ["knee pain"], [{ concern: "knee pain", line: null }]),
     );
     assert.deepEqual(recurring.quotes?.map(({ said, day }) => [said, day]), [[null, "2027-01-08"]]);
+  });
+
+  it("give the card one line for the family: theirs, the newest of the week", () => {
+    const family = (...logs: CallLog[]) => familyLine(logs, "Asia/Kolkata", "2027-01-08");
+    const marked = (daysAgo: number, line: number, more: Partial<CallLog> = {}) =>
+      call(daysAgo, [], [], { family_line: { line }, ...more });
+    const line = family(call(0, []), marked(2, 1), marked(3, 3));
+    assert.deepEqual([line?.said, line?.day, line?.byHand], ["ghutne mein kal se dard hai", "2027-01-06", false]);
+    // Never the companion's line, a line that is not there, a week-old one, or a call not completed.
+    for (const number of [0, 2, 9, -1]) assert.equal(family(marked(0, number)), null, `line ${number}`);
+    assert.equal(family(marked(7, 1)), null);
+    assert.equal(family(marked(0, 1, { status: "failed" })), null);
+    assert.equal(family(marked(6, 1))?.day, "2027-01-02");
   });
 
   it("are waited for while the server says the check is running", () => {

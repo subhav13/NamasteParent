@@ -5,9 +5,9 @@ import { after, before, describe, it, mock } from "node:test";
 import { api } from "./api";
 import { brief, isUrgent, medicineSummary, talkedSince, topicOf, weekOf, weeklyCount, type BriefInput } from "./brief";
 import { demo } from "./demo/mode";
-import { DEMO_PHRASES } from "./demo/phrases";
 import { addToDay, careDay, medicineDays, newerWins, tally, type MedicineDay } from "./doses";
 import { confirmation, reviewForm } from "./prescriptions";
+import { english } from "./sentences";
 import { zonedDay } from "./schedule";
 import type { CallLog, MedicineAnswer } from "./types";
 
@@ -53,12 +53,12 @@ describe("what to call about, on the demo's recorded calls", () => {
     assert.deepEqual(
       card.reasons.map(({ kind, title, days, say }) => ({ kind, title, days, say })),
       [
-        { kind: "missed-dose", title: "Forgot her blood pressure tablet last night", days: ["2027-01-08"], say: DEMO_PHRASES[0] },
+        { kind: "missed-dose", title: "Forgot her blood pressure tablet last night", days: ["2027-01-08"], say: "dinner-after" },
         {
           kind: "recurring",
           title: "Knee pain, two days running; stairs are now difficult",
           days: ["2027-01-07", "2027-01-08"],
-          say: DEMO_PHRASES[1],
+          say: "knee-stairs",
         },
       ],
     );
@@ -70,7 +70,7 @@ describe("what to call about, on the demo's recorded calls", () => {
     try {
       const card = await cardFor(0);
       assert.match(card.reasons[0].title, /^Forgot her blood pressure tablet on \w+day night$/);
-      assert.deepEqual(card.reasons.map(({ say }) => say), [DEMO_PHRASES[0], DEMO_PHRASES[1]]);
+      assert.deepEqual(card.reasons.map(({ say }) => say), ["dinner-after", "knee-stairs"]);
     } finally {
       mock.timers.setTime(NOW);
     }
@@ -90,7 +90,7 @@ describe("what to call about, on the demo's recorded calls", () => {
     try {
       const card = await cardFor(2);
       assert.deepEqual(card.reasons.map(({ title }) => title), ["Forgot Amlodipine this morning"]);
-      assert.equal(card.reasons[0].say, "Did you take your morning medicine after breakfast?");
+      assert.deepEqual([card.reasons[0].say, card.reasons[0].tablet], ["breakfast-after", "Amlodipine"]);
     } finally {
       await api.deleteDocument(parent.id, sample.id);
     }
@@ -180,7 +180,7 @@ describe("the reasons", () => {
 
   it("never tells anyone to take or skip a medicine", () => {
     const logs = [call(0, { medicine_status: "missed", medicine_answers: [forgot("Amlodipine", "breakfast")] })];
-    for (const reason of brief(input(logs)).reasons) assert.match(reason.say, /\?$/);
+    for (const reason of brief(input(logs)).reasons) assert.match(english(reason.say), /\?$/);
   });
 
   it("shows a missed dose only while it is new or repeated", () => {
@@ -528,7 +528,7 @@ describe("a dose nobody knows about", () => {
     const open = card([call(0, { ...fine, medicine_status: "unknown", medicine_answers: [dose("no answer")] })]);
     assert.deepEqual([open.level, open.nice], ["unknown", null]);
     assert.deepEqual(open.reasons.map(({ kind, title, say }) => [kind, title, say]), [
-      ["open-dose", "We don't know if she took Amlodipine this morning", "Did you take your morning medicine after breakfast?"],
+      ["open-dose", "We don't know if she took Amlodipine this morning", "breakfast-after"],
     ]);
   });
 

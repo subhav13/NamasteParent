@@ -29,6 +29,7 @@ from app import database, languages  # noqa: E402
 from app.db.backends import SQLiteBackend  # noqa: E402
 from app.services import memory_service, post_call, summarize  # noqa: E402
 from app.services.dose_times import SLOTS  # noqa: E402
+from app.services import speech  # noqa: E402
 from app.voice import agent, sarvam_services, spoken as wording  # noqa: E402
 from config import settings  # noqa: E402
 
@@ -42,6 +43,7 @@ async def fake_sarvam() -> FakeSarvam:
     server = FakeSarvam()
     await server.start()
     sarvam_services.STT_URL, sarvam_services.TTS_URL = server.stt_url, server.tts_url
+    speech.TTS_URL = server.tts_url
     settings.SARVAM_LLM_BASE_URL = server.llm_url
     settings.SARVAM_DECISIONS_URL = server.decision_url
     return server

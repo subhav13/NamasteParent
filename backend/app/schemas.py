@@ -266,6 +266,12 @@ class NoteEvidence(BaseModel):
     line: int | None  # of the transcript, counted from 0, always the parent's; None: not found
 
 
+class FamilyLine(BaseModel):
+    """The line of the parent's own that says something for their family."""
+
+    line: int
+
+
 class CallLogResponse(BaseModel):
     id: str
     created_at: datetime
@@ -294,6 +300,7 @@ class CallLogResponse(BaseModel):
     concerns: list[str] = Field(default_factory=list)
     evidence: list[NoteEvidence] = Field(default_factory=list)  # no entry: not checked
     evidence_pending: bool = False  # the check is still running
+    family_line: FamilyLine | None = None
     vitality_score: int | None = None
     mobility_issues: list[str] = Field(default_factory=list)
     fluid_intake_mentioned: str | None = None
@@ -349,3 +356,18 @@ class TranslateRequest(BaseModel):
 
 class Translation(BaseModel):
     translated_text: str
+
+
+class SpeechRequest(BaseModel):
+    # One sentence or two, in a language calls are made in.
+    text: Annotated[str, Field(min_length=1, max_length=300), AfterValidator(_check_not_blank)]
+    language: CallLanguage
+
+
+class TransliterateRequest(BaseModel):
+    text: Annotated[str, Field(min_length=1, max_length=1000), AfterValidator(_check_not_blank)]
+    language: CallLanguage
+
+
+class LatinLetters(BaseModel):
+    text: str

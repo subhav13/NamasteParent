@@ -1,10 +1,5 @@
 {
   "about": "Invented people for the dashboard's demo. No real person, number or prescription. check_calls_live.py holds these calls for real.",
-  "phrases": [
-    "Did you take your evening medicine after dinner?",
-    "How is your knee today? Does it still hurt when you climb stairs?",
-    "I will call you after work. What did you cook today?"
-  ],
   "people": [
     {
       "id": "sunita",

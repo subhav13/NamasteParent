@@ -1,3 +1,5 @@
+import type { SentenceId } from "./sentences";
+
 export type CallStatus = "pending" | "in-progress" | "processing" | "completed" | "failed";
 
 export interface DynamicReschedule {
@@ -94,12 +96,38 @@ export interface CallLog {
   evidence_pending?: boolean;
   /** Only the demo sends this: "hand", or the model that chose the lines. */
   evidence_by?: string | null;
+  /** The line of theirs their family would want to hear, where a check found one. */
+  family_line?: FamilyLine | null;
+  /** Only the demo sends this: who chose that line. */
+  family_line_by?: string | null;
+  /** Only the demo sends this: a first sentence the companion says in this call's recording. */
+  asked?: AskedAloud | null;
   social_isolation_check?: string | null;
   vitality_score?: number | null;
   dynamic_reschedule?: DynamicReschedule | null;
   translation?: NoteTranslation | null;
   /** Only the demo sends this: why an answer in the recording was added by hand. */
   marked_by_hand?: string | null;
+}
+
+/** A line number in the transcript. The words are always read from there. */
+export interface FamilyLine {
+  line: number;
+  /** Only the demo sends these. */
+  english?: string;
+  latin?: string;
+}
+
+/** The companion's own question about a medicine, as a stretch of a recording. */
+export interface AskedAloud {
+  say: SentenceId;
+  tablet: string;
+  text: string;
+  english: string;
+  latin?: string;
+  src: string;
+  from: number;
+  to: number;
 }
 
 /** Where in the call's transcript the parent said a worry of the note. */
@@ -109,6 +137,8 @@ export interface NoteEvidence {
   line: number | null;
   /** Only the demo sends this: our own English for that line. */
   english?: string;
+  /** Only the demo sends this: the line in English letters. */
+  latin?: string;
 }
 
 /** A day the family talked with a parent, and when they last said so. */

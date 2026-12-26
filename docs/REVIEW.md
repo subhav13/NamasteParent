@@ -1649,3 +1649,174 @@ and the test that compares it byte for byte passed.
 - **Proof, on `c2c55fa`:** 1142 backend tests on SQLite and the same 1142 through the D1 client, 247 frontend tests, lint, type check and build, the three `--check`
   scripts, the safety scan, 58 of 58 legs of `verify.py run` with everything restored, and 76 of 76 negative controls, seven of them new.
 - **Still open:** #92 to #96 and #61, all below 5. The real model has not been tried on any of this.
+
+## Review 10: M4 PR 2
+
+- **Commits:** `cf657e9` to `75ea016`, three commits on PR #97.
+- **Result:** 5 to fix, 4 filed as issues, one note added to an older issue, no public-safety problems.
+- **Do not merge before R10-1 to R10-5 are fixed.** All five are small. The first is a wrong sentence that a Kannada speaker sees at once. The
+  second breaks `npm test` when the maintainer follows the pull request's own first instruction.
+- **What is strong:** the last step of the demo now speaks. The type really does refuse a voice for a parent's words, and the line for the family can
+  only be one the parent said.
+- **Product code:** unchanged in this commit.
+- **Independence:** done in a session that did not write this code.
+
+The rule, the columns and the meaning of "probe" are the same as in Review 1. The scores are the reviewer's judgement.
+No Sarvam call was made. The probes ran in a copy without `.env`, against local stand-ins. Sarvam's public documentation was read.
+
+### Findings to fix
+
+| # | File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|---|
+| R10-1 | `frontend/src/lib/first_sentences.json`, `knee-stairs`, `kn-IN` | The Kannada sentence asks "do you still see?" where it should ask about pain, and the card shows it with no caution | 3 | 3 | 9 | FIX |
+| R10-2 | `scripts/check_decisions_live.py`, `quotes` | `--save-quotes` deletes the English under the demo's line for the family, and `npm test` then fails | 4 | 2 | 8 | FIX |
+| R10-3 | `frontend/src/components/translate/TranslateCard.tsx`, `translate`; `CallAboutThis.tsx`, `SayFirst` | A finished translation is held back until its English letters arrive or fail, up to 10 s | 3 | 2 | 6 | FIX |
+| R10-4 | `frontend/src/components/speech/Spoken.tsx`, `showLetters` | When English letters fail, the button disappears without a word and cannot be tried again | 3 | 2 | 6 | FIX |
+| R10-5 | `frontend/src/components/history/HerWords.tsx` | Under a short answer, the question it answers stays in a script the family may not read, so #89 is only half fixed | 3 | 2 | 6 | FIX |
+
+### Evidence and fixes
+
+**R10-1. A sentence that says something else**
+
+- **What it says:** "ನೀವು ಮೆಟ್ಟಿಲು ಹತ್ತೋವಾಗ ಇನ್ನೂ ನೋಡ್ತೀರಾ?" is roughly "when you climb stairs, do you still see?" The word for pain is ನೋವು. The pull request
+  says the ending looks wrong, and keeps it. The reviewer is not a native speaker either.
+- **Why it matters:** the demo offers it as one of two Kannada sentences. In the app, a family that calls in Kannada gets it with no tap, and Bulbul would say it. The
+  translation card warns "Machine translated". The card that tells you what to say first does not.
+- **Not consistent:** the Bengali entry of the same sentence was left out for two wrong letters. This one has a wrong meaning.
+- **Fix:** take the entry out until a Kannada speaker has written it. The app then translates on request, and may get the same words, so also show "Machine translated" on
+  the card for every entry that is not `checked`, and for a live translation.
+- **Test:** no Kannada entry for `knee-stairs` unless its source is `checked`, and the caution on the card.
+
+**R10-2. The run that improves the demo breaks it**
+
+- **Cause:** the family line of `sunita-3` keeps its English beside the line number, because that call has no captions. Saving writes a new object with the number only.
+- **Probe,** with a stand-in for the model that picks the very lines picked by hand:
+
+| | `family_line` of `sunita-3` |
+|---|---|
+| Before | line 1, "I am very happy today. My granddaughter phoned this morning." |
+| After | line 1 |
+
+- **Effect:** the line that shows what a call meant to her is then in Hindi only. `npm test` fails 1 of 255. That test also insists on "picked by hand", so it would fail
+  even with the English kept.
+- **The same cause** removes saved English letters from the quotes, if this is run after `build_first_sentences.py --demo`.
+- **Fix:** keep `english` and `latin` when the line stays the same. When it changes, print that new English is needed. Let the test accept either chooser, as the
+  test for the quotes does.
+- **Test:** `quotes(..., save=True)` with a stand-in, for the same line and for another one.
+
+**R10-3. The translation waits for its decoration**
+
+- **Probe,** with a server that translates at once and never answers for the letters: 5 s later the words were not shown and the button still said "Translating…". The
+  server gives up after 10 s.
+- **Why it matters:** `sarvam_transliterate.py` says that where it fails "nothing else changes". That holds for a quick failure, not for a slow one. This
+  product has never been tried live.
+- **Fix:** show the sentence and its "Hear it" as soon as they are there, and add the letters when they come.
+- **Test:** letters that never arrive, with the sentence shown. A control that waits for them again.
+
+**R10-4. A tap that ends in nothing**
+
+- **Probe,** with a 503 for the letters: after the tap the button was gone, with no message. The same happens with the daily allowance used up, or no connection.
+- **Fix:** leaving the line out is right where nobody asked. Where someone tapped, say why, with the server's own words, and leave the button.
+- **Test:** a refusal, then a second tap that works.
+
+**R10-5. "Yes", in English letters**
+
+- **Probe:** Asha asks "घुटने में दर्द है क्या?" and the parent says "हाँ, है।". The card offers English letters for "हाँ, है।" only. The question, which holds all the
+  meaning, is plain text without a button.
+- **How common:** the question is shown for every answer of five words or fewer. The demo has none of these, so it cannot be seen there.
+- **Also:** the plan says that `Spoken` draws every sentence in a parent's language. This one it does not.
+- **Fix:** one tap writes both in English letters. Asha's question stays marked as hers. The pull request says "Fixes #89", which closes it on merge, so
+  fix this first.
+- **Test:** a short answer, with both lines in English letters.
+
+### Filed as issues
+
+| File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|
+| `frontend/src/components/speech/Spoken.tsx`; `RecordingPlayer.tsx` | Two sounds can play over each other | 2 | 2 | 4 | FILE_ISSUE [#101](https://github.com/subhav13/NamasteParent/issues/101) |
+| `backend/app/services/speech.py`, `speak` | Up to 10 s of waiting after all the sound has arrived, one error not caught, and no test for the time limit | 2 | 2 | 4 | FILE_ISSUE [#98](https://github.com/subhav13/NamasteParent/issues/98) |
+| `frontend/src/lib/first_sentences.json` | English only on Basanti's card after two changes a visitor can make | 2 | 2 | 4 | FILE_ISSUE [#100](https://github.com/subhav13/NamasteParent/issues/100) |
+| `frontend/src/components/speech/Spoken.tsx` | English letters are offered for a line already in them | 2 | 1 | 2 | FILE_ISSUE [#99](https://github.com/subhav13/NamasteParent/issues/99) |
+| `backend/app/services/translation.py`, `charge` | A failed request for speech or letters also uses the allowance | 2 | 1 | 2 | Added to [#40](https://github.com/subhav13/NamasteParent/issues/40) |
+
+The uncaught error in #98 and the note on #40 come from reading the code. #100 is in the pull request's own list of limits. The others were seen with a probe.
+
+### Checked and found sound
+
+- **Transliterate:** the address, the header, the three fields, `od-IN`, `en-IN` as the target and `transliterated_text` match the documentation.
+- **Bulbul:** the messages, the `final` event and the 300 characters fit the documentation (2,500 a message). Sound that is cut short is refused, not played.
+- **Prism:** no limit on the number of questions is documented, so one more in the same request is allowed. A call with no worry now makes a request too, at ₹4 for a million tokens.
+- **Both endpoints:** 401 signed out, 422 for English or a text too long, 429 over the allowance, 503 without a key. Characters are counted before anything is sent. The
+  sound is marked `private, no-store`, and no text is logged or stored.
+- **No voice for a parent's words:** three attempts to give a quote one, with Bulbul, with a clip and with a value that could be either, did not compile.
+- **The clip:** in Chrome, at desktop and phone size, it played from 29.9 s, stopped at 34.4 s and played again. It started 0.9 s after the first tap.
+- **Safari:** a suspicion that the first tap would be silent was wrong. In a macOS web view that blocks sound without a tap, one tap played the clip, also after a wait of 8 s.
+- **One sentence at a time:** letters or sound fetched for one sentence cannot appear under another.
+- **#86:** a mark older than ten minutes is not waited for, and an old mark without a time goes by the time of the call.
+- **The phone:** no sideways scrolling at 360 px on any of the three cards, and no errors in the console.
+
+### The standard for M4
+
+1. **Where would a judge hesitate?** At Sunita, who is open first. Her card has two sentences to say and no way to hear them, and no card in the demo shows English
+   letters. For now only Basanti's card speaks.
+2. **Can a claim be traced?** Yes. "Not yet tried live" is said in the README, in the code and in the demo.
+3. **Can the family now read something false?** The Kannada sentence (R10-1).
+4. **What can be deleted?** Nothing was found.
+
+**Before the demo is shown,** once R10-2 is fixed, the maintainer runs these two, in this order:
+
+1. `python scripts/check_decisions_live.py --save-quotes`
+2. `python scripts/build_first_sentences.py --demo`, 1,815 characters by its own dry run, about ₹4. It gives Sunita her voice, the demo its English letters, and closes #100.
+
+The README's first picture still shows the old card, with the grey button that says "not in the demo". The plan has new pictures in PR 3. If PR 3 slips, take that one again.
+
+### Proof of work
+
+- **CI on `75ea016`:** 6 of 6 checks passed.
+- **Run again for this review,** with no network but this computer: 1172 backend tests on SQLite, 255 frontend tests, lint, type check, build, the three `--check`
+  scripts and the safety scan.
+- **Read, not run again:** the backend tests through the D1 client, `verify.py run` (60 of 60 legs, everything restored) and the negative controls (82 of 82). All are from this commit.
+- **All of these passed with R10-1 to R10-5 in the code.** The stand-ins for the letters answer or fail at once, and the scripts that save the model's lines are not tested.
+- **Are the tests real?** 11 rules were broken in throwaway copies. The closest tests caught 9, and the call pipeline's tests caught one more. The time limit on Bulbul was not
+  caught (#98). An unbroken copy passed first.
+
+### Public safety
+
+No problems found in the range.
+
+- The scan passed on 281 files. A separate search of every added line, the commit messages and the PR text found no keys, account or database IDs, deployed addresses,
+  home folder paths, phone numbers or personal contact details.
+- No billing, payment, WhatsApp or SMS wording, no employer or private project, and no claim about customers or revenue. Commits use GitHub noreply addresses.
+- A script compared the 14 longer values in the local settings files with the range. None is in it. Nor is any of the 6 terms on the private list.
+- `.audit/`, `.env` and the private list are ignored by git. No picture or sound was added.
+
+### Not covered
+
+- The real services: how good the English letters are, which line Prism picks for the family, and how long "Hear it" takes.
+- Whether the other machine translated sentences read well. Only the Kannada one was questioned.
+- A real iPhone or Android phone, a screen reader, real D1, Pages and Piopiy.
+
+### Suggested order
+
+R10-1 and R10-2 first: both are short, and both stand between this PR and the demo. R10-3, R10-4 and R10-5 meet in `Spoken`, so fix them together, and #99 with them.
+
+### Resolution of R10-1 to R10-5
+
+Fixed in `8c5632e` by the session that reviewed, on another model, so it is not an independent check. No Sarvam call was made.
+
+| Finding | What changed | Proof that the fix holds |
+|---|---|---|
+| R10-1 | The Kannada entry is gone and the build script will not refill it. `Spoken` requires every sentence of yours to say who translated it, so a machine's is marked wherever it is drawn. A missing `source` does not build. | `sentences.test.ts`, `test_first_sentences.py`, `spoken.test.ts`, `ui-care-brief`, `ui-languages-and-translate`, a control |
+| R10-2 | `--save-quotes` keeps the English and the letters of a line that stays the same. It says what to write again for one that changed. The demo test accepts either chooser. | two tests in `test_decisions_check.py`, the same line and another one. The first fails without the fix |
+| R10-3 | `inTheirLanguage` returns the translation with its letters still on the way. Both cards use it. | `spoken.test.ts` with letters that never come, `ui-languages-and-translate` with slow ones, a control |
+| R10-4 | One component asks for letters on a tap. A refusal shows the server's words and leaves the button. | `spoken.test.ts`, `ui-languages-and-translate` (refused, then tapped again), two controls |
+| R10-5 | One tap writes the short answer and the question it answered. `Spoken` draws both, and the question stays marked as Asha's. Neither can be given a voice. | `ui-care-brief`, a control. The unit test sees one button and the label, not the tap |
+
+- **Also:** a line already in English letters is not offered them, or sent (#99). The privacy page now names Asha's question among what may be sent.
+- **Choices to know about:**
+  - Letters that nobody asked for and that fail are still left out without a word or a button, as before.
+  - Asha's recorded question on Basanti's card is not marked: she said it that way, and nothing translated it.
+  - A Kannada family gets the knee-and-stairs sentence by live translation, which may give the same words. It is now marked. The demo offers one Kannada sentence, not two.
+- **Proof, on `8c5632e`:** 1174 backend tests on SQLite and the same 1174 through the D1 client, 264 frontend tests, lint and build, the three `--check` scripts, the safety scan,
+  60 of 60 legs of `verify.py run` with everything restored, and 87 of 87 negative controls.
+- **Still open:** #98, #100, #101 and #40, all below 5. The real services have not been tried on any of this.

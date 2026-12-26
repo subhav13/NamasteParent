@@ -879,12 +879,12 @@ def note_evidence(run, api):
         api.control("settings", {"SARVAM_LLM_BASE_URL": f"{api.base}/__verify__/sarvam/llm"})
         parent = api.parent()
 
-        def finished(picks=None, worries=(KNEE, CHEST), **fault) -> dict:
+        def finished(picks=None, worries=(KNEE, CHEST), said=SAID, **fault) -> dict:
             """A call ended as the agent ends it, as the family then reads it."""
             api.control("note", {"concerns": list(worries)})
             api.control("decisions", {"answers": picks or {}, "status": 200, "raw": None, **fault})
             log = api.seed("call_logs", parent_id=parent["id"], status="in-progress")
-            api.control("finalize", {"call_id": log["id"], "parent": parent, "transcript": SAID})
+            api.control("finalize", {"call_id": log["id"], "parent": parent, "transcript": said})
             deadline = time.monotonic() + 20
             while time.monotonic() < deadline:
                 listed = api.call("GET", f"/api/parents/{parent['id']}/logs", headers=auth).json()
@@ -902,12 +902,33 @@ def note_evidence(run, api):
         record.equal("each line is offered with what it answered", first.get("line_1"),
                      'Asked "Seene mein dard to nahi?", the parent said: "ghutne mein kal se dard hai"')
         offered = [list(q["criteria"]) for q in asked()[-1]["questions"].values()] if asked() else []
-        record.equal("only the parent's lines are offered", offered, [["line_1", "line_3", "none"]] * 2)
+        record.equal("only the parent's lines are offered", offered, [["line_1", "line_3", "none"]] * 3)
         record.equal("an unsure answer is not shown as their words",
                      finished({KNEE: ["none", 0.5]})["evidence"][0], {"concern": KNEE, "line": None})
         # Half on one line, a quarter on another: no line has most of it, and they surely said it.
         record.equal("a worry shared between two lines is still theirs",
                      finished({KNEE: ["line_1", 0.5]})["evidence"][0], {"concern": KNEE, "line": 1})
+        record.equal("nothing is shown for the family where none of their lines is for them", log.get("family_line"), None)
+        record.equal("the line for their family is theirs, by number",
+                     finished({"family": ["line_3", 0.9]}).get("family_line"), {"line": 3})
+        record.equal("an unsure answer gives the family no line",
+                     finished({"family": ["line_3", 0.3]}).get("family_line"), None)
+        record.equal("the companion's line is never the one for the family",
+                     finished({"family": ["line_0", 0.9]}).get("family_line"), None)
+        log = finished({"family": ["line_1", 0.9]}, worries=())
+        record.equal("a call with no worry is still asked about the family",
+                     (log.get("family_line"), list(asked()[-1]["questions"])), ({"line": 1}, ["family"]))
+
+        def waiting(minutes: int) -> bool:
+            """Whether a call whose check began this long ago is still waited for."""
+            mark = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
+            log = api.seed("call_logs", parent_id=parent["id"], status="completed",
+                           extracted_data={"concerns": [KNEE], "evidence_pending": mark})
+            listed = api.call("GET", f"/api/parents/{parent['id']}/logs", headers=auth).json()
+            return next(call for call in listed if call["id"] == log["id"])["evidence_pending"]
+
+        record.equal("a check that has just begun is waited for", waiting(2), True)
+        record.equal("a check cut short is not waited for past ten minutes", waiting(11), False)
         for label, fault in (("refused", {"status": 500}), ("malformed", {"raw": "not json"})):
             log = finished(**fault)
             record.equal(f"a {label} answer leaves the note as it was",
@@ -1040,8 +1061,9 @@ def care_truth(run, api, ui):
                            transcript="Assistant: Seene mein dard hai?\nUser: haan ji")
         card.get_by_role("blockquote").first.wait_for()
         record.equal("a bare yes is shown with what was asked, and the question is not put in their mouth",
-                     (card.get_by_text("Asha, our caller, asked: Seene mein dard hai?").count(),
-                      card.get_by_role("blockquote").all_inner_texts()), (1, ["“haan ji”"]))
+                     (card.get_by_text("Asha, our caller, asked:").count(),
+                      card.get_by_text("Seene mein dard hai?", exact=True).count(),
+                      card.get_by_role("blockquote").all_inner_texts()), (1, 1, ["“haan ji”"]))
 
         found = {"concerns": ["knee pain"], "evidence": [{"concern": "knee pain", "line": 1}]}
         missed = {"concerns": ["knee pain"], "evidence": [{"concern": "knee pain", "line": None}]}
@@ -1064,17 +1086,23 @@ def care_brief(run, api, ui):
         _start(api, record)
         ui.fresh()
         parent = api.parent(language="ta-IN", takes_medications=True)
+        stairs, theirs = "trouble climbing stairs", "என் பேத்தி phone பண்ணா."
         for when, worries, summary in (
-            (ago(days=1, hours=1), ["knee pain"], "Knee pain since the morning."),
-            (ago(hours=1), ["knee pain", "a cough"],
+            (ago(days=1, hours=1), ["knee pain", stairs], "Knee pain since the morning."),
+            (ago(hours=1), ["knee pain", "a cough", stairs],
              "Takes Amlodipine 5 mg. Says to ring the neighbour on +91 99999 00002."),
         ):
             api.seed("call_logs", parent_id=parent["id"], status="completed", created_at=when,
-                     summary=summary, extracted_data={"concerns": worries, "breakfast_items": ["idli"]} | (
-                         {"medicine_answers": [{"name": "Amlodipine", "dose": "breakfast", "answer": "no answer"}]}
-                         if "a cough" in worries else {}))
+                     summary=summary, transcript=f"Assistant: எப்படி இருக்கீங்க?\nUser: {theirs}",
+                     extracted_data={"concerns": worries, "breakfast_items": ["idli"]} | (
+                         {"medicine_answers": [{"name": "Amlodipine", "dose": "breakfast", "answer": "no answer"}],
+                          "family_line": {"line": 1}} if "a cough" in worries else {}))
         record.data["db_before"] = api.snapshot()
+        table = json.loads((_REPOSITORY / "frontend/src/lib/first_sentences.json").read_text(encoding="utf-8"))
+        ready = table["knee-stairs"]["ta-IN"]["text"]
         ui.dashboard()
+        # Looked for first: a card that names a sentence the table lacks takes the whole page with it.
+        ui.sees(record, "the first thing to say is ready in their language, from the table", ui.page.get_by_text(ready))
         region = ui.open_parent("Asha")
         card = region.get_by_role("region", name="Call Asha about this")
         ui.sees(record, "two days of the same worry are one reason", card.get_by_text("Knee pain, two days running"))
@@ -1089,8 +1117,38 @@ def care_brief(run, api, ui):
         ui.sees(record, "and the call says which", region.get_by_text("no answer about Amlodipine"))
         record.equal("five days without a call say so, and nothing else",
                      week.get_by_role("row").filter(has_text="no call").count(), 5)
+        ui.sees(record, "beside the English", card.get_by_text(table["knee-stairs"]["en"]))
+        ui.sees(record, "what a machine translated is marked on the card", card.get_by_text("Machine translated."))
         card.get_by_role("button", name="Say it in Tamil").first.click()
-        ui.sees(record, "the first thing to say, in their language", card.locator('p[lang="ta-IN"]'))
+        ui.sees(record, "a sentence the table lacks is translated when asked",
+                card.get_by_text("How have you been since we last spoke?").filter(has_text="தமிழ்"))
+        ui.sees(record, "with its English letters", card.locator('p[lang="ta-Latn"]'))
+        card.get_by_role("button", name="Hear it").first.click()
+        try:
+            card.locator("audio").first.wait_for(timeout=10_000)
+            record.equal("and yours can be heard", api.state()["speeches"][-1]["text"], ready)
+        except Exception as error:
+            record.check("and yours can be heard", False, type(error).__name__)
+        ui.sees(record, "one line of theirs for the family", card.get_by_text(theirs))
+        record.equal("with nothing said about why", card.get_by_text("because you").count(), 0)
+        # A short answer and what she was asked, both written by one tap. The family's line is the last quote.
+        family = card.locator("div.border-l-4").last
+        before = family.locator('p[lang="ta-Latn"]').count()
+        asked_before = len(api.state()["transliterations"])
+        tap = family.get_by_role("button", name="Show in English letters")
+        if tap.count():
+            tap.click()
+        try:
+            family.locator('p[lang="ta-Latn"]').nth(1).wait_for(timeout=10_000)
+        except Exception:
+            pass  # the check below says what there was
+        record.equal("one tap writes a short answer and what she was asked in English letters",
+                     (before, family.locator('p[lang="ta-Latn"]').count(),
+                      sorted(one["input"] for one in api.state()["transliterations"][asked_before:])),
+                     (0, 2, sorted([theirs, "எப்படி இருக்கீங்க?"])))
+        record.equal("and the question is still marked as Asha's",
+                     (family.get_by_text("Asha, our caller, asked:").count(),
+                      family.get_by_role("blockquote").all_inner_texts()), (1, [f"“{theirs}”"]))
 
         card.get_by_role("button", name="We talked today").click()
         ui.sees(record, "a call of your own is counted", card.get_by_text("You talked on 1 day this week. Your aim is 3, with 2 to go."))
@@ -1451,9 +1509,68 @@ def translate(run, api):
         record.data["db_after"] = api.snapshot()
 
 
+SENTENCE = "नमस्ते, आप कैसे हैं?"
+
+
+def speech_and_letters(run, api):
+    """A first sentence, heard and written in English letters: counted, and never stored."""
+    with api.leg(run, "api-speech", LANGUAGES,
+                 [*BACKEND_LIVE, "the Bulbul client over a real socket", "the daily allowance"],
+                 [*BACKEND_MOCKED, "Sarvam's Bulbul and Transliterate endpoints (stand-ins)"]) as record:
+        _start(api, record)
+        auth = api.signed_in()
+
+        def post(path: str, text: str = SENTENCE, language: str = "hi-IN", headers=None) -> httpx.Response:
+            return api.call("POST", f"/api/{path}", json={"text": text, "language": language},
+                            headers=auth if headers is None else headers)
+
+        said = lambda: api.state()["speeches"]
+        written = lambda: api.state()["transliterations"]
+        counted = lambda: sum(row["characters"] for row in api.rows("translation_usage"))
+        heard = post("speech")
+        record.check("a sentence comes back as sound",
+                     heard.status_code == 200 and heard.content[:4] == b"RIFF" and len(heard.content) > 1000,
+                     [heard.status_code, len(heard.content)])
+        record.equal("which is not to be kept", heard.headers.get("cache-control"), "private, no-store")
+        record.equal("its characters are counted", counted(), len(SENTENCE))
+        post("speech", "வணக்கம்", "ta-IN")
+        asked = [(one["text"], one["language_code"]) for one in said()]
+        record.equal("Bulbul is asked for the words, in their language", asked,
+                     [(SENTENCE, "hi-IN"), ("வணக்கம்", "ta-IN")])
+        voices = [one["speaker"] for one in said()]
+        record.check("in the voice that calls them in that language", all(voices) and voices[0] != voices[1], voices)
+
+        before = counted()
+        letters = post("transliterate")
+        record.equal("the same words come back in English letters", letters.json(), {"text": "romanised hi-IN"})
+        record.equal("those are counted too", counted(), before + len(SENTENCE))
+        files = api.state()["files"]
+        record.check("nothing said or written is stored",
+                     bool(files) and not any(SENTENCE.encode() in Path(f).read_bytes() for f in files), len(files))
+
+        asked_so_far = (len(said()), len(written()))
+        record.equal("a long text is not spoken", post("speech", "क" * 301).status_code, 422)
+        record.equal("English is not a language they are called in", post("speech", "Hello", "en-IN").status_code, 422)
+        record.equal("nobody signed out can ask",
+                     [post(path, headers={}).status_code for path in ("speech", "transliterate")], [401, 401])
+        api.control("settings", {"MAX_DAILY_TRANSLATED_CHARS_PER_USER": counted()})
+        record.equal("over the day's allowance both are refused",
+                     [post(path).status_code for path in ("speech", "transliterate")], [429, 429])
+        api.control("settings", {"MAX_DAILY_TRANSLATED_CHARS_PER_USER": 20000, "SARVAM_API_KEY": ""})
+        record.equal("without a key both say so",
+                     [post(path).status_code for path in ("speech", "transliterate")], [503, 503])
+        api.control("settings", {"SARVAM_API_KEY": "verify-sarvam-key"})
+        record.equal("and Sarvam was asked for none of these", (len(said()), len(written())), asked_so_far)
+        api.control("failing", {"speech": True, "letters": 500})
+        failed = [post(path) for path in ("speech", "transliterate")]
+        record.equal("a failure at Sarvam is told plainly",
+                     [(r.status_code, bool(r.json().get("detail"))) for r in failed], [(503, True)] * 2)
+        record.data["db_after"] = api.snapshot()
+
+
 def languages_in_the_browser(run, api, ui):
     with leg(run, "ui-languages-and-translate", LANGUAGES, UI_LIVE,
-             [*UI_MOCKED, "Sarvam's translate endpoint (a stand-in)"]) as record:
+             [*UI_MOCKED, "Sarvam's translate, transliterate and Bulbul endpoints (stand-ins)"]) as record:
         _start(api, record)
         ui.fresh()
         ui.dashboard()
@@ -1478,7 +1595,36 @@ def languages_in_the_browser(run, api, ui):
         page.keyboard.press("Enter")  # the Translate button, by keyboard
         result = card.locator('p[lang="ta-IN"]')
         ui.sees(record, "a sentence is translated, marked as Tamil", result)
+        ui.sees(record, "and written in English letters", card.locator('p[lang="ta-Latn"]'))
+        ui.sees(record, "and says a machine translated it", card.get_by_text("Machine translated."))
+        card.get_by_role("button", name="Hear it").click()
+        heard = "() => { const a = document.querySelector('audio[aria-label=\\'Hear it\\']'); return !!a && a.duration > 0 }"
+        try:
+            page.wait_for_function(heard, timeout=10_000)
+            said = api.state()["speeches"][-1]
+            record.equal("and can be heard, as Bulbul says it in Tamil",
+                         (said["language_code"], said["text"] == result.first.inner_text()), ("ta-IN", True))
+        except Exception as error:
+            record.check("and can be heard, as Bulbul says it in Tamil", False, type(error).__name__)
         ui.shot(record, "translate-card")
+        api.control("failing", {"letters": 500})
+        words.fill("Sleep well")
+        card.get_by_role("button", name="Translate").click()
+        ui.sees(record, "without English letters the sentence is still shown",
+                result.filter(has_text="Sleep well"))
+        record.equal("and that line is left out", card.locator('p[lang="ta-Latn"]').count(), 0)
+        api.control("failing", {"letters": "slow"})
+        words.fill("Come soon")
+        card.get_by_role("button", name="Translate").click()
+        try:  # well within the wait for the letters
+            result.filter(has_text="Come soon").wait_for(timeout=5_000)
+            record.equal("the translation is shown before its English letters",
+                         (card.get_by_role("button", name="Hear it").count(), card.locator('p[lang="ta-Latn"]').count()),
+                         (1, 0))
+        except Exception as error:
+            record.check("the translation is shown before its English letters", False, type(error).__name__)
+        ui.sees(record, "which arrive under it", card.locator('p[lang="ta-Latn"]'))
+        api.control("failing", {"letters": 200})
 
         page.goto(f"{ui.web}/dashboard/settings")
         page.get_by_label("Read check-ins in").select_option("bn-IN")
@@ -1487,7 +1633,9 @@ def languages_in_the_browser(run, api, ui):
         parent = api.rows("parents")[0]
         api.seed("call_logs", parent_id=parent["id"], status="completed", created_at=ago(hours=2),
                  summary="Meera had breakfast and slept well.",
-                 extracted_data={"concerns": ["Knee pain"], "vitality_score": 90})
+                 transcript="Assistant: எப்படி இருக்கீங்க?\nUser: முழங்கால் வலிக்குது.",
+                 extracted_data={"concerns": ["Knee pain"], "vitality_score": 90,
+                                 "evidence": [{"concern": "Knee pain", "line": 1}]})
         page.goto(f"{ui.web}/dashboard")
         region = ui.open_parent("Meera")
         region.get_by_role("button", name="Translate into Bengali").click()
@@ -1499,6 +1647,22 @@ def languages_in_the_browser(run, api, ui):
             has=page.get_by_role("button", name=re.compile(r"^Meera\s*,? view details")))
         ui.sees(record, "the parent's card shows the same words", their_card.locator('p[lang="bn-IN"]'))
         ui.shot(record, "note-in-bengali")
+        theirs = region.locator("figure").filter(has=page.locator("blockquote"))
+        ui.sees(record, "what they said is quoted under the worry", theirs.filter(has_text="முழங்கால்"))
+        record.equal("their words can be read, and never given a voice",
+                     (theirs.count() > 0, theirs.get_by_role("button", name="Hear it").count()), (True, 0))
+        quoted = region.locator("div.border-l-4").filter(has=page.locator("blockquote")).first
+        letters = quoted.get_by_role("button", name="Show in English letters")
+        api.control("failing", {"letters": 503})
+        if letters.count():
+            letters.click()
+        ui.sees(record, "a refusal of their English letters is told",
+                quoted.get_by_role("alert").filter(has_text="Latin letters are not available"))
+        api.control("failing", {"letters": 200})
+        record.equal("and can be tapped again", letters.count(), 1)
+        if letters.count():
+            letters.click()
+        ui.sees(record, "their words in English letters, when asked for", quoted.locator('p[lang="ta-Latn"]'))
         region.get_by_role("button", name="Show original").click()
         record.equal("the original is one click away",
                      (region.locator('p[lang="bn-IN"]').count(),
@@ -1831,6 +1995,22 @@ def _demo_story(ui, record, sounds: list) -> bool:
     ui.sees(record, "the note is read in Hindi", page.locator('main p[lang="hi-IN"]'))
     ui.sees(record, "what to ring about", page.get_by_role("heading", name="Call Basanti about this"))
     ui.sees(record, "names the missed tablet", page.get_by_text("Forgot Amlodipine"))
+    ui.sees(record, "the first thing to say is Asha's own question", page.get_by_text("Asha's own question, from this call"))
+    ui.sees(record, "which is where you ring her", page.get_by_text("This is where you ring her."))
+    record.equal("and nothing says it is not in the demo", page.get_by_text("not in the demo").count(), 0)
+    button("Hear it").click()
+    clip = "document.querySelector('audio[aria-label=\\'Hear it\\']')"
+    try:
+        page.wait_for_function(f"() => {{ const a = {clip}; return !!a && !a.paused && a.currentTime > 30 }}", timeout=15_000)
+        record.check("it plays from where she asks", True, page.evaluate(f"{clip}.currentTime"))
+        page.wait_for_function(f"() => {clip}.paused", timeout=10_000)
+        ended = page.evaluate(f"{clip}.currentTime")
+        record.check("and stops where the question ends", 34 < ended < 36, ended)
+        button("Hear it").click()
+        page.wait_for_function(f"() => !{clip}.paused && {clip}.currentTime < 32", timeout=10_000)
+        record.check("and can be heard again", True)
+    except Exception as error:
+        record.check("it plays from where she asks", False, type(error).__name__)
     ui.shot(record, "demo-story-end")
     page.get_by_role("link", name="Explore the whole dashboard").click()
     ui.sees(record, "and the dashboard is one click away", page.get_by_role("heading", name="Your family"))
@@ -1876,6 +2056,10 @@ def judge_demo(run, api, ui):
         ui.sees(record, "its note can be read in Bengali", region.locator('p[lang="bn-IN"]'))
         ui.shot(record, "demo-note")
 
+        ui.sees(record, "Sunita's first sentence is ready in Hindi, with no tap", region.locator('p[lang="hi-IN"]'))
+        ui.sees(record, "with one line of hers for the family",
+                region.get_by_text("My granddaughter phoned this morning."))
+
         region = ui.open_parent("Basanti")
         calls, medicines = region.locator("li > article"), ("Metformin", "Amlodipine")
         calls.first.wait_for()
@@ -1893,10 +2077,10 @@ def judge_demo(run, api, ui):
                      (calls.count(), [m for m in medicines if m in calls.first.text_content()]),
                      (2, list(medicines)))
         ui.shot(record, "demo-asked-by-name")
-        card = page.get_by_role("form", name="Say it in their language")
+        card = page.get_by_role("region", name="Say it in their language")
         card.get_by_role("group", name="Ready sentences").get_by_role("button").first.click()
-        card.get_by_role("button", name="Translate").click()
         ui.sees(record, "a ready sentence is said in Odia", card.locator('p[lang="or-IN"]'))
+        record.equal("and nothing to type that the demo cannot translate", card.get_by_role("textbox").count(), 0)
         page.set_viewport_size({"width": 360, "height": 780})
         record.check("fits a phone without sideways scrolling",
                      page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),
@@ -1910,6 +2094,6 @@ def judge_demo(run, api, ui):
 
 
 API_LEGS += [older_database_upgrade, choose_languages, translate, prescriptions]
-API_LEGS += [family_calls, note_evidence, dose_answers]
+API_LEGS += [family_calls, note_evidence, dose_answers, speech_and_letters]
 UI_LEGS = [status_today, status_stale, care_brief, care_truth, add_parent, change_schedule, check_in_now,
            register_and_sign_in, languages_in_the_browser, prescription_in_the_browser, judge_demo]
