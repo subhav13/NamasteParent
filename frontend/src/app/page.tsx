@@ -1,10 +1,10 @@
-import { AudioLines, Brain, Ear, FileText, Languages, PhoneCall, Play, Quote } from "lucide-react";
+import { AudioLines, Brain, Ear, FileText, Languages, PhoneCall, Quote } from "lucide-react";
 import Link from "next/link";
 import { Brand } from "@/components/BrandLogo";
-import { CaptionedCall } from "@/components/demo/CaptionedCall";
+import { Moment } from "@/components/demo/Moment";
+import { OnePlayer, StoryActions } from "@/components/demo/StoryActions";
 import { styles } from "@/components/ui/styles";
-
-const REPOSITORY_URL = "https://github.com/subhav13/NamasteParent";
+import { HAS_SERVER, REPOSITORY_URL, RUN_YOUR_OWN } from "@/lib/hosting";
 
 // One trip round: what each step leaves for the next.
 const LOOP = [
@@ -28,43 +28,44 @@ const STACK = [
 export default function LandingPage() {
   return (
     <div className="mx-auto max-w-4xl px-4 pb-12">
-      <header className="flex flex-wrap items-center justify-between gap-2 py-4">
+      <header className="flex flex-wrap items-center justify-between gap-2 py-3">
         <Brand />
-        <Link href="/login" className={styles.secondary}>
-          Sign in
-        </Link>
+        {HAS_SERVER ? (
+          <Link href="/login" className={styles.secondary}>
+            Sign in
+          </Link>
+        ) : (
+          <a href={RUN_YOUR_OWN} className={styles.secondary}>
+            Run your own copy
+          </a>
+        )}
       </header>
       <main className="space-y-16">
-        <section className="py-10 text-center">
-          <p className="text-sm font-extrabold uppercase tracking-widest text-brand-amber">Call family more</p>
-          <h1 className="mt-3 text-4xl font-extrabold tracking-tight text-brand-navy sm:text-5xl">
+        <section className="space-y-5 py-4 text-center sm:py-10">
+          <h1 className="text-3xl font-extrabold tracking-tight text-brand-navy sm:text-5xl">
             Know when to call home, and what to ask.
           </h1>
-          <p className="mx-auto mt-4 max-w-xl text-lg text-slate-700">
+          {/* The first step of the demo, so that the first sound is one tap from here. */}
+          <OnePlayer className="mx-auto max-w-xl space-y-3 text-left">
+            <Moment intro="Asha, an AI, rang Basanti, 70, in Odia, for her daughter. Both are invented." onward="/demo#how" />
+            <div className="flex flex-wrap justify-center gap-2">
+              <StoryActions />
+            </div>
+          </OnePlayer>
+          <p className="mx-auto max-w-xl text-lg text-slate-700">
             A friendly AI companion phones your parent for a short daily chat in their own language, one of 10
             Indian languages, and leaves you a check-in note in yours, so your own call starts with something real.
           </p>
-          <div className="mt-6 flex flex-wrap justify-center gap-3">
-            <Link href="/demo" className={styles.primary}>
-              <Play size={16} aria-hidden="true" /> Try the live demo
-            </Link>
-            <Link href="/login" className={styles.secondary}>
-              Get started
-            </Link>
+          <div className="flex flex-wrap justify-center gap-3">
+            {HAS_SERVER && (
+              <Link href="/login" className={styles.secondary}>
+                Get started
+              </Link>
+            )}
             <a href={REPOSITORY_URL} className={styles.secondary}>
               View the code on GitHub
             </a>
           </div>
-          <p className="mt-3 text-sm text-slate-600">No account needed. The demo is a two-minute story, then the whole dashboard.</p>
-        </section>
-
-        <section aria-labelledby="hear" className={`${styles.card} mx-auto max-w-xl space-y-3`}>
-          <h2 id="hear" className="text-2xl font-extrabold text-brand-navy">Hear a call</h2>
-          <p className="text-sm text-slate-700">
-            Asha rings Basanti in Odia and asks about the two medicines her daughter confirmed from the doctor&apos;s
-            paper. One was missed.
-          </p>
-          <CaptionedCall callKey="basanti-1" label="Play the call, with captions" />
         </section>
 
         <section aria-labelledby="how">

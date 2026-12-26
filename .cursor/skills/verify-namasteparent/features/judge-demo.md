@@ -4,11 +4,25 @@ The shipped dashboard with three invented people, answered from recorded data in
 
 ## Sub-features
 
-- The landing page plays a captioned call in one click, and downloads no sound or words before that.
-- "Try the live demo" on the landing and sign-in pages; `/demo` opens a story in six steps (`lib/demo/story.ts`): yesterday's note, the prescription, the visitor's own confirmation, what Asha will then be told (`lib/nextCall.ts`, checked against the server's `CallPlan`), the recorded call with how it works and the slips caught, and the card to ring about.
+- The landing page is the demo's first step: one tap plays 22 seconds of Basanti's call (a cut of the recording,
+  `moment.json`, made by `scripts/cut_moment.py`) and shows who is at work while it plays. No sound or words are
+  downloaded before the tap.
+- On a small screen the page follows the call down (`lib/demo/follow.ts`), until the visitor scrolls for themselves.
+- The call is older than the sentence check: the timeline gives the pause to the model, and the check's verdict as
+  today's. "What if it says the wrong thing?" swaps in a real slip and shows the check replace it, as text.
+- Everything folded is a `ui/Disclosure`, which has an arrow; a test fails on a `details` anywhere else.
+- Before 9:45 the demo's clock (`lib/demo/clock.ts`) stands a minute after the story's call, so that the card and
+  Asha's recorded question name the same morning.
+- `/demo` is the story in four steps (`lib/demo/story.ts`): the moment, how she knew (the prescription and your
+  confirmation), what reached Ananya (the note), and your turn (the card). "Play the whole call" and "Go to the
+  dashboard" are on every step.
+- One function (`lib/demo/fits.ts`) says whether what was confirmed fits the recorded call. Where it does not,
+  the call is left out of the dashboard, and both the story and the Medicines tab offer "Use both, as recorded".
+- `src/lib/budget.test.ts` draws every step, counts words and sound by both ways in (the landing page and
+  `/demo`), and fails above 120 s or when more than 40 words come before the first play button. CI runs it.
+- A build without `NEXT_PUBLIC_API_URL` offers "Run your own copy" and no sign-in.
 - Every request of the dashboard is answered by `demoFetch`; one it does not know fails instead of reaching a server.
 - Whole calls to listen to, notes in 11 languages, a sample prescription, ready sentences from the table of 25.
-- Basanti's missed tablet is asked in Asha's own voice, a stretch of the recording; Sunita's card has one line of hers for the family, picked by hand.
 - What it cannot do (adding, uploading) says so. Where a number would be dialled, it says that this is where you ring.
 - A story in order: a call marked `needs` is shown once that document is confirmed.
 
@@ -22,7 +36,8 @@ python $V drive judge-demo
 
 | Leg | Path |
 | --- | --- |
-| `ui-judge-demo` | On a 360 px phone: a call played on the landing page, the six steps by keyboard, a medicine switched off and on again, the note in Hindi. Asha's question heard from where she asks to where she stops, and again. Then the dashboard from a fresh load: a call played, a note in Bengali, no medicine named until the prescription is confirmed, then the call that asks, a sentence in Odia, exit |
+| `ui-judge-demo` | The CI budget test and `build_demo_trace.py --check`. On a 360 px phone: the moment played on the landing page to the note, a slip swapped in, "For engineers", the whole call, then the four steps. The moment on four screens at once (360×780 and 1280×720, by both ways in): the reply's English and the note are on screen with no scrolling, and a visitor who scrolled is left alone. Step 4 at seven in the morning. A medicine is left out and neither step 4 nor the dashboard blames it, then both are taken up as recorded, the note in Hindi, Asha's question heard from where she asks to where she stops, "We talked today". Then the dashboard from a fresh load: a call played, a note in Bengali, no medicine named until the prescription is confirmed, then the call that asks, a sentence in Odia, exit |
+| `ui-no-server` | A second export built with no server address, served like Pages: no "Sign in" or "Get started", no sign-in form, and the demo still opens |
 
 ## Gotchas
 

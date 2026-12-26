@@ -54,6 +54,8 @@ interface Props {
   readClock: () => void;
   /** The goal is kept with the parent, so the parent has changed. */
   onGoalChanged: () => void;
+  /** In the demo's last step: the first reason and your own call, and nothing to set or send. */
+  spotlight?: boolean;
 }
 
 const THEM: Record<string, string> = { female: "her", male: "him" };
@@ -68,7 +70,8 @@ interface ReasonProps {
 }
 
 /** One card: what to ring about, the first thing to say, and whether you have rung. */
-export function CallAboutThis({ parent, logs, historyFailed, reminders, now, readClock, onGoalChanged }: Props) {
+export function CallAboutThis(props: Props) {
+  const { parent, logs, historyFailed, reminders, now, readClock, onGoalChanged, spotlight = false } = props;
   const inDemo = useDemo();
   const zone = parent.timezone || DEFAULT_TIME_ZONE;
   const today = careDay(new Date(now), zone);
@@ -144,11 +147,11 @@ export function CallAboutThis({ parent, logs, historyFailed, reminders, now, rea
           {note}
         </p>
       ))}
-      {card.nice && <p className="rounded-xl bg-brand-cream p-3 text-sm text-slate-800">Something nice to ask about: {card.nice}.</p>}
+      {card.nice && !spotlight && <p className="rounded-xl bg-brand-cream p-3 text-sm text-slate-800">Something nice to ask about: {card.nice}.</p>}
 
       {card.reasons.length > 0 && (
         <ol className="space-y-3">
-          {card.reasons.map((reason) => (
+          {card.reasons.slice(0, spotlight ? 1 : undefined).map((reason) => (
             <ReasonItem
               key={`${reason.kind} ${reason.title}`}
               reason={reason}
@@ -206,37 +209,41 @@ export function CallAboutThis({ parent, logs, historyFailed, reminders, now, rea
             <p aria-live="polite" className="font-semibold">
               {weeklyCount(lately.length, family.goal)}
             </p>
-            <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
-              Aim
-              <select
-                className={`${styles.input} !w-auto !text-sm`}
-                value={family.goal}
-                disabled={inDemo || saving}
-                onChange={(event) => {
-                  const goal = Number(event.target.value);
-                  void keep(api.updateParent(parent.id, { weekly_call_goal: goal }).then(() => api.familyCalls(parent.id))).then(onGoalChanged);
-                }}
-              >
-                {[1, 2, 3, 4, 5, 6, 7].map((days) => (
-                  <option key={days} value={days}>
-                    {days} a week
-                  </option>
-                ))}
-              </select>
-            </label>
+            {!spotlight && (
+              <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
+                Aim
+                <select
+                  className={`${styles.input} !w-auto !text-sm`}
+                  value={family.goal}
+                  disabled={inDemo || saving}
+                  onChange={(event) => {
+                    const goal = Number(event.target.value);
+                    void keep(api.updateParent(parent.id, { weekly_call_goal: goal }).then(() => api.familyCalls(parent.id))).then(onGoalChanged);
+                  }}
+                >
+                  {[1, 2, 3, 4, 5, 6, 7].map((days) => (
+                    <option key={days} value={days}>
+                      {days} a week
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
         )}
-        <p className="text-xs text-slate-500">
-          Only your own calls count, once a day. {inDemo && talks.some(({ day }) => day < today) && "The earlier one is part of the demo's story."}
-        </p>
-        {theirLine && (
+        {!spotlight && (
+          <p className="text-xs text-slate-500">
+            Only your own calls count, once a day. {inDemo && talks.some(({ day }) => day < today) && "The earlier one is part of the demo's story."}
+          </p>
+        )}
+        {theirLine && !spotlight && (
           // Their sentence and its day, and nothing about why they said it.
           <HerWords quote={theirLine} name={parent.name} language={parent.language} day={dayName(theirLine.day, today)} />
         )}
         {failure && <ErrorNote message={failure} />}
       </div>
 
-      {logs && (
+      {logs && !spotlight && (
         <CareNote parent={parent} brief={card} week={week} reminders={reminders} logs={logs} rang={lately.length} today={today} />
       )}
     </section>
@@ -294,7 +301,7 @@ function SayFirst({ reason, language, asked }: { reason: Reason; language: strin
       <>
         <p className="break-words text-sm font-semibold text-slate-900">{asked.english}</p>
         <Spoken whose="yours" source="asha" text={text} language={language} latin={latin} voice={{ kind: "clip", src, from, to }} className={THEIR_SENTENCE} />
-        <p className="text-xs text-slate-600">Asha&apos;s own question, from this call. The English is ours.</p>
+        <p className="text-xs text-slate-600">Asha&apos;s own question. The English is ours.</p>
       </>
     );
   }

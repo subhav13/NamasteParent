@@ -5,13 +5,14 @@ import { useRef, useState } from "react";
 import type { CaptionedRecording } from "@/lib/demo/captions";
 import { htmlLang } from "@/lib/translation";
 import { ErrorNote } from "../ui/Feedback";
+import { Disclosure } from "../ui/Disclosure";
 import { styles } from "../ui/styles";
 
 /**
  * A recorded call with each turn shown as it is heard. Nothing is downloaded, sound or words,
  * until the visitor presses play.
  */
-export function CaptionedCall({ callKey, label }: { callKey: string; label: string }) {
+export function CaptionedCall({ callKey, label, compact = false }: { callKey: string; label: string; compact?: boolean }) {
   const audio = useRef<HTMLAudioElement>(null);
   const [recording, setRecording] = useState<CaptionedRecording | null>(null);
   const [current, setCurrent] = useState(0);
@@ -46,9 +47,10 @@ export function CaptionedCall({ callKey, label }: { callKey: string; label: stri
   const line = lines[current];
 
   return (
-    <div className="space-y-3">
+    // Compact, it is a button in a row of others until it is pressed.
+    <div className={compact && !started ? "contents" : "w-full space-y-3"}>
       {!started && (
-        <button type="button" className={`${styles.primary} w-full`} onClick={start}>
+        <button type="button" className={compact ? styles.beside : `${styles.primary} w-full`} onClick={start}>
           <Play size={18} aria-hidden="true" /> {label}
         </button>
       )}
@@ -70,10 +72,7 @@ export function CaptionedCall({ callKey, label }: { callKey: string; label: stri
             <p lang={lang} className="mt-1 break-words text-lg font-semibold text-slate-900">{line.said}</p>
             <p className="mt-1 break-words text-sm text-slate-700">{line.english}</p>
           </figure>
-          <details className="rounded-2xl border border-slate-200">
-            <summary className="flex min-h-11 cursor-pointer items-center px-3 text-sm font-bold text-brand-navy">
-              All {lines.length} turns. Pick one to hear it.
-            </summary>
+          <Disclosure summary={`All ${lines.length} turns. Pick one to hear it.`} className="rounded-2xl border border-slate-200" summaryClassName="px-3">
             <ol className="space-y-1 p-2">
               {lines.map((turn, index) => (
                 <li key={turn.start}>
@@ -90,7 +89,7 @@ export function CaptionedCall({ callKey, label }: { callKey: string; label: stri
                 </li>
               ))}
             </ol>
-          </details>
+          </Disclosure>
           <p className="text-xs text-slate-500">
             {recording!.name} is invented: a computer voice spoke that side. The English under each turn is our own, not Sarvam&apos;s, and no fluent speaker has checked it.
           </p>

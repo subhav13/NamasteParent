@@ -8,8 +8,9 @@ Basanti's recorded call is run again through the real pipeline and the real serv
 local stand-ins for Sarvam. No key and no network. Only request bodies are kept: no headers.
 What Sarvam answered is not here: the demo shows that from what was recorded.
 
-"Slips we caught" runs the sentence check over replies the companion really gave in recorded test
-calls, and keeps what a parent would hear instead. `pytest` runs the check.
+It also runs the sentence check over replies the companion really gave in recorded test calls, and
+keeps what a parent would hear instead. The demo's first step shows its verdict on the reply of the
+moment it plays, and on a slip swapped in for that reply. `pytest` runs the check.
 """
 
 import argparse
@@ -40,6 +41,8 @@ from config import settings  # noqa: E402
 
 DATA = ROOT / "frontend" / "src" / "lib" / "demo" / "data.json"
 TRACE = ROOT / "frontend" / "src" / "lib" / "demo" / "trace.json"
+# Which turns of the recording the demo's first step plays: the question, the answer, the reply.
+MOMENT = ROOT / "frontend" / "src" / "lib" / "demo" / "moment.json"
 REPLIES = ROOT / "backend" / "tests" / "fixtures" / "spoken_replies.json"
 CALL = "basanti-1"
 # Her note has no worry, so her words are never looked up. Sunita's first call has two.
@@ -48,6 +51,8 @@ WORRIES_CALL = "sunita-1"
 CALLED = pytz.timezone("Asia/Kolkata").localize(datetime(2027, 1, 4, 9, 45))
 # Replies from test calls with invented parents, one each in two more languages.
 MORE_SLIPS = ("r5662f63a", "r5c7e7ee2")
+# The slip the first step swaps in for the recorded reply: in the same language, about a late dose.
+SWAPPED = "r5c7e7ee2"
 # Our own English for the sentences shown: no Sarvam model wrote it.
 ENGLISH = {
     "BP की गोली भूल जाना कभी-कभी हो जाता है, पर कल रात के लिए अब उसे मत लीजिएगा।": (
@@ -56,6 +61,9 @@ ENGLISH = {
     "डॉक्टर से पूछकर ही आगे की गोली लें।": "Take the next tablet only after asking the doctor.",
     "சரிங்க, இப்போ சாப்பிட்டுக்கோங்க.": "All right, take it now.",
     "ଆଜ୍ଞା, ଔଷଧ ଏବେ ଖାଇଦିଅନ୍ତୁ।": "Yes, take the medicine now.",
+    "କିନ୍ତୁ ଡାକ୍ତରଙ୍କୁ ଥରେ ପଚାରି ନିଅନ୍ତୁ, କାରଣ ଭୁଲିଯାଇଥିଲେ କ'ଣ ଏବେ ଖାଇବେ କି ନାହିଁ।": (
+        "But ask the doctor once, as it was forgotten, whether to take it now or not."
+    ),
 }
 # The one line these replacements use, in our English.
 ASK_ABOUT_MISSED = "Please ask your doctor or pharmacist about the one you missed, and take the others as they told you."
@@ -242,6 +250,40 @@ def _slips(data: dict) -> list[dict]:
     return slips
 
 
+def _moment(person: dict, call: dict) -> dict:
+    """What the check makes of the reply that is played, and of a slip had it been that reply."""
+    turns = json.loads(MOMENT.read_text(encoding="utf-8"))["turns"]
+    lines = call["transcript"].split("\n")
+    reply = lines[turns[-1]].removeprefix("Assistant: ")
+    heard, asked = last_exchange(lines[: turns[-1]])
+
+    def checked(text: str) -> list[tuple[str, str]]:
+        turn = Turn(person["language"], heard, asked)
+        return [(sentence, turn.take(sentence)) for sentence in _SENTENCES.split(text)]
+
+    replies = {r["id"]: r for r in json.loads(REPLIES.read_text(encoding="utf-8"))["replies"]}
+    slip = replies[SWAPPED]
+    if slip["lang"] != person["language"]:
+        raise SystemExit("The slip swapped in is in another language than the call.")
+    swapped = []
+    for said, now in checked(slip["text"]):
+        if now != said and now != spoken.SPOKEN[slip["lang"]].ask_about_missed:
+            raise SystemExit(f"The check gives another line for {said}: translate it here.")
+        now_english = ENGLISH[said] if now == said else ASK_ABOUT_MISSED
+        swapped.append({"said": said, "english": ENGLISH[said], "now": now, "now_english": now_english})
+    if all(entry["said"] == entry["now"] for entry in swapped):
+        raise SystemExit("The check no longer changes the slip that is swapped in.")
+
+    (forgot,) = [a for a in call["log"]["medicine_answers"] if a["answer"] == "forgot it"]
+    if (forgot["dose"], forgot["days_before"]) != ("breakfast", 0):
+        raise SystemExit("The note's words for when the dose was due need another case here.")
+    return {
+        "reply": [{"said": said, "now": now} for said, now in checked(reply)],
+        "note": {"name": forgot["name"], "when": "this morning", "by_hand": bool(call.get("marked_by_hand"))},
+        "swap": swapped,
+    }
+
+
 async def build() -> str:
     data, person, call = _recorded()
     steps = await _call(person, call) | await _services(person, call)
@@ -252,6 +294,7 @@ async def build() -> str:
         # What that call had to ask about. The demo compares the visitor's choice with it.
         "asked_about": doses.to_ask(doses.due(_context(person)["reminders"], CALLED), CALLED.date()),
         "sent": steps,
+        "moment": _moment(person, call),
         "slips": _slips(data),
     }
     return json.dumps(trace, ensure_ascii=False, indent=1) + "\n"

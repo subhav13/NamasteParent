@@ -8,6 +8,7 @@ import { htmlLang, noteView } from "@/lib/translation";
 import type { CallLog, NoteTranslation, Parent } from "@/lib/types";
 import { useAttempt } from "@/lib/useAttempt";
 import { ErrorNote } from "../ui/Feedback";
+import { Disclosure } from "../ui/Disclosure";
 import { Field } from "../ui/Field";
 import { styles } from "../ui/styles";
 import { HerWords } from "./HerWords";
@@ -84,8 +85,7 @@ export function CallNote({ parent, log, readingLanguage, onTranslated }: Props) 
         </button>
       )}
       {state.status === "failed" && <ErrorNote message={state.message} onRetry={state.canRetry ? () => translate(asked) : undefined} />}
-      <details>
-        <summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold text-brand-navy">Read in…</summary>
+      <Disclosure summary="Read in…">
         <div className="flex flex-wrap items-end gap-2">
           <Field label="Language">
             {(control) => (
@@ -102,7 +102,7 @@ export function CallNote({ parent, log, readingLanguage, onTranslated }: Props) 
             {loading ? "Translating…" : "Translate"}
           </button>
         </div>
-      </details>
+      </Disclosure>
     </div>
   );
 }

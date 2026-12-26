@@ -52,7 +52,7 @@ export function DemoBanner({ inStory = false }: { inStory?: boolean }) {
               Ours, and labelled where they appear: the English under each recorded turn (no Sarvam model wrote it,
               and no fluent speaker has checked it), the answers about each dose in two calls made before the app
               saved them,{QUOTES_BY_HAND && " the lines quoted from the calls (the model that picks them has not been run),"}{" "}
-              and the days the family already rang. The requests under &quot;How it works&quot; were captured from the
+              and the days the family already rang. The requests under &quot;For engineers&quot; were captured from the
               code with stand-ins for Sarvam.
             </p>
             <p>

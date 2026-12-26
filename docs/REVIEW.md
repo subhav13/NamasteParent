@@ -1820,3 +1820,181 @@ Fixed in `8c5632e` by the session that reviewed, on another model, so it is not 
 - **Proof, on `8c5632e`:** 1174 backend tests on SQLite and the same 1174 through the D1 client, 264 frontend tests, lint and build, the three `--check` scripts, the safety scan,
   60 of 60 legs of `verify.py run` with everything restored, and 87 of 87 negative controls.
 - **Still open:** #98, #100, #101 and #40, all below 5. The real services have not been tried on any of this.
+
+## Review 11: M4 PR 3
+
+- **Commits:** `054a825` and `ddd3421`, two commits on PR #102.
+- **Result:** 5 to fix, 3 filed as issues, no public-safety problems.
+- **Do not merge before R11-1 to R11-5 are fixed.** All five are small, and all five are on the two minutes a judge sees. On a phone, the first one hides the
+  moment the whole demo is built around. The second is a claim about the recording that is not true.
+- **What is strong:** one tap, and Sarvam speaks. The slip that is swapped in shows the safety work better than a page of text did, and #73 is fixed at its cause.
+- **Product code:** unchanged in this commit.
+- **Independence:** none. This was done in the session that wrote the code, on another model. The plan asks for a fresh reviewer, so its stopwatch question is still open.
+
+The rule, the columns and the meaning of "probe" are the same as in Review 1. The scores are the reviewer's judgement.
+No Sarvam call was made. The probes ran on a copy of `ddd3421`, built and served on this computer.
+
+### Findings to fix
+
+| # | File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|---|
+| R11-1 | `frontend/src/components/demo/InsideTheCall.tsx`; `Moment.tsx` | The missed dose drops into the note below the edge of the screen, on phones and on a small laptop | 8 | 3 | 24 | FIX |
+| R11-2 | `frontend/src/components/demo/InsideTheCall.tsx`, "Sarvam 105B decides" | It says the sentence check passed in a pause of the recording. The recording is older than the check. | 8 | 3 | 24 | FIX |
+| R11-3 | `frontend/src/lib/budget.test.ts`; `README.md` | "About 114 seconds: every word on screen" leaves out words, and the test does not measure the route the README describes | 5 | 2 | 10 | FIX |
+| R11-4 | `frontend/src/components/brief/CallAboutThis.tsx`, `SayFirst` | Before 9:45 in the morning in India, step 4 says the tablet was forgotten yesterday and has you ask about this morning | 3 | 2 | 6 | FIX |
+| R11-5 | `frontend/src/components/demo/InsideTheCall.tsx`, "For engineers" | The only way to the requests and the code looks like an empty box | 3 | 2 | 6 | FIX |
+
+### Evidence and fixes
+
+**R11-1. The payoff is off the screen**
+
+- **Probe:** the moment played to its end with nobody scrolling. This is where "Amlodipine, this morning: forgot" was, in pixels from the top:
+
+| Screen | Landing page | `/demo` |
+|---|---|---|
+| 360 × 780 | 952, off the screen | 1067, off the screen |
+| 390 × 844 | 908, off the screen | 999, off the screen |
+| 430 × 932 | 884, cut off | 975, off the screen |
+| 1280 × 720 | 800, off the screen | 779, off the screen |
+| 1440 × 900 and larger | visible | visible |
+
+- **Also:** on the 360 px phone, the English under Asha's reply is below the edge while she says it. In WebKit at 390 × 664 the note was off the screen too.
+- **Why it matters:** the plan's sentence for this step is "drops into the note". A judge on a phone hears the sound stop and sees nothing happen.
+- **Why nothing caught it:** the leg waits for the text to be drawn, not to be on the screen.
+- **Fix:** keep what is happening in view, for example by folding finished turns to one line, or by scrolling to the new one. If it scrolls, leave a visitor who has scrolled
+  alone, and respect reduced motion.
+- **Test:** the leg checks that the note is inside the window at 360 × 780 and 1280 × 720 with no scrolling of its own. A control that takes the fix out.
+
+**R11-2. A check that was not there**
+
+- **What it says:** "Sentence check passed, in a 1.5 s pause."
+- **What happened:** the call was recorded on 25 December (`b614424`). The sentence check was written the next morning (`716d8de`). The README's known limits say so: "The
+  demo's calls were recorded before the check".
+- **With the slip swapped in** it says "stopped 1 sentence, in a 1.5 s pause". That slip was never in this call, so the pause has nothing to do with it.
+- **What is true:** the pause is real, and `build_demo_trace.py --check` does run today's check on these sentences. Only the wording joins the two.
+- **Fix:** give the pause to the model. Say that the verdict is today's check on a call recorded before it, and leave the pause out when the slip is shown.
+- **Test:** the leg reads both sentences. It fails if the verdict and the pause are joined again.
+
+**R11-3. What 114 seconds leaves out**
+
+- **The method,** 238 words a minute plus 26.1 s of sound, is the README's own. The test draws `/demo`. The README and the pull request say that the landing page is step 1.
+
+| Route | Words | Time |
+|---|---|---|
+| `/demo`, as the test measures it | 348 | 114 s |
+| From the landing page, read as far as "How did she know?" | 361 | 117 s |
+| From the landing page, with the rest of its first section | 424 | 133 s |
+
+- **The prescription** holds about 55 more words, 14 s, and the step says "Look at the paper". They are not counted, so "every word on screen" is not true on any route.
+- **Probe:** 80 words added to the landing page after the play button. All the closest tests passed.
+- **Fix:** measure both routes and quote the longer one. Say what is not counted (the picture, and what comes after the way on), or count it and cut words. The limit stays at 120.
+- **Test:** the landing route in `budget.test.ts`. A control that adds a paragraph above "How did she know?" on the landing page.
+
+**R11-4. Yesterday's tablet, this morning's question**
+
+- **Probe,** with the browser's clock set to three times in India:
+
+| Time | The reason | The first thing to say |
+|---|---|---|
+| 14:00 | Forgot Amlodipine this morning | "... after breakfast this morning?" |
+| 07:00 | Forgot Amlodipine **yesterday** morning | "... after breakfast **this** morning?" |
+| 00:30 | Forgot Amlodipine this morning | "... after breakfast this morning?" |
+
+- **Cause:** the recorded call is moved to yesterday until 9:45. Asha's recorded words stay as they are. The card has done this since PR 2, but it is now the end of the story.
+- **Why it matters:** this is the sentence the demo asks a judge to remember, and before 9:45 it asks about the wrong day.
+- **Fix:** offer Asha's own question only on the day it was asked, or keep the call on the visitor's day in the demo. Whatever takes its place still needs Odia to read, because
+  nothing ends in an apology.
+- **Test:** the card at 07:00, in a test with a fixed clock.
+
+**R11-5. A door that looks like a wall**
+
+- **Seen:** the box says "For engineers" and nothing else. There is no arrow, and no word that it opens. The style of the line removes the browser's own mark.
+- **Why it matters:** the requests, what happens when each product fails, and the links to the code are behind it. For a judge of technical depth this is the best page in the
+  demo, and it used to be in the open.
+- **Fix:** an arrow that turns, and a few words on what is inside, such as "For engineers: the requests, the failures, the code".
+- **Also:** the same style hides the mark on "The request our code sends" and "All 9 turns".
+
+### Filed as issues
+
+| File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|
+| `frontend/src/components/demo/StoryActions.tsx` | "Go to the dashboard" opened in a new tab shows the sign-in page | 2 | 2 | 4 | FILE_ISSUE [#104](https://github.com/subhav13/NamasteParent/issues/104) |
+| `frontend/src/components/prescriptions/Medicines.tsx` | A signed-in family downloads the demo's data, 10 KB more than on `main` | 4 | 1 | 4 | FILE_ISSUE [#103](https://github.com/subhav13/NamasteParent/issues/103) |
+| `frontend/src/components/demo/Story.tsx` | The browser's Back button leaves the story. It did before this PR too. | 3 | 1 | 3 | FILE_ISSUE [#105](https://github.com/subhav13/NamasteParent/issues/105) |
+
+All three were seen with a probe. #101 (two sounds at once) no longer happens in the story or on the landing page. It is still open for the dashboard.
+
+### Checked and found sound
+
+- **The sound is the recording:** the 21.6 s cut matches the same stretch of the whole call (correlation 0.9988).
+- **The first tap:** one tap played the moment in Chrome and in WebKit. In WebKit it started after 1.4 s. Nothing is downloaded before the tap, and there were no errors in the console.
+- **The slip is real:** the check, run again on it, stops "Yes, take the medicine now". It has no button to hear it.
+- **#73:** all 21 single changes a visitor can make in step 2 to the time of one medicine were tried. The call was kept only where it would have asked the same.
+- **#24:** a build without a server offers no sign-in form. The issue suggested failing the build. The plan chose this instead, and the README says so.
+- **Word limits:** no more than 40 words come before the first play button, on the landing page and on `/demo`.
+- **The pull request's own list of limits** is correct: the higher word counts for steps 1 and 4, the calculated time, and what was not tried.
+
+### The standard for M4
+
+1. **Where would a judge hesitate?** On a phone, when the sound stops and nothing seems to have happened (R11-1).
+2. **Can a claim be traced?** All but two: the check in the pause (R11-2) and "every word on screen" (R11-3).
+3. **Can the family now read something false?** No. In the demo, a visitor before 9:45 is given a question about the wrong day (R11-4).
+4. **What can be deleted?** The last line of the landing page's first section, "No account needed...", repeats what the visitor has just done. It would help R11-3.
+5. **After two minutes, what did you remember?** This needs a person with the sound on who has not seen it before. It has not been asked.
+
+### Proof of work
+
+- **CI on `ddd3421`:** 6 of 6 checks passed.
+- **Run again for this review:** two builds, `rebuild_demo.py --check`, `build_demo_trace.py --check`, the safety scan, and the budget, story and demo tests.
+- **Read, not run again,** all from this commit: 1174 backend tests on SQLite and the same 1174 through the D1 client, 268 frontend tests, and `verify.py run` (61 of 61 legs,
+  everything restored).
+- **Negative controls:** 92 of 93 in one full run on `ddd3421`. In the other one, "the browser quotes whatever line it is given", Chrome did not start while this review's own
+  probes were loading the computer. Run again alone on the same commit, it was caught by the check it names. The first full run, on `054a825`, caught 91. The two it missed proved
+  nothing, and `ddd3421` repaired them.
+- **All of these passed with R11-1 to R11-5 in the code.** They check that words are drawn. They do not check where on the screen, or whether a sentence about the past is true.
+- **Are the tests real?** Five rules were broken in throwaway copies and only the three closest unit tests were run. They caught one: a fit that is always yes. They missed the
+  80 extra words (R11-3), two sounds at once, the preview dated a day late, and step 4 without its explanation. The browser leg has a check for each of the last three, but CI
+  does not run the legs.
+
+### Public safety
+
+No problems found in the range.
+
+- The scan passed on 294 files. A separate search of every added line, the commit messages and the PR text found no keys, account or database IDs, deployed addresses, home
+  folder paths, phone numbers or personal contact details.
+- No billing, payment, WhatsApp or SMS wording, no employer or private project, and no claim about customers or revenue. Commits use GitHub noreply addresses.
+- A script compared the 18 longer values in the local settings files with the range. None is in it. Nor is any of the 6 terms on the private list.
+- The new sound and the three pictures hold no names, places or paths. Everything in them is from the invented demo.
+
+### Not covered
+
+- A person with a stopwatch, a real phone, and a screen reader.
+- The English under the Odia: no fluent speaker has checked it.
+- Real Cloudflare Pages, and anything on Sarvam's real services.
+
+### Suggested order
+
+R11-1, R11-2 and R11-5 are in one file, so fix them together. R11-3 comes after them, because they change the words it counts. R11-4 stands alone.
+
+### Resolution of R11-1 to R11-5
+
+Fixed in `6e78259` by the session that wrote the code and the review, so it is not an independent check. No Sarvam call was made.
+
+| Finding | What changed | Proof that the fix holds |
+|---|---|---|
+| R11-1 | The page follows the call down as it plays (`lib/demo/follow.ts`). It only scrolls down, by as little as it can, stops once the visitor scrolls, and glides only for those who have not asked for less motion. | `ui-judge-demo` plays the moment at 360 × 780 and 1280 × 720 by both ways in, and finds the caption and the note on screen with no scrolling of its own. Two controls: nothing follows, and a visitor's scrolling is overridden. |
+| R11-2 | The pause is the model's. The check's verdict sits under the reply as "Today's check, on this older call". A swapped reply has no pause. | `budget.test.ts` and the leg fail on a stage that holds both a pause and a check, or a pause with the swapped reply. A control joins them again. |
+| R11-3 | The budget test measures both ways in and takes the longer: 117 s by the landing page, 114 s by `/demo`. The README quotes 117 and says what is not counted. "No account needed..." and a few other words are gone. | A control adds a paragraph above "How did she know?" on the landing page only. |
+| R11-4 | Before 9:45 in India the demo's clock reads 9:46 (`lib/demo/clock.ts`), so the story's call is today's, and a talk that morning counts as after it. | `clock.test.ts` and the leg, both at 07:00. The test failed with "yesterday morning" without the fix. A control takes the fix out. |
+| R11-5 | One `Disclosure`, with an arrow that turns, for all six folded parts, the dashboard's too. The first step's reads "For engineers: requests, failures, code". | A test fails on a `details` anywhere else. The leg sees the arrow and its turn. A control hides it. |
+
+- **Also measured,** in Chrome and WebKit, by both ways in: at 360 × 780, 390 × 844, 430 × 932, 390 × 664 and 1280 × 720 the caption, the note and "How did she know?" were on screen when the sound ended.
+- **Choices to know about:**
+  - After the page has followed the call, "Play it again" is above the screen.
+  - The 1.5 s is given to the model. Some of it is Saaras finishing and Bulbul starting, as "For engineers" says.
+  - Before 9:45 the demo shows its call as "Today, 9:45 am", a time the visitor's clock has not reached.
+  - 117 s leaves 3 s under the limit. The first step's own limit went from 70 words to 75, for the new verdict and the line on "For engineers".
+  - Step 4 no longer says "Only your calls count."
+- **Proof, on `6e78259`:** 1174 backend tests on SQLite and the same 1174 through the D1 client, 272 frontend tests, lint, types and build, the three `--check` scripts, the safety scan,
+  61 of 61 legs of `verify.py run` with everything restored, and 99 of 99 negative controls.
+- **Still open:** #103, #104 and #105, all below 5. Not tried on a real phone, and the stopwatch question has not been asked.

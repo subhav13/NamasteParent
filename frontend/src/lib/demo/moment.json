@@ -1,0 +1,12 @@
+{
+ "call": "basanti-1",
+ "turns": [
+  4,
+  5,
+  6
+ ],
+ "from": 29.7,
+ "to": 51.3,
+ "recording_sha256": "d55d1c3af9012b521baf98084c4002ccc81bc68363796082d6e41557d86775f2",
+ "sha256": "b8e7e856caf9df44751a923f26fc0d6d98978d69889bb6910c5db06e90ed7f19"
+}

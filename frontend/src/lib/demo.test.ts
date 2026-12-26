@@ -3,8 +3,10 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { api } from "./api";
+import { asRecorded } from "./demo/fits";
 import { createDemoMode, demo } from "./demo/mode";
 import { familyLine, quoteFor } from "./herWords";
+import moment from "./demo/moment.json";
 import { callTime, demoFetch, NOT_IN_DEMO, PEOPLE } from "./demo/server";
 import { CALL_LANGUAGES, READING_LANGUAGES } from "./languages";
 import { confirmation, reviewForm } from "./prescriptions";
@@ -147,6 +149,16 @@ describe("the demo", () => {
     // Dated to the day of the call before, so that last night's dose was already running.
     const yesterday = zonedDay(new Date(before.calls[0].created_at), DEFAULT_TIME_ZONE);
     assert.equal(saved.reminders[0].starts_on, yesterday);
+    // The recorded call asked about both, so it is not shown for a confirmation that left one out:
+    // nothing then blames a tablet the visitor removed (#73).
+    const [metformin] = form.medicines;
+    await api.confirmDocument(basanti, sample.id, confirmation({ ...form, medicines: [metformin] }));
+    assert.deepEqual((await api.getCallLogs(basanti)).map(({ id }) => id), ["basanti-2"]);
+    assert.equal((await api.listParents())[2].call_logs?.[0].id, "basanti-2");
+    assert.equal((await api.getTrends(basanti)).length, 1);
+    await api.confirmDocument(basanti, sample.id, asRecorded(await api.getDocument(basanti, sample.id), today));
+    assert.deepEqual((await api.getCallLogs(basanti)).map(({ id }) => id), ["basanti-1", "basanti-2"]);
+
     await api.deleteDocument(basanti, sample.id);
     assert.equal((await api.getCallLogs(basanti)).length, 1);
     assert.deepEqual(await api.listDocuments(basanti), []);
@@ -206,7 +218,8 @@ describe("the demo", () => {
     for (const sound of sounds) assert.ok(existsSync(path.join(PUBLIC, sound)), sound);
     // And any sentence the build script has had spoken.
     const spoken = SENTENCE_IDS.flatMap((id) => CALL_LANGUAGES.flatMap(({ code }) => ready(id, code)?.sound ?? []));
-    assert.deepEqual(readdirSync(PUBLIC).sort(), [...sounds, ...spoken, "prescription.png"].sort());
+    // The first step's stretch of Basanti's call is a file of its own, cut by scripts/cut_moment.py.
+    assert.deepEqual(readdirSync(PUBLIC).sort(), [...sounds, ...spoken, `${moment.call}-moment.m4a`, "prescription.png"].sort());
     assert.ok(sounds.reduce((size, sound) => size + statSync(path.join(PUBLIC, sound)).size, 0) < 2_000_000);
     // Sunita's two sentences are in every language but the ones held back: Bengali waits for a run of
     // the build script, and Kannada for a speaker.

@@ -1,12 +1,11 @@
 import trace from "@/lib/demo/trace.json";
 import { htmlLang } from "@/lib/translation";
-import { styles } from "../ui/styles";
 
 /** Sentences the companion really said in test calls, and what the check makes of them now. */
 export function Slips() {
   return (
-    <section aria-labelledby="slips" className={`${styles.card} space-y-3`}>
-      <h3 id="slips" className="text-xl font-extrabold text-brand-navy">Slips we caught</h3>
+    <section aria-labelledby="slips" className="space-y-3">
+      <h3 id="slips" className="text-lg font-extrabold text-brand-navy">Replies the check would now replace</h3>
       <p className="text-sm text-slate-700">
         In recorded test calls, our companion sometimes told an invented parent what to do about a dose. It should never
         do that. Now every sentence is checked before it is spoken. These are real ones, and what would be said today, with
