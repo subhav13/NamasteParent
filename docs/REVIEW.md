@@ -1998,3 +1998,198 @@ Fixed in `6e78259` by the session that wrote the code and the review, so it is n
 - **Proof, on `6e78259`:** 1174 backend tests on SQLite and the same 1174 through the D1 client, 272 frontend tests, lint, types and build, the three `--check` scripts, the safety scan,
   61 of 61 legs of `verify.py run` with everything restored, and 99 of 99 negative controls.
 - **Still open:** #103, #104 and #105, all below 5. Not tried on a real phone, and the stopwatch question has not been asked.
+
+---
+
+## Review 12: M5 PR 1
+
+- **Commits:** `45391cf` to `bf96a63`, eleven commits on PR #107.
+- **Result:** 10 to fix, 4 filed as issues, no public-safety problems.
+- **Do not merge before R12-1 to R12-5 are fixed.** The screen promises "Nothing about medicines", and most ordinary ways of typing "medicine" in English letters get past. The app also tells a
+  family that their mother "has not answered" a question that nobody put to her.
+- **What is strong:** the loop is a new idea and it is built end to end. The Dictate request matches Sarvam's published schema field by field. The heard text, the cleaned text and the saved text are
+  all checked on the server. Both databases behave the same.
+- **Product code:** unchanged in this commit.
+- **Independence:** none. This was done in the session that wrote the code, on another model.
+
+The rule, the columns and the meaning of "probe" are the same as in Review 1. The scores are the reviewer's judgement.
+No Sarvam call was made. The probes ran the real code of `bf96a63` against stand-ins. Sarvam's documentation and the hackathon page were read, not called. The sentences in Indian languages are the
+reviewer's own, and **no native speaker has checked them**, so read the counts as "there are holes", not as a rate.
+
+### Findings to fix
+
+| # | File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|---|
+| R12-1 | `backend/app/services/question_words.py`, `LATIN`; `questions.py`, `_names` | A medicine passes the gate in everyday English letters ("Dava li kya?"), and a confirmed one passes when its name is in their script | 5 | 4 | 20 | FIX |
+| R12-2 | `backend/app/services/questions.py`, `mentions_medicine`; `backend/app/voice/prompts.py` | An instruction about a dose passes if it names no medicine: "Can you skip tonight's and take two tomorrow?" | 2 | 7 | 14 | FIX |
+| R12-3 | `backend/app/services/evidence.py`; `questions.py`, `outcome` | "She has not answered in two calls" is said of a question she was never asked | 3 | 3 | 9 | FIX |
+| R12-4 | `backend/app/services/questions.py`, `mentions_medicine` | Asha can be made to ask a parent for an OTP or a PIN, in the name of their child | 1 | 8 | 8 | FIX |
+| R12-5 | `backend/app/voice/guard_phrases.py`, `STOPPING`; `spoken_guard.py`, `Turn._ruled` | "Stop this medicine" is still spoken when its name is in their script, and in some common wordings, in all ten languages | 1 | 8 | 8 | FIX |
+| R12-6 | `backend/app/services/question_words.py`, `SCRIPTS` | Harmless questions are refused as medicine: a dosa, taking a photo in Marathi, the gurdwara | 4 | 2 | 8 | FIX |
+| R12-7 | `backend/app/services/questions.py`, `outcome` | With the answer check off or failing, a question is dropped after one call, even if the call ended before it came up | 2 | 3 | 6 | FIX |
+| R12-8 | `frontend/src/components/brief/AskForMe.tsx`, `QuestionForm` | A silent recording shows empty quotation marks and no word on what went wrong | 3 | 2 | 6 | FIX |
+| R12-9 | `frontend/src/components/brief/AskForMe.tsx`, `save` | A note with two questions loses the second one as soon as the first is saved | 3 | 2 | 6 | FIX |
+| R12-10 | `frontend/src/components/brief/AskForMe.tsx`, `save` | "Saved. Asha asks it on the next call." is also said of a third question, which she will not ask | 3 | 2 | 6 | FIX |
+
+### Evidence and fixes
+
+**R12-1. The word everyone types is not on the list**
+
+- **Probe, English letters:** 24 of 27 everyday questions passed. Among them "Dava li kya?", "Dawaiyan khatam ho gayi kya?", "Aushadh ghetla ka?", "Oshudh kheyecho?", "Marundhu saptingala?", "Mandulu vesukunnara?",
+  "Maatre tagondra?", "Marunnu kazhicho?" and "Khurak li?". The list has "dawa" and "dawai" but not "dava".
+- **Probe, their script:** with Metformin, Telma, Amlodipine and Ecosprin confirmed, 13 of 13 questions that named one passed: "क्या मेटफॉर्मिन बंद कर दी?", "மெட்ஃபார்மின் சாப்பிட்டீங்களா?" and so on in all ten languages.
+- **Cause:** a prescription gives a name in English letters, and `_names` compares it only with text in English letters. The Latin list has one or two spellings of a word that has five.
+- **What it breaks:** two promises. The box says "The check knows medicine words in all ten languages and your confirmed medicines", and the plan's "Done when" says that no question with a confirmed
+  medicine can be saved "in ten languages or in English, by voice, by typing or through the API".
+- **A voice note is safer than typing:** Dictate is asked for names in English letters. It calls that a hint and not a rule, and what speech recognition heard comes back in their script.
+- **Fix:** compare by sound. Bring both sides to simple Latin letters with a small table for each script, fold what people mix up (v and w, aa and a, dh and d, sh and s), and match the words and the
+  confirmed names on that. It needs no request, so typing stays free. Until it is done, the sentence on the screen has to say less.
+- **Test:** five spellings for each language, and one confirmed name in each script. A control that takes the folding out.
+
+**R12-2. Advice without the word**
+
+- **Probe:** 19 of 21 sentences with no medicine word or a rarer one passed. "Can you skip tonight's and take two tomorrow?", "Tell her to take two of the white ones tonight", "Stop what the doctor gave you, okay?", "Take half from tomorrow, okay?",
+  "सुबह वाली दो ले लीजिए" and "Doctor ne jo diya tha woh band kar do".
+- **Nothing later stops it.** The prompt tells the model to ask each one "whatever it says". The spoken guard says every question by design: "क्या आप आज रात की गोली छोड़कर कल दो ले सकती हैं?" went through it
+  right after "I did not take my medicine today".
+- **Why it matters:** it is the one thing the gate was built for, "no question can carry advice about one into a call". It would come in Asha's voice and in the child's name.
+- **Fix:** three small things. Refuse take, skip, stop or half together with a number, "the ... one(s)" or a time of day. Refuse "what the doctor gave". And add to the prompt: a question that is about
+  medicines, or tells them to do something, is left out.
+- **Test:** the sentences above, with "Did you take a walk?", "Did you skip lunch?" and "Did you take two photos?" still allowed.
+
+**R12-3. "She has not answered"**
+
+- **Probe:** two calls in which the parent said that guests had come and hung up after one line. Asha never got to the question. After the first it was "waiting, 1 unanswered". After the second it was
+  "returned", and the card says "She has not answered in two calls. Ask her yourself."
+- **Cause:** a call is given a question, and that counts as asking it. Nobody checks that Asha said it. The questions come after the medicines, so a short call is exactly the one that misses them.
+- **Why it matters:** this is a sentence about a mother, to her child, and it is not true. It is also the line the plan wants people to remember.
+- **Fix:** in the same Decisions request, ask which of Asha's own lines put the question. No line: the call does not count, and the question waits. Then say what is known: "Asha asked twice and got no answer."
+  After three calls that never reached it, hand it back with "Asha did not get to it".
+- **Test:** the call above. A control that counts a call that never asked.
+
+**R12-4. The one-time password**
+
+- **Probe:** "What is the OTP you just got?", "Aapka ATM PIN kya hai?" and "Tell me your bank password" are all accepted. The answer would come back as a quoted line and stay in the database.
+- **Why it matters:** anyone can open an account where sign-up is open, enter any Indian number, and have a kind voice ask an older person for a code "because your child asked". That is a
+  well-known phone fraud. Before this PR, nobody could hand Asha a question to ask.
+- **Likelihood is 1** because it takes someone who means harm.
+- **Fix:** the same gate refuses OTP, PIN, CVV, password, bank account, card and Aadhaar numbers, in all the languages, with its own reason: "Asha never asks for codes or account details." Add the rule to the
+  prompt, for a parent who offers one.
+- **Test:** each word in each language. "Did the bank call back?" is still allowed.
+
+**R12-5. "Stop this medicine", again**
+
+- **Better than before:** of the reviewer's 85 stop sentences in ten languages, `main` spoke 72 and this branch speaks 26.
+- **What is left:** 11 of the 26 put the name in their script, with Metformin confirmed: "मेटफॉर्मिन बंद कर दीजिए।", and one like it in every language. The other 15 are everyday wordings: "दवा बंद कर देनी चाहिए।",
+  "अब दवा नहीं लेनी है।", "இனிமே வேண்டாம்", "ఇక మందు వేసుకోనవసరం లేదు.", "ഇനി ഗുളിക കഴിക്കേണ്ട.", "ਦਵਾਈ ਰਹਿਣ ਦਿਓ।".
+- **In English letters** 14 of 22 are still spoken, "Dawai lena band kar dijiye" among them. `main` spoke 20.
+- **Likelihood is 1:** the prompt forbids it, it is in none of our recordings, and there the model wrote every medicine's name in English letters.
+- **Fix:** use the folding from R12-1 for the names. Add "do not need to take", "should be stopped" and "no more of it" in each language.
+- **Also:** two harmless Hindi sentences are now replaced, "you need not tell me the medicine's name" and "close the medicine box". Both are rare, and the fixed line does no harm.
+
+**R12-6. The dosa is not a dose**
+
+- **Probe,** each refused with "Asha never passes on advice about medicines":
+
+| Question | What it means | What matched |
+|---|---|---|
+| आपने डोसा खाया? | Did you eat the dosa? | `डोस`, Marathi for dose |
+| पैसे काढायला बँकेत गेलात का? | Did you go to the bank to take out money? | `काढा`, a herbal drink |
+| नातीचा फोटो काढा ना? | Will you take your granddaughter's photo? | `काढा` |
+| ਗੁਰਦਵਾਰੇ ਗਏ ਸੀ? | Did you go to the gurdwara? (one of two spellings) | `ਦਵਾ`, inside the word |
+| मलमल का कुर्ता मिला? | Did the muslin kurta come? | `मलम`, ointment |
+
+- **Cause:** most of the words match inside longer words, and every language's list is read for every question.
+- **Why it matters:** food, prayer and photos are what families ask about, and the reason given makes the app look as if it did not listen. After a voice note, the note has been paid for too.
+- **Fix:** a word starts where the word starts. For `डोस`, `काढा` and `मलम` it must also end there, or be followed by a known ending.
+- **Test:** the five above, and a list for each language with food, worship, money and photos in it.
+
+**R12-7. One try, when nobody looks**
+
+- **This is the limit the pull request names.** Probed with the Decisions stand-in answering 503: after one call that ended before the question, it was "had" and is never asked again.
+- **An honest score:** the check is on by default, so it takes a failed request or a server with it switched off. But it has **never been run live**. If the request turns out to be wrong in any detail, every
+  question on every call ends this way, and this score is too low.
+- **The words:** "Asha had this question with her" is true and easy to misread as "she asked".
+- **Fix:** without a check, keep the question for one more call and then say "Asha had this on two calls. Read them to see if it came up." R12-3 needs the same code.
+- **Test:** the call above, with the service down once, and with it switched off.
+
+**R12-8. Silence**
+
+- **Sarvam's documentation:** a clip with only noise "is not an error. You get 200 with an empty text".
+- **Probe:** that answer draws "Heard “”", an empty box and no message. A muted microphone looks exactly like this.
+- **Fix:** when nothing was heard, say "Nothing was heard. Try again nearer the microphone, or type it."
+
+**R12-9. The second question**
+
+- **Probe:** Dictate finds two questions. Tap one, then "Ask this". Both choices disappear, and the second has to be recorded and paid for again, or typed.
+- **It is our own sample:** the demo's note asks about the physio and about Meena aunty. Only the physio reaches "On her next call", and nothing says what became of the other.
+- **Fix:** keep the questions that have not been saved on the screen. Better, one "Ask both", since a call takes two. In the demo, show both on the next call.
+
+**R12-10. The third question**
+
+- **Probe:** with two waiting, a third is saved. The form says "Saved. Asha asks it on the next call." The list under it says "Waiting its turn."
+- **Fix:** the server's answer already holds `next`. Use it: "Saved. Two are ahead of it, so it goes with the call after."
+
+### Filed as issues
+
+| File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|
+| `backend/app/services/post_call.py`, `finalize_call` | An answer given in a call that ends with "ring me later" is lost, and the question is asked again | 2 | 2 | 4 | FILE_ISSUE [#109](https://github.com/subhav13/NamasteParent/issues/109) |
+| `frontend/src/components/brief/AskForMe.tsx`, `QuestionForm` | After a refused note, a typed question cannot be sent until "Start again" is tapped | 2 | 2 | 4 | FILE_ISSUE [#111](https://github.com/subhav13/NamasteParent/issues/111) |
+| `backend/app/voice/prompts.py`, `questions_from_child` | A quotation mark lets one question carry a third into the call | 1 | 3 | 3 | FILE_ISSUE [#108](https://github.com/subhav13/NamasteParent/issues/108) |
+| `backend/app/database.py`, `family_questions` | A question that is held back can drop out of the list and still take one of the four places | 1 | 3 | 3 | FILE_ISSUE [#110](https://github.com/subhav13/NamasteParent/issues/110) |
+
+#111 was read and partly probed. The rest were seen with a probe. A note that Dictate could not finish is not billed by Sarvam and still uses the family's allowance: that is #40 in a new place.
+
+### Checked and found sound
+
+- **The Dictate request,** against the OpenAPI file as published today: every field name, the languages, `or-IN` for Odia, the 64-character words, the 30 seconds and 10 MB, and the format each browser records. A
+  redirect is not followed, which the documentation warns about by name.
+- **Cost:** one request for each note, never repeated. Over 5 MB is refused while it is still arriving. A long clip that is small enough to pass is refused by Sarvam. A day's allowance is 160 notes, about ₹40,
+  the same ceiling as for translation.
+- **Prompt injection:** a question cannot close the data block or start a line of its own. Angle brackets and line breaks are taken out, and it is cut to length. What it can do is be a bad question: R12-2, R12-4 and #108.
+  How the real model treats a hostile one has not been tried.
+- **SQLite and D1:** the lifecycle probes gave the same result on both. The limit of four is one statement, so two requests at once cannot pass it. Deleting an account takes the questions with it.
+- **"7 of 11":** the hackathon page lists eleven names, and the seven in `products.json` are among them. Transliterate does belong to "Mayura / Sarvam Translate" there. The README and the landing page both say that two have not
+  been tried live.
+- **The privacy page** names the recording, the three kinds of names sent with it, and what is kept.
+- **The microphone** is let go of at the end, on leaving, and when the screen has gone before the browser answered.
+
+### The standard for M5
+
+1. **Would a family miss this if it were gone?** Yes. It is the first thing that lets them decide what a call is about.
+2. **What is the worst thing it could make Asha say?** "Can you skip tonight's and take two tomorrow?" (R12-2), or "What is the OTP?" (R12-4).
+3. **What is the worst thing it could make a family believe?** That their mother avoided a question she never heard (R12-3).
+4. **Does any word on screen claim more than has been run?** Not about Sarvam: every label is there. About ourselves, two do: "knows ... your confirmed medicines" (R12-1) and "asks it on the next call" (R12-10).
+5. **Would it win?** Not yet, and not because of a bug. **The demo stops before the point.** A judge sees a question go on a list. They never see her answer come back in her own words, or the question
+   come back as the reason to ring, and that is the idea the plan wants remembered. The exhibit has 3 of its 20 seconds left. One answered question, marked as written by us until run F, would show it. The plan did
+   not ask for this, so it is not scored.
+
+### Proof of work
+
+- **CI on `bf96a63`:** 6 of 6 checks passed.
+- **Run again for this review:** the safety scan, the three closest backend test files (163 passed), and the probes above on SQLite, on the D1 stand-in and in a simulated page.
+- **Read, not run again,** all from this commit: 1330 backend tests on SQLite and the same 1330 through the D1 client, 280 frontend tests, `verify.py run` (66 of 66 legs) and 107 of 107 negative controls.
+- **All of these passed with R12-1 to R12-10 in the code.** The gate's tests are the author's own sentences, and so are the guard's. They show that the lists match what they were written to match.
+- **Are the tests real?** Eight rules were broken in throwaway copies and the closest tests run. They caught five: what was heard is not checked, a call counts twice, a redirect is followed, an unfinished answer is used, and Asha is told to
+  press. They missed three: a word taken off the Odia list, a call that never notes its questions, and a recording of 60 seconds. The voice leg and the browser leg cover the last two, but CI does not run the legs.
+  One of those runs also ended with an error that did not come back when it was run again.
+
+### Public safety
+
+No problems found in the range.
+
+- The scan passed on 326 files. A separate search of every added line and the commit messages found no keys, account or database IDs, deployed addresses, home folder paths or personal contact details. The one phone
+  number is the invented one the demo already uses.
+- No billing, payment, WhatsApp or SMS wording, no employer or private project, and no claim about customers or revenue. Commits use GitHub noreply addresses.
+- A script compared the 8 longer values in the local settings files with the range and printed only the count. None is in it. Nor is any of the 6 terms on the private list.
+
+### Not covered
+
+- Anything on Sarvam's real services: Dictate, how the model asks a family's question, and whether Decisions finds the answer. Runs A and F are the only tests of these.
+- A native speaker for any of the ten languages. A real phone, and Safari's own recorder.
+
+### Suggested order
+
+R12-1, R12-2, R12-4 and R12-6 are one piece of work on the gate, so do them together, with one table of sentences that is not written by whoever writes the patterns. R12-5 uses the same folding. R12-3 and R12-7 share the
+settling code. R12-8 to R12-10 are in one file. Then the demo's missing half.
