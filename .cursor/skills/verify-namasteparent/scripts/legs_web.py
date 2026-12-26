@@ -2466,6 +2466,7 @@ def ask_her_in_the_browser(run, api, ui):
         box = region.get_by_role("region", name="Anything you want Asha to ask?")
         card = region.get_by_role("region", name="Call Sunita")
         ui.sees(record, "the box stands under the card", box)
+        ui.sees(record, "it says voice notes have not been tried live", box.get_by_text("not yet tried live"))
         returned = card.get_by_text("No answer yet to your question")
         ui.sees(record, "a question two calls got no answer to is on the card", returned)
         ui.sees(record, "an answer is shown as her words", box.get_by_text(THEIR_ANSWER))

@@ -7,6 +7,7 @@ import { useDemo } from "@/lib/demo/useDemo";
 import exhibit from "@/lib/demo/dictate.json";
 import { READING_LANGUAGES, languageLabel } from "@/lib/languages";
 import { latinOf } from "@/lib/latin";
+import { products } from "@/lib/products.json";
 import { htmlLang } from "@/lib/translation";
 import type { FamilyQuestion, HeardNote, Parent } from "@/lib/types";
 import { MAX_NOTE_SECONDS, useRecorder } from "@/lib/useRecorder";
@@ -15,6 +16,9 @@ import { Spoken } from "../speech/Spoken";
 import { Disclosure } from "../ui/Disclosure";
 import { ErrorNote, Loading } from "../ui/Feedback";
 import { styles } from "../ui/styles";
+
+/** Until the product list has the day Dictate was first tried, the box says it has not been. */
+const UNTRIED = !products.find(({ name }) => name === "Dictate")?.tried;
 
 /** Finished questions shown before the rest are folded away. */
 const SHOWN_DONE = 3;
@@ -260,6 +264,7 @@ function QuestionForm({ parent, onSaved }: { parent: Parent; onSaved: () => void
           {recorder.recording
             ? `Recording. It stops by itself after ${MAX_NOTE_SECONDS} seconds.`
             : `Up to ${MAX_NOTE_SECONDS} seconds. The recording is sent to Sarvam to be written down, and not kept by this app.`}
+          {UNTRIED && !recorder.recording && " Voice notes are not yet tried live, so check what was heard."}
         </p>
       )}
 
