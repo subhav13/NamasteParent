@@ -10,12 +10,21 @@ import table from "./first_sentences.json";
 
 export type SentenceId = keyof typeof table;
 
+/**
+ * Who put a sentence into their language: "recorded" a live translation run, "sarvam" the build
+ * script or a translation just now, "checked" a person who speaks it, "asha" nobody, since the
+ * companion said it that way on the call.
+ */
+export type Source = "recorded" | "sarvam" | "checked" | "asha";
+
+/** A machine put it into their language, and nobody who speaks it has read it since. */
+export const isMachine = (source: Source) => source === "recorded" || source === "sarvam";
+
 export interface Ready {
   text: string;
   /** The same words in English letters. */
   latin?: string;
-  /** "recorded" from a live run, "sarvam" from the build script, "checked" by a person who speaks it. */
-  source: "recorded" | "sarvam" | "checked";
+  source: Exclude<Source, "asha">;
   /** A file served with the demo that says it. */
   sound?: string;
 }

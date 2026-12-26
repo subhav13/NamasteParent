@@ -123,7 +123,8 @@ DOCUMENT_ANSWER = {"status": 200, "job": "completed"}
 # What the Decisions model was asked, how it answers each worry, and how it fails.
 DECISIONS: list[dict] = []
 DECIDING = {"answers": {}, "status": 200, "raw": None}
-# What Bulbul and Transliterate were asked, and how they fail.
+# What Bulbul and Transliterate were asked, and how they fail: "letters" is a status, or "slow"
+# for an answer that is right and long in coming.
 SPEECHES: list[dict] = []
 TRANSLITERATIONS: list[dict] = []
 FAILING = {"speech": False, "letters": 200}
@@ -364,7 +365,9 @@ async def sarvam_transliterate(request: Request) -> JSONResponse:
         or body.get("target_language_code") != "en-IN"
         or not 0 < len(body.get("input", "")) <= 1000
     )
-    if status := 400 if wrong else (FAILING["letters"] if FAILING["letters"] != 200 else None):
+    if not wrong and FAILING["letters"] == "slow":
+        await asyncio.sleep(8)
+    elif status := 400 if wrong else (FAILING["letters"] if FAILING["letters"] != 200 else None):
         return JSONResponse({"error": {"message": "refused"}}, status_code=status)
     return JSONResponse({"transliterated_text": f"romanised {body['source_language_code']}"})
 

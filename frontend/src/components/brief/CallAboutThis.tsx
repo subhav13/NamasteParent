@@ -8,7 +8,7 @@ import { useDemo } from "@/lib/demo/useDemo";
 import { careDay, daysBetween } from "@/lib/doses";
 import { familyLine } from "@/lib/herWords";
 import { languageName } from "@/lib/languages";
-import { latinOf } from "@/lib/latin";
+import { inTheirLanguage, latinOf } from "@/lib/latin";
 import { DEFAULT_TIME_ZONE } from "@/lib/schedule";
 import { english, ready } from "@/lib/sentences";
 import type { AskedAloud, CallLog, FamilyCalls, Parent, Reminder } from "@/lib/types";
@@ -283,7 +283,7 @@ const THEIR_SENTENCE = "text-base font-semibold text-brand-navy";
 /** The one thing to say, in English and in their language. */
 function SayFirst({ reason, language, asked }: { reason: Reason; language: string; asked?: AskedAloud | null }) {
   const inDemo = useDemo();
-  const { state, run } = useAttempt<{ text: string; latin: string | null }>();
+  const { state, run } = useAttempt<Awaited<ReturnType<typeof inTheirLanguage>>>();
   const entry = ready(reason.say, language);
   const ours = english(reason.say);
 
@@ -293,28 +293,25 @@ function SayFirst({ reason, language, asked }: { reason: Reason; language: strin
     return (
       <>
         <p className="break-words text-sm font-semibold text-slate-900">{asked.english}</p>
-        <Spoken whose="yours" text={text} language={language} latin={latin} voice={{ kind: "clip", src, from, to }} className={THEIR_SENTENCE} />
+        <Spoken whose="yours" source="asha" text={text} language={language} latin={latin} voice={{ kind: "clip", src, from, to }} className={THEIR_SENTENCE} />
         <p className="text-xs text-slate-600">Asha&apos;s own question, from this call. The English is ours.</p>
       </>
     );
   }
 
-  const translate = () =>
-    run(async () => {
-      const { translated_text } = await api.translate(ours, "en-IN", language);
-      return { text: translated_text, latin: await latinOf(translated_text, language) };
-    });
+  const translate = () => run(() => inTheirLanguage(ours, "en-IN", language));
   return (
     <>
       <p className="break-words text-sm font-semibold text-slate-900">{ours}</p>
       {entry && (
         <Spoken
           whose="yours"
+          source={entry.source}
           text={entry.text}
           language={language}
           latin={entry.latin}
           // The demo has no server: what the table lacks is left out.
-          fetchLatin={inDemo ? undefined : () => latinOf(entry.text, language)}
+          fetchLatin={inDemo ? undefined : latinOf}
           voice={entry.sound ? { kind: "clip", src: `/demo/${entry.sound}` } : inDemo ? undefined : { kind: "bulbul" }}
           className={THEIR_SENTENCE}
         />
@@ -322,7 +319,7 @@ function SayFirst({ reason, language, asked }: { reason: Reason; language: strin
       {!entry && !inDemo && language !== "en-IN" && (
         <>
           {state.status === "done" ? (
-            <Spoken whose="yours" {...state.result} language={language} voice={{ kind: "bulbul" }} className={THEIR_SENTENCE} />
+            <Spoken whose="yours" source="sarvam" {...state.result} voice={{ kind: "bulbul" }} className={THEIR_SENTENCE} />
           ) : (
             <button type="button" className={styles.secondary} disabled={state.status === "loading"} onClick={() => void translate()}>
               {state.status === "loading" ? "Translating…" : `Say it in ${languageName(language)}`}

@@ -36,7 +36,7 @@ python $V drive languages-and-translation   # the api and ui legs, and the voice
 | `api-languages` | Set, change and refuse languages; another account |
 | `api-translate` | Success, saved note, after-call note, ownership, daily limit, outage, no key |
 | `api-speech` | Sound and English letters for a sentence: the voice for its language, counted and not stored, signed out, over the allowance, no key, a failure at Sarvam |
-| `ui-languages-and-translate` | Add a Tamil speaker, translate by keyboard, its English letters and sound, without the letters when they fail, read a note in Bengali and Odia, a parent's quote with no play button and its letters on request, the card showing the same, a translation that arrives late, a failure, a phone |
+| `ui-languages-and-translate` | Add a Tamil speaker, translate by keyboard, its English letters and sound, marked as machine translated, without the letters when they fail, the words shown while the letters are still coming, read a note in Bengali and Odia, a parent's quote with no play button and its letters on request, a refused request told and tapped again, the card showing the same, a translation that arrives late, a failure, a phone |
 
 ## Gotchas
 

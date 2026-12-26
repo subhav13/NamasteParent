@@ -358,7 +358,8 @@ CI runs all of this on every pull request.
   English into the other languages mostly worked, though short worries were sometimes garbled. Out of an Indian
   language it was uneven, and sometimes came back as Hindi in Latin letters.
 - The dashboard's own labels and status messages are in English.
-- The first sentences held in a parent's language are machine translated and no fluent speaker has checked them.
+- The first sentences held in a parent's language are machine translated and no fluent speaker has checked them, and
+  the card says so. The Kannada knee-and-stairs one is left out until a speaker writes it.
   The demo has no server, so it shows only English where a visitor's own changes to the sample prescription call
   for a sentence it does not hold. English letters have not been tried on the real service.
 - What to call about is worked out by rules over the English note. About a dozen kinds of worry are matched by

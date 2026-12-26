@@ -3,8 +3,7 @@
 import { useDemo } from "@/lib/demo/useDemo";
 import type { Quote } from "@/lib/herWords";
 import { latinOf } from "@/lib/latin";
-import { htmlLang } from "@/lib/translation";
-import { Spoken } from "../speech/Spoken";
+import { Spoken, TappedLetters } from "../speech/Spoken";
 
 interface Props {
   quote: Quote;
@@ -28,30 +27,38 @@ export function HerWords({ quote, name, language, named = false, day }: Props) {
       </p>
     );
   }
-  const { said } = quote;
+  const { said, asked } = quote;
+  // One tap writes a short answer and the question it answers, or neither means much.
+  const texts = asked ? [asked, said] : [said];
   return (
     <div className="space-y-1 border-l-4 border-brand-amber pl-3">
-      {quote.asked && (
-        <p className="break-words text-xs text-slate-600">
-          Asha, our caller, asked: <span lang={htmlLang(language)}>{quote.asked}</span>
-        </p>
-      )}
-      <figure className="space-y-0.5">
-        <figcaption className="text-xs font-bold text-slate-600">
-          In {name}&apos;s words{day && `, ${day}`}
-        </figcaption>
-        {/* Theirs: it can be read, and never played. The letters are fetched only when asked for. */}
-        <Spoken
-          whose="theirs"
-          text={said}
-          language={language}
-          latin={quote.latin}
-          fetchLatin={inDemo ? undefined : () => latinOf(said, language)}
-          className="text-sm font-semibold text-slate-900"
-        />
-        {quote.english && <p className="break-words text-xs text-slate-600">Our English, not checked: {quote.english}</p>}
-        {quote.byHand && <p className="text-xs text-slate-500">Line picked by hand for the demo.</p>}
-      </figure>
+      {/* Theirs and Asha's: they can be read, and never played. The letters are asked for with a tap. */}
+      <TappedLetters texts={texts} ask={inDemo || quote.latin ? undefined : (words) => latinOf(words, language)}>
+        {(letters) => (
+          <>
+            {asked && (
+              <div className="text-xs text-slate-600">
+                <p className="font-semibold">Asha, our caller, asked:</p>
+                <Spoken whose="ashas" text={asked} language={language} latin={letters[0]} />
+              </div>
+            )}
+            <figure className="space-y-0.5">
+              <figcaption className="text-xs font-bold text-slate-600">
+                In {name}&apos;s words{day && `, ${day}`}
+              </figcaption>
+              <Spoken
+                whose="theirs"
+                text={said}
+                language={language}
+                latin={quote.latin ?? letters[texts.length - 1]}
+                className="text-sm font-semibold text-slate-900"
+              />
+              {quote.english && <p className="break-words text-xs text-slate-600">Our English, not checked: {quote.english}</p>}
+              {quote.byHand && <p className="text-xs text-slate-500">Line picked by hand for the demo.</p>}
+            </figure>
+          </>
+        )}
+      </TappedLetters>
     </div>
   );
 }

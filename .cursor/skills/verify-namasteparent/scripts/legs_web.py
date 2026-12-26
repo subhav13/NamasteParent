@@ -1061,8 +1061,9 @@ def care_truth(run, api, ui):
                            transcript="Assistant: Seene mein dard hai?\nUser: haan ji")
         card.get_by_role("blockquote").first.wait_for()
         record.equal("a bare yes is shown with what was asked, and the question is not put in their mouth",
-                     (card.get_by_text("Asha, our caller, asked: Seene mein dard hai?").count(),
-                      card.get_by_role("blockquote").all_inner_texts()), (1, ["“haan ji”"]))
+                     (card.get_by_text("Asha, our caller, asked:").count(),
+                      card.get_by_text("Seene mein dard hai?", exact=True).count(),
+                      card.get_by_role("blockquote").all_inner_texts()), (1, 1, ["“haan ji”"]))
 
         found = {"concerns": ["knee pain"], "evidence": [{"concern": "knee pain", "line": 1}]}
         missed = {"concerns": ["knee pain"], "evidence": [{"concern": "knee pain", "line": None}]}
@@ -1117,6 +1118,7 @@ def care_brief(run, api, ui):
         record.equal("five days without a call say so, and nothing else",
                      week.get_by_role("row").filter(has_text="no call").count(), 5)
         ui.sees(record, "beside the English", card.get_by_text(table["knee-stairs"]["en"]))
+        ui.sees(record, "what a machine translated is marked on the card", card.get_by_text("Machine translated."))
         card.get_by_role("button", name="Say it in Tamil").first.click()
         ui.sees(record, "a sentence the table lacks is translated when asked",
                 card.get_by_text("How have you been since we last spoke?").filter(has_text="தமிழ்"))
@@ -1129,6 +1131,24 @@ def care_brief(run, api, ui):
             record.check("and yours can be heard", False, type(error).__name__)
         ui.sees(record, "one line of theirs for the family", card.get_by_text(theirs))
         record.equal("with nothing said about why", card.get_by_text("because you").count(), 0)
+        # A short answer and what she was asked, both written by one tap. The family's line is the last quote.
+        family = card.locator("div.border-l-4").last
+        before = family.locator('p[lang="ta-Latn"]').count()
+        asked_before = len(api.state()["transliterations"])
+        tap = family.get_by_role("button", name="Show in English letters")
+        if tap.count():
+            tap.click()
+        try:
+            family.locator('p[lang="ta-Latn"]').nth(1).wait_for(timeout=10_000)
+        except Exception:
+            pass  # the check below says what there was
+        record.equal("one tap writes a short answer and what she was asked in English letters",
+                     (before, family.locator('p[lang="ta-Latn"]').count(),
+                      sorted(one["input"] for one in api.state()["transliterations"][asked_before:])),
+                     (0, 2, sorted([theirs, "எப்படி இருக்கீங்க?"])))
+        record.equal("and the question is still marked as Asha's",
+                     (family.get_by_text("Asha, our caller, asked:").count(),
+                      family.get_by_role("blockquote").all_inner_texts()), (1, [f"“{theirs}”"]))
 
         card.get_by_role("button", name="We talked today").click()
         ui.sees(record, "a call of your own is counted", card.get_by_text("You talked on 1 day this week. Your aim is 3, with 2 to go."))
@@ -1576,6 +1596,7 @@ def languages_in_the_browser(run, api, ui):
         result = card.locator('p[lang="ta-IN"]')
         ui.sees(record, "a sentence is translated, marked as Tamil", result)
         ui.sees(record, "and written in English letters", card.locator('p[lang="ta-Latn"]'))
+        ui.sees(record, "and says a machine translated it", card.get_by_text("Machine translated."))
         card.get_by_role("button", name="Hear it").click()
         heard = "() => { const a = document.querySelector('audio[aria-label=\\'Hear it\\']'); return !!a && a.duration > 0 }"
         try:
@@ -1592,6 +1613,17 @@ def languages_in_the_browser(run, api, ui):
         ui.sees(record, "without English letters the sentence is still shown",
                 result.filter(has_text="Sleep well"))
         record.equal("and that line is left out", card.locator('p[lang="ta-Latn"]').count(), 0)
+        api.control("failing", {"letters": "slow"})
+        words.fill("Come soon")
+        card.get_by_role("button", name="Translate").click()
+        try:  # well within the wait for the letters
+            result.filter(has_text="Come soon").wait_for(timeout=5_000)
+            record.equal("the translation is shown before its English letters",
+                         (card.get_by_role("button", name="Hear it").count(), card.locator('p[lang="ta-Latn"]').count()),
+                         (1, 0))
+        except Exception as error:
+            record.check("the translation is shown before its English letters", False, type(error).__name__)
+        ui.sees(record, "which arrive under it", card.locator('p[lang="ta-Latn"]'))
         api.control("failing", {"letters": 200})
 
         page.goto(f"{ui.web}/dashboard/settings")
@@ -1619,10 +1651,18 @@ def languages_in_the_browser(run, api, ui):
         ui.sees(record, "what they said is quoted under the worry", theirs.filter(has_text="முழங்கால்"))
         record.equal("their words can be read, and never given a voice",
                      (theirs.count() > 0, theirs.get_by_role("button", name="Hear it").count()), (True, 0))
-        letters = theirs.get_by_role("button", name="Show in English letters")
+        quoted = region.locator("div.border-l-4").filter(has=page.locator("blockquote")).first
+        letters = quoted.get_by_role("button", name="Show in English letters")
+        api.control("failing", {"letters": 503})
         if letters.count():
-            letters.first.click()
-        ui.sees(record, "their words in English letters, when asked for", theirs.locator('p[lang="ta-Latn"]'))
+            letters.click()
+        ui.sees(record, "a refusal of their English letters is told",
+                quoted.get_by_role("alert").filter(has_text="Latin letters are not available"))
+        api.control("failing", {"letters": 200})
+        record.equal("and can be tapped again", letters.count(), 1)
+        if letters.count():
+            letters.click()
+        ui.sees(record, "their words in English letters, when asked for", quoted.locator('p[lang="ta-Latn"]'))
         region.get_by_role("button", name="Show original").click()
         record.equal("the original is one click away",
                      (region.locator('p[lang="bn-IN"]').count(),

@@ -12,7 +12,7 @@ missing: nothing already there is changed, so a sentence a speaker has checked s
 translations a visitor's own changes to the sample prescription can call for, and Sunita's two
 sentences spoken. Without it, every sentence is translated and written in English letters.
 
-An answer in the wrong script is left out and said so. Run `npm test` in frontend/ afterwards,
+One Kannada sentence is left for a speaker to write. An answer in the wrong script is left out and said so. Run `npm test` in frontend/ afterwards,
 read what changed, and listen to the new sound before committing it.
 """
 
@@ -45,6 +45,9 @@ SCRIPTS = {
 EDGE = [("breakfast-before", "od-IN"), ("visit", "od-IN")]
 # Sunita's card, which has no recording of the companion saying either.
 SPOKEN = [("dinner-after", "hi-IN"), ("knee-stairs", "hi-IN")]
+# Never filled by machine: the one translation recorded asked "do you still see?" where it meant
+# pain (Review 10). A person who speaks it writes it, with "source": "checked".
+HELD = {("knee-stairs", "kn-IN")}
 
 
 def _foreign(text: str, *scripts: str) -> list[str]:
@@ -93,7 +96,7 @@ async def build(table: dict, data: dict, demo: bool, sounds: Path, dry_run: bool
 
     wanted = EDGE if demo else [(key, code) for key in table for code in languages.CALL_LANGUAGES]
     for key, code in wanted:
-        if code in table[key]:
+        if code in table[key] or (key, code) in HELD:
             continue
         english, what = table[key]["en"], f"{key} in {code}"
         text = await ask(what, english, lambda: sarvam_translate.translate(english, "en-IN", code))

@@ -6,6 +6,7 @@ import type { SpokenProps } from "../components/speech/Spoken";
 import { api } from "./api";
 import { brief } from "./brief";
 import { demo } from "./demo/mode";
+import { NOT_IN_DEMO } from "./demo/server";
 import { CALL_LANGUAGES } from "./languages";
 import { latinOf } from "./latin";
 import { confirmation, reviewForm } from "./prescriptions";
@@ -48,7 +49,13 @@ describe("the table of first sentences", () => {
         entries += 1;
       }
     }
-    assert.ok(entries >= 19);
+    assert.ok(entries >= 18);
+  });
+
+  // The one recorded asked "do you still see?" where it meant pain (Review 10).
+  it("holds no Kannada knee-and-stairs sentence that nobody who speaks it wrote", () => {
+    const kannada = ready("knee-stairs", "kn-IN");
+    assert.ok(!kannada || kannada.source === "checked");
   });
 
   it("has no entry for English, which is how each is already written", () => {
@@ -57,10 +64,14 @@ describe("the table of first sentences", () => {
 
   it("gives what a parent said no voice", () => {
     const words = { text: "हाँ", language: "hi-IN" };
-    const yours: SpokenProps = { ...words, whose: "yours", voice: { kind: "bulbul" } };
+    const yours: SpokenProps = { ...words, whose: "yours", source: "sarvam", voice: { kind: "bulbul" } };
     // @ts-expect-error `tsc` and the build fail if a quote can ever be given one.
     const theirs: SpokenProps = { ...words, whose: "theirs", voice: { kind: "bulbul" } };
-    assert.notEqual(yours.whose, theirs.whose);
+    // @ts-expect-error nor can what Asha asked them.
+    const ashas: SpokenProps = { ...words, whose: "ashas", voice: { kind: "bulbul" } };
+    // @ts-expect-error and yours must say who put it into their language.
+    const unsigned: SpokenProps = { ...words, whose: "yours" };
+    assert.equal(new Set([yours.whose, theirs.whose, ashas.whose, unsigned.whose]).size, 3);
   });
 });
 
@@ -76,8 +87,8 @@ describe("in the demo", () => {
     mock.timers.reset();
   });
 
-  it("leaves out the English letters where they cannot be fetched", async () => {
-    assert.equal(await latinOf("नमस्ते", "hi-IN"), null);
+  it("has no server to write English letters, and refuses if asked", async () => {
+    await assert.rejects(latinOf("नमस्ते", "hi-IN"), { message: NOT_IN_DEMO });
   });
 
   it("has every first sentence it can show in that parent's language", async () => {

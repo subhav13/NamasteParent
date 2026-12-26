@@ -183,14 +183,17 @@ describe("the demo", () => {
     }
   });
 
-  it("shows the line Sunita had for her family, picked by hand, with its day", async () => {
+  it("shows the line Sunita had for her family, says who picked it, with its day and our English", async () => {
     const [sunita] = await api.listParents();
     const today = zonedDay(new Date(), DEFAULT_TIME_ZONE);
-    const line = familyLine(await api.getCallLogs(sunita.id), DEFAULT_TIME_ZONE, today);
+    const logs = await api.getCallLogs(sunita.id);
+    const line = familyLine(logs, DEFAULT_TIME_ZONE, today);
     assert.ok(line && line.said !== null);
-    assert.equal(line.said, "आज मैं बहुत खुश हूँ। सुबह मेरी पोती का phone आया था।");
-    assert.equal(line.english, "I am very happy today. My granddaughter phoned this morning.");
-    assert.ok(line.byHand && line.day < today);
+    // Holds for the line picked by hand, and for the model's once check_decisions_live.py has saved it.
+    const log = logs.find((call) => call.family_line);
+    assert.equal(line.byHand, log?.family_line_by === "hand");
+    assert.ok(line.english, "write the English of the line now shown (family_line.english in data.json)");
+    assert.ok(line.day < today);
   });
 
   it("holds a recording, notes and sentences in every language it offers", () => {
@@ -205,11 +208,11 @@ describe("the demo", () => {
     const spoken = SENTENCE_IDS.flatMap((id) => CALL_LANGUAGES.flatMap(({ code }) => ready(id, code)?.sound ?? []));
     assert.deepEqual(readdirSync(PUBLIC).sort(), [...sounds, ...spoken, "prescription.png"].sort());
     assert.ok(sounds.reduce((size, sound) => size + statSync(path.join(PUBLIC, sound)).size, 0) < 2_000_000);
-    // The card's sentences for Sunita and Basanti are in every language, but for one left to a live run.
-    for (const id of ["dinner-after", "knee-stairs"] as const) {
+    // Sunita's two sentences are in every language but the ones held back: Bengali waits for a run of
+    // the build script, and Kannada for a speaker.
+    for (const [id, held] of [["dinner-after", []], ["knee-stairs", ["bn-IN", "kn-IN"]]] as const) {
       const missing = CALL_LANGUAGES.filter(({ code }) => !ready(id, code)).map(({ code }) => code);
-      // A live run of the build script fills it.
-      assert.ok(missing.every((code) => id === "knee-stairs" && code === "bn-IN"), `${id}: ${missing}`);
+      assert.ok(missing.every((code) => (held as readonly string[]).includes(code)), `${id}: ${missing}`);
     }
   });
 });

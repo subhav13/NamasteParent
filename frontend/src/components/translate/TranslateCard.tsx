@@ -2,10 +2,9 @@
 
 import { Languages } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { api } from "@/lib/api";
 import { useDemo } from "@/lib/demo/useDemo";
 import { CALL_LANGUAGES, READING_LANGUAGES, languageLabel, type Language } from "@/lib/languages";
-import { latinOf } from "@/lib/latin";
+import { inTheirLanguage } from "@/lib/latin";
 import { SENTENCE_IDS, english, ready, type SentenceId } from "@/lib/sentences";
 import { canTranslate } from "@/lib/translation";
 import { useAttempt } from "@/lib/useAttempt";
@@ -23,7 +22,6 @@ interface Props {
 /** As long a sentence as Bulbul is asked to say: MAX_CHARS in the server's speech service. */
 const SPEAKABLE = 300;
 const RESULT = "text-lg font-semibold text-slate-900";
-const CHECK_IT = <p className="mt-1 text-xs font-medium text-slate-500">Machine translated. Check names and medicines before you rely on it.</p>;
 
 /** What you want to ask, in their language, for your own call. */
 export function TranslateCard(props: Props) {
@@ -78,13 +76,13 @@ function ReadySentences({ theirLanguage }: Props) {
           <div className="rounded-2xl bg-slate-50 p-3">
             <Spoken
               whose="yours"
+              source={entry.source}
               text={entry.text}
               language={to}
               latin={entry.latin}
               voice={entry.sound ? { kind: "clip", src: `/demo/${entry.sound}` } : undefined}
               className={RESULT}
             />
-            {entry.source !== "checked" && CHECK_IT}
           </div>
         )}
       </div>
@@ -99,13 +97,10 @@ function AnySentence({ readingLanguage, theirLanguage }: Props) {
   const [chosenTo, setTo] = useState<string | null>(null);
   const from = chosenFrom ?? readingLanguage;
   const to = chosenTo ?? theirLanguage;
-  const { state, run, reset } = useAttempt<{ text: string; language: string; latin: string | null }>();
+  const { state, run, reset } = useAttempt<Awaited<ReturnType<typeof inTheirLanguage>>>();
 
   function translate() {
-    void run(async () => {
-      const { translated_text } = await api.translate(text.trim(), from, to);
-      return { text: translated_text, language: to, latin: to === "en-IN" ? null : await latinOf(translated_text, to) };
-    });
+    void run(() => inTheirLanguage(text.trim(), from, to));
   }
 
   function submit(event: FormEvent) {
@@ -150,6 +145,7 @@ function AnySentence({ readingLanguage, theirLanguage }: Props) {
           <div className="rounded-2xl bg-slate-50 p-3">
             <Spoken
               whose="yours"
+              source="sarvam"
               text={state.result.text}
               language={state.result.language}
               latin={state.result.latin}
@@ -161,7 +157,6 @@ function AnySentence({ readingLanguage, theirLanguage }: Props) {
               }
               className={`whitespace-pre-wrap ${RESULT}`}
             />
-            {CHECK_IT}
           </div>
         )}
       </div>

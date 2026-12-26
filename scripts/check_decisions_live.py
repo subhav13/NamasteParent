@@ -149,10 +149,38 @@ async def guard(replies: list[dict], pause: float) -> bool:
     return met
 
 
+def _saved(old: dict | None, line: int) -> dict:
+    """A quoted line to keep. What was written for it, its English and its letters, stays only
+    while it is the same line."""
+    kept = {key: old[key] for key in ("english", "latin") if key in old} if old and old.get("line") == line else {}
+    return {"line": line, **kept}
+
+
+def _lost(call: dict, before: list[dict]) -> list[str]:
+    """What the demo showed, or will now need, that the saved lines no longer have."""
+    lost = []
+    family = call["log"].get("family_line")
+    # A recording's captions give the English of any of its lines. Without them it is written here.
+    if family and "captions" not in call and "english" not in family:
+        lost.append(
+            f"NEW ENGLISH NEEDED: {call['key']}'s line for the family is now line {family['line']}. "
+            "Write its English in data.json (family_line.english)."
+        )
+    now = [*call["log"].get("evidence", []), *([family] if family else [])]
+    kept = {new.get("latin") for new in now}
+    if any(old["latin"] not in kept for old in before if "latin" in old):
+        lost.append(
+            f"NEW ENGLISH LETTERS NEEDED: a quoted line of {call['key']} changed. "
+            "Run scripts/build_first_sentences.py --demo again."
+        )
+    return lost
+
+
 async def quotes(path: Path, save: bool) -> bool:
     """Whether every demo call got an answer."""
     data = json.loads(path.read_text(encoding="utf-8"))
     answered = True
+    notices: list[str] = []
     print("\nPart two: the parent's own words, for each worry in the demo and for the family")
     for person in data["people"]:
         for call in person["calls"]:
@@ -178,22 +206,31 @@ async def quotes(path: Path, save: bool) -> bool:
                 )
             if not save:
                 continue
+            old_evidence = {e["concern"]: e for e in call["log"].get("evidence", [])}
+            old_family = call["log"].pop("family_line", None)
+            before = [*old_evidence.values(), *([old_family] if old_family else [])]
             if chosen:
                 call["log"]["evidence"] = [
-                    {"concern": worry, "line": evidence.shown(answer)} for worry, answer in chosen.items()
+                    {"concern": worry} | (
+                        {"line": None} if (line := evidence.shown(answer)) is None
+                        else _saved(old_evidence.get(worry), line)
+                    )
+                    for worry, answer in chosen.items()
                 ]
                 call["evidence_by"] = settings.SARVAM_DECISION_MODEL
-            call["log"].pop("family_line", None)
             call.pop("family_line_by", None)
             if (line := evidence.shown(family)) is not None:
-                call["log"]["family_line"] = {"line": line}
+                call["log"]["family_line"] = _saved(old_family, line)
                 call["family_line_by"] = settings.SARVAM_DECISION_MODEL
+            notices += _lost(call, before)
     if save:
         path.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         print(
             f"  Saved into {path.name}. Now run scripts/rebuild_demo.py --check, take the dashboard picture "
             "again, and take 'picked by hand' and 'not yet run' out of README.md."
         )
+        for notice in notices:
+            print(f"  {notice}")
     return answered
 
 

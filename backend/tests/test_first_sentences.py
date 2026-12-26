@@ -81,7 +81,10 @@ def test_the_whole_table_is_filled_in_ten_languages(build):
     assert build.main([]) == 0
     table = read(build.TABLE)
     assert len(table) == 25
-    assert all(set(row) == {"en", *LETTERS} and row["od-IN"]["latin"] for row in table.values())
+    # All but the one that a person has to write.
+    missing = {(key, code) for key, row in table.items() for code in LETTERS if code not in row}
+    assert missing == build.HELD == {("knee-stairs", "kn-IN")}
+    assert all(set(row) <= {"en", *LETTERS} and row["od-IN"]["latin"] for row in table.values())
 
 
 def test_an_answer_in_another_script_is_left_out_and_reported(build, monkeypatch, capsys):
