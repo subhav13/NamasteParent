@@ -173,7 +173,7 @@ function StepView({ story, data, language, onMove, onConfirmed, onTranslated }: 
         <>
           <Intro>
             Basanti, 70, lives in Odisha and speaks Odia. Her daughter Ananya lives far away and reads the check-in notes.
-            The newest note has a clue: <strong>the doctor gave her a new medicine.</strong>
+            This note has a clue: <strong>the doctor gave her a new medicine.</strong>
           </Intro>
           <CallItem
             parentId={parent.id}

@@ -627,8 +627,9 @@ def family_calls(run, api):
                      api.call("GET", path, headers=auth).json(), {"goal": 3, "days": []})
         first, second = (api.call("PUT", day, headers=auth) for _ in range(2))
         record.equal("talking twice in a day counts once",
-                     ([first.status_code, second.status_code], second.json().get("days"),
-                      len(api.rows("family_calls"))), ([200, 200], [today.isoformat()], 1))
+                     ([first.status_code, second.status_code], second.json()["days"] if second.is_success else None),
+                     ([200, 200], [today.isoformat()]))
+        record.equal("and is stored once", len(api.rows("family_calls")), 1)
         record.equal("a day to come, or long gone, is refused",
                      [api.call("PUT", f"{path}/{today + timedelta(days=offset)}", headers=auth).status_code
                       for offset in (1, -36)], [422, 422])
@@ -1386,9 +1387,10 @@ def judge_demo(run, api, ui):
         sounds = []
         page.on("request", lambda r: sounds.append(r.url) if r.url.endswith(".m4a") else None)
         page.set_viewport_size({"width": 360, "height": 780})
-        if not _demo_story(ui, record, sounds):
-            return
+        opened = _demo_story(ui, record, sounds)
         record.equal("nothing was asked of the API or anyone else", asked, [])
+        if not opened:
+            return
 
         # The dashboard, from a fresh load: nothing the story confirmed is left.
         page.set_viewport_size({"width": 1280, "height": 900})
