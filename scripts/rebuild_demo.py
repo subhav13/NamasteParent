@@ -9,8 +9,9 @@ was said. What the app makes of it (which meals count, the scores on the charts)
 here by the same functions a live call goes through, so the demo cannot show a result the app
 would not give. `pytest` runs the check.
 
-The captions of a recording (where each turn starts and ends, and our English for it) are
-written by hand. The check is that they still fit the transcript and the sound file.
+The captions of a recording (where each turn starts and ends, and our own English for it) are
+typed into the data, not made by any step here. The check is that they still fit the transcript
+and the sound file.
 
 A recording made before the app kept the answer about each dose can have it added by hand:
 `medicine_answers` with `marked_by_hand` saying why. The dashboard labels such a call.

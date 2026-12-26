@@ -1,7 +1,7 @@
 /**
  * A recorded call, turn by turn: what was said, when, and our English for it.
  *
- * The times were measured on the sound file and the English was written by hand;
+ * The times were measured on the sound file and the English is our own, typed into data.json;
  * scripts/rebuild_demo.py checks that both still fit the recording.
  */
 

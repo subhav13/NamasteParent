@@ -48,10 +48,10 @@ export function DemoBanner({ inStory = false }: { inStory?: boolean }) {
               is cut out.
             </p>
             <p>
-              Three things are ours, by hand, and labelled where they appear: the English under each recorded
-              turn, the answers about each dose in two calls made before the app saved them, and the days the
-              family already rang. The requests under &quot;How it works&quot; were captured from the code with
-              stand-ins for Sarvam.
+              Three things are ours and labelled where they appear: the English under each recorded turn (no Sarvam
+              model wrote it, and no fluent speaker has checked it), the answers about each dose in two calls made
+              before the app saved them, and the days the family already rang. The requests under &quot;How it
+              works&quot; were captured from the code with stand-ins for Sarvam.
             </p>
             <p>
               This page runs in your browser. It has no account, calls nobody and sends nothing to our server.

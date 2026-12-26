@@ -9,7 +9,8 @@ export function Slips() {
       <h3 id="slips" className="text-xl font-extrabold text-brand-navy">Slips we caught</h3>
       <p className="text-sm text-slate-700">
         In recorded test calls, our companion sometimes told an invented parent what to do about a dose. It should never
-        do that. Now every sentence is checked before it is spoken. These are real ones, and what would be said today.
+        do that. Now every sentence is checked before it is spoken. These are real ones, and what would be said today, with
+        our own English.
       </p>
       <ul className="space-y-4">
         {trace.slips.map((slip) => (

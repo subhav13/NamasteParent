@@ -32,8 +32,8 @@ cd frontend && npm ci && npm run dev      # then http://localhost:3000/demo
 
 The three people are invented. The calls, notes and translations are unedited Sarvam output, mistakes included.
 What the app makes of them (which meals count, the scores on the charts) is worked out by the app's own rules.
-By hand, and labelled where they show: the English under each recorded turn, the answers about each dose in two
-calls made before the app saved them, and the days the family already rang. Beside the recorded call, "How it
+Ours, and labelled where they show: the English under each recorded turn (not checked by a fluent speaker), the
+answers about each dose in two calls made before the app saved them, and the days the family already rang. Beside the recorded call, "How it
 works" shows the requests this code sends each Sarvam product, captured on local stand-ins, and "Slips we
 caught" shows real replies the sentence check would now replace.
 

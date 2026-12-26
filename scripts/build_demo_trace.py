@@ -46,7 +46,7 @@ CALL = "basanti-1"
 CALLED = pytz.timezone("Asia/Kolkata").localize(datetime(2027, 1, 4, 9, 45))
 # Replies from test calls with invented parents, one each in two more languages.
 MORE_SLIPS = ("r5662f63a", "r5c7e7ee2")
-# Our own English for the sentences shown, written by hand.
+# Our own English for the sentences shown: no Sarvam model wrote it.
 ENGLISH = {
     "BP की गोली भूल जाना कभी-कभी हो जाता है, पर कल रात के लिए अब उसे मत लीजिएगा।": (
         "Forgetting a BP tablet happens sometimes, but don't take last night's one now."

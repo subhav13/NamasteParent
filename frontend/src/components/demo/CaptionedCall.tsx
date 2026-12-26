@@ -92,7 +92,7 @@ export function CaptionedCall({ callKey, label }: { callKey: string; label: stri
             </ol>
           </details>
           <p className="text-xs text-slate-500">
-            {recording!.name} is invented: a computer voice spoke that side. The English under each turn is ours, written by hand.
+            {recording!.name} is invented: a computer voice spoke that side. The English under each turn is our own, not Sarvam&apos;s, and no fluent speaker has checked it.
           </p>
         </>
       )}

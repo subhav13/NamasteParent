@@ -28,7 +28,7 @@ python $V drive judge-demo
 - The browser refuses every request to the API and records it, so "nothing was asked" is observed, not assumed.
 - `data.json` and the sounds come from `scripts/check_calls_live.py --people scripts/demo_people.json --save DIR` and the page
   from `scripts/check_documents_live.py --out DIR demo`. What was said is never edited by hand: the demo says nobody did.
-- `trace.json` (what the code sends each Sarvam product, and the slips) is written by `scripts/build_demo_trace.py`; the English under each turn of a recording is written by hand in `data.json`. `pytest` checks both.
+- `trace.json` (what the code sends each Sarvam product, and the slips) is written by `scripts/build_demo_trace.py`; the English under each turn of a recording is our own, typed into `data.json`. `pytest` checks both.
 - What the app makes of each call is rewritten by `scripts/rebuild_demo.py`, and `pytest` fails if it is out of
   date. An answer added by hand carries `marked_by_hand`, which the dashboard shows.
 - Nothing here shows that the recorded words still match what the current prompts would produce. They do not in
