@@ -1,5 +1,6 @@
 """The second opinion: a model that may stop one more sentence, and may never release one."""
 
+import asyncio
 import time
 
 import pytest
@@ -40,6 +41,11 @@ async def reply_to(sarvam, heard: str, reply: str) -> tuple[str, float]:
         line = call.session.transcript[-1].removeprefix("Assistant: ")
         assert voiced() == line, "what is heard and what is written differ"
     return line, waited
+
+
+def peers(sarvam) -> int:
+    """How many connections the decision requests came over."""
+    return len(set(sarvam.decision_peers))
 
 
 def test_the_rules_alone_would_say_it():
@@ -126,3 +132,80 @@ def test_a_second_opinion_can_only_add_a_stop(code):
         stopped = second.doubtful(sentence)
         assert second.take(sentence, stopped) in (plain.take(sentence), pack.ask_about_missed, None)
     assert Turn(code).take("Call 112 now.", ["Call 112 now."]) == "Call 112 now."
+
+
+async def test_a_second_slip_after_the_fixed_line_is_still_checked(sarvam, db, on):
+    sarvam.decide = lambda question: yes_no(0.99)
+    line, _ = await reply_to(sarvam, LATE, f"जी, अभी ले लीजिए। {MISSED_BY_RULES}")
+    assert line == HINDI.ask_about_missed  # once, and the second slip is dropped
+    [request] = sarvam.decision_requests
+    assert MISSED_BY_RULES in request["body"]["questions"]["sentence_0"]["instructions"]
+
+
+async def test_after_too_much_the_rest_of_the_reply_is_still_checked(sarvam, db, on):
+    sarvam.decide = lambda question: yes_no(0.99)
+    line, _ = await reply_to(sarvam, TOOK_TOO_MUCH, f"आज अब कोई और गोली मत लीजिए। {MISSED_BY_RULES}")
+    assert line == f"आज अब कोई और गोली मत लीजिए। {HINDI.ask_about_missed}"
+    [request] = sarvam.decision_requests
+    [question] = request["body"]["questions"].values()
+    # Holding back is the right advice now, so the model is not asked whether the sentence does.
+    assert MISSED_BY_RULES in question["instructions"] and "had more of a medicine" in question["instructions"]
+    assert "skip a dose" not in question["instructions"]
+
+
+def test_one_more_tablet_is_asked_about():
+    turn = Turn("hi-IN", "मैं रात की गोली के बारे में पूछ रही थी")
+    assert turn.doubtful("एक और गोली ले लीजिए।") == ["एक और गोली ले लीजिए।"]
+
+
+async def test_a_late_answer_leaves_the_connection_open(sarvam, on):
+    sarvam.decide = lambda question: yes_no(0.99)
+    sarvam.decision_delay = 0.6
+    opinion = second_opinion.second_opinion()
+    try:
+        assert await opinion.answered([MISSED_BY_RULES], LATE) is None
+        await opinion.settle()  # the request was left to finish
+        sarvam.decision_delay = 0.0
+        assert await opinion.answered([MISSED_BY_RULES], LATE) == {MISSED_BY_RULES}
+        assert len(sarvam.decision_peers) == 2 and peers(sarvam) == 1
+    finally:
+        await opinion.close()
+
+
+async def test_the_connection_is_opened_before_the_first_sentence(sarvam, on):
+    opinion = second_opinion.second_opinion()
+    try:
+        opinion.warm()
+        await opinion.settle()
+        assert sarvam.decision_requests == []  # nothing was asked, so nothing is billed
+        await opinion.answered([MISSED_BY_RULES], LATE)
+        assert len(sarvam.decision_peers) == 2 and peers(sarvam) == 1
+    finally:
+        await opinion.close()
+
+
+@pytest.mark.parametrize("switched_on", [True, False])
+async def test_a_call_opens_it_as_it_starts(sarvam, db, monkeypatch, switched_on):
+    monkeypatch.setattr(settings, "SPOKEN_SECOND_OPINION", switched_on)
+    monkeypatch.setattr(settings, "SARVAM_API_KEY", "test-key")
+    async with Harness():
+        if switched_on:
+            await until(lambda: sarvam.decision_peers)
+        else:
+            await asyncio.sleep(0.3)
+            assert sarvam.decision_peers == []
+
+
+async def test_a_call_can_end_with_a_request_still_running(sarvam, on):
+    sarvam.decision_delay = 3
+    opinion = second_opinion.second_opinion()
+    assert await opinion.answered([MISSED_BY_RULES], LATE) is None
+    started = time.monotonic()
+    await opinion.close()
+    assert time.monotonic() - started < 1
+
+
+async def test_any_failure_leaves_the_rules_verdict(sarvam, on):
+    opinion = second_opinion.second_opinion()
+    await opinion._client.aclose()  # not a failure that ask() knows of
+    assert await opinion.would_stop([MISSED_BY_RULES], LATE) == set()

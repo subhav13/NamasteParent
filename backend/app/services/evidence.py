@@ -1,13 +1,14 @@
 """In the parent's own words: which line of theirs says each worry in a call's note.
 
 The note is written by a model, in English. Here Sarvam's Decisions model is asked, of each
-worry, which one of the parent's lines says it, or none. It answers with a line's number and
-never with words, and only the parent's lines are offered, so a quote cannot be invented: it is
-read from the saved transcript by that number. Nobody waits for this, and without an answer the
-note stays exactly as it was.
+worry, which one of the parent's lines says it, or none. Each line is offered with the
+companion's words before it, so that "yes" can be understood. The model answers with a line's
+number and never with words, and only the parent's lines can be chosen, so a quote cannot be
+invented: it is read from the saved transcript by that number. Nobody waits for this, and
+without an answer the note stays exactly as it was.
 """
 
-from typing import Any
+from typing import Any, NamedTuple
 
 import httpx
 
@@ -16,14 +17,22 @@ from app.logger import logger
 from app.services import decisions
 from config import settings
 
-# How sure the model must be of a line before it is shown as theirs. Not yet measured: Sarvam's
-# documentation says to set it from one's own data, which check_decisions_live.py prints.
+# How sure the model must be that they said it at all before a line is shown as theirs. Not yet
+# measured: Sarvam's documentation says to set it from one's own data, which
+# check_decisions_live.py prints.
 SURE = 0.7
 TIMEOUT_SECONDS = 10
 MAX_WORRIES = 10
 MAX_LINES = 254  # a question takes 255 options, and "none" is one
 PARENT = "User: "  # as the transcript marks the parent's lines
+COMPANION = "Assistant: "
 NONE = "none"
+
+
+class Answer(NamedTuple):
+    line: int | None  # the parent's likeliest line
+    said: float  # that they said it on one line or another
+    share: float  # that it was this line
 
 
 def worries(note: dict[str, Any]) -> list[str]:
@@ -51,20 +60,29 @@ def wanted(transcript: str, note: dict[str, Any]) -> bool:
     )
 
 
+def _offered(lines: list[str], number: int) -> str:
+    """A line of the parent's as it is offered: after what it answered, where it answered."""
+    before = (line for line in reversed(lines[:number]) if line.startswith(COMPANION))
+    asked = next(before, "").removeprefix(COMPANION)
+    said = f'the parent said: "{lines[number].removeprefix(PARENT)}"'
+    return f'Asked "{asked}", {said}' if asked else said[0].upper() + said[1:]
+
+
 def _question(worry: str, lines: list[str], options: dict[str, int]) -> dict:
-    said = {key: lines[number].removeprefix(PARENT) for key, number in options.items()}
     return {
         "type": "choice",
         "instructions": (
             "A note about this phone call, written for the parent's family, lists this worry: "
-            f'"{worry}". Which one line that the parent said states it?'
+            f'"{worry}". In which one of these did the parent state it, in their own words or by '
+            "agreeing to what they were asked?"
         ),
-        "criteria": said | {NONE: "No line that the parent said states this worry."},
+        "criteria": {key: _offered(lines, number) for key, number in options.items()}
+        | {NONE: "In none of these does the parent state this worry or agree to it."},
     }
 
 
-async def ask_about(transcript: str, asked: list[str]) -> dict[str, tuple[int | None, float]]:
-    """For each worry, the parent's line chosen, or None, and how sure the model was."""
+async def ask_about(transcript: str, asked: list[str]) -> dict[str, Answer]:
+    """For each worry, the parent's likeliest line and how sure the model was."""
     lines = transcript.split("\n")
     options = parent_lines(transcript)
     questions = {f"worry_{i}": _question(w, lines, options) for i, w in enumerate(asked)}
@@ -72,8 +90,13 @@ async def ask_about(transcript: str, asked: list[str]) -> dict[str, tuple[int | 
         answers = await decisions.ask(client, transcript, questions, timeout=TIMEOUT_SECONDS)
     chosen = {}
     for index, worry in enumerate(asked):
-        answer = answers[f"worry_{index}"]
-        chosen[worry] = (options.get(answer.choice), answer.probabilities[answer.choice])
+        probabilities = answers[f"worry_{index}"].probabilities
+        shares = {key: p for key, p in probabilities.items() if key in options}
+        best = max(shares, key=shares.__getitem__, default=None)
+        # Said on one line or another: what is not "none". A worry spoken of twice is shared
+        # between two lines, so no one line's share says whether they said it.
+        said = min(sum(shares.values()), 1 - probabilities.get(NONE, 0.0))
+        chosen[worry] = Answer(options.get(best), said, shares.get(best, 0.0))
     return chosen
 
 
@@ -81,8 +104,8 @@ async def find(transcript: str, note: dict[str, Any]) -> list[dict]:
     """One entry per worry. A line of None means it was not found in the parent's words."""
     chosen = await ask_about(transcript, worries(note))
     return [
-        {"concern": worry, "line": line if sure >= SURE else None}
-        for worry, (line, sure) in chosen.items()
+        {"concern": worry, "line": answer.line if answer.said >= SURE else None}
+        for worry, answer in chosen.items()
     ]
 
 

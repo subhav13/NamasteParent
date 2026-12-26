@@ -42,6 +42,7 @@ from piopiy.frames.frames import (
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
     LLMTextFrame,
+    StartFrame,
 )
 from piopiy.processors.frame_processor import FrameDirection, FrameProcessor
 from piopiy.utils.text.base_text_aggregator import AggregationType
@@ -129,6 +130,16 @@ def _holds_back(text: str, find: Phrases) -> bool:
     if not find.skip.search(text):
         return False
     return not (find.not_yet.search(text) or find.ask_first.search(text))
+
+
+def _took_more(heard: str, find: Phrases) -> bool:
+    """Whether they have had more than they were told to. Two tablets forgotten are not."""
+    found = list(find.more.finditer(heard))
+    if not found or not find.missed.search(heard):
+        return bool(found)
+    # A missed dose is spoken of too. Only "more" with the taking of it right after counts, so
+    # that when in doubt the advice to hold back is replaced by the fixed line.
+    return any(find.took.match(heard, more.end()) for more in found)
 
 
 def _taken(text: str, find: Phrases, not_doses: list[re.Pattern], bare: bool = False):
@@ -235,7 +246,7 @@ class Turn:
         return Context(
             medicine=theirs or bool(find.medicine.search(written)),
             late=theirs and bool(find.missed.search(heard)),
-            too_much=bool(find.more.search(heard)),
+            too_much=_took_more(heard, find),
             help_sent=self._help_sent,
         )
 
@@ -246,8 +257,11 @@ class Turn:
             return False
         if _emergency(text, find) or text.endswith(("?", "？")):
             return False
-        # Holding back is the safe advice after too much, or beside a call for help.
-        if context.too_much or find.more.search(text) or find.unasked.search(text):
+        if find.unasked.search(text):
+            return False
+        # Holding back is the safe advice after too much, or beside a call for help. Only a
+        # sentence that holds back is left to the rules: the rest of the reply is still checked.
+        if (context.too_much or find.more.search(text)) and _holds_back(text, find):
             return False
         return not (context.help_sent and find.blanket.search(text))
 
@@ -255,10 +269,15 @@ class Turn:
     def heard(self) -> str | None:
         return self._heard
 
+    @property
+    def took_more(self) -> bool:
+        return self._heard is not None and _took_more(self._heard, self._find)
+
     def doubtful(self, sentence: str) -> list[str]:
         """The parts of a finished sentence that are worth a second opinion."""
         sentence = sentence.strip()
-        if not sentence or self._replaced:  # the fixed line has been said once: nothing to add
+        # Asked about after the fixed line too: a second stop drops the sentence.
+        if not sentence:
             return []
         context = self._context(f"{self.written} {_plain(sentence)}".strip())
         parts = _utterances(sentence, self._find)
@@ -344,6 +363,8 @@ class SpokenGuard(FrameProcessor):
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
+        if isinstance(frame, StartFrame) and self._second_opinion:
+            self._second_opinion.warm()
         if direction is FrameDirection.DOWNSTREAM:
             if isinstance(frame, LLMFullResponseStartFrame):
                 self._turn = self._new_turn()
@@ -385,7 +406,7 @@ class SpokenGuard(FrameProcessor):
         """What the rules, and the second opinion where there is one, let be spoken."""
         turn, stopped = self._turn, set()
         if self._second_opinion and (doubtful := turn.doubtful(sentence)):
-            stopped = await self._second_opinion.would_stop(doubtful, turn.heard)
+            stopped = await self._second_opinion.would_stop(doubtful, turn.heard, turn.took_more)
         return turn.take(sentence, stopped)
 
     async def cleanup(self):

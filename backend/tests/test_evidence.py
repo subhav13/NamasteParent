@@ -22,11 +22,14 @@ TRANSCRIPT = "\n".join(
 KNEE, CHEST = "knee pain since yesterday", "chest pain"
 
 
-def choice(question: dict, option: str, probability: float) -> dict:
-    others = [key for key in question["criteria"] if key != option]
-    shares = {key: (1 - probability) / len(others) for key in others}
-    return {"type": "choice", "choice": option, "confidence": probability,
-            "probabilities": shares | {option: probability}}  # fmt: skip
+def choice(question: dict, pick: tuple[str, float] | dict[str, float]) -> dict:
+    """Either an option with its share, the rest spread evenly, or every option's share."""
+    if isinstance(pick, tuple):
+        option, probability = pick
+        others = [key for key in question["criteria"] if key != option]
+        pick = {key: (1 - probability) / len(others) for key in others} | {option: probability}
+    best = max(pick, key=pick.__getitem__)
+    return {"type": "choice", "choice": best, "confidence": pick[best], "probabilities": pick}
 
 
 @pytest.fixture
@@ -46,7 +49,7 @@ def prism(monkeypatch):
         if server.raw is not None:
             return httpx.Response(200, content=server.raw)
         answers = {
-            key: choice(q, *next(v for worry, v in server.answers.items() if f'"{worry}"' in q["instructions"]))
+            key: choice(q, next(v for worry, v in server.answers.items() if f'"{worry}"' in q["instructions"]))
             for key, q in body["questions"].items()
         }  # fmt: skip
         return httpx.Response(200, json={"model": body["model"], "answers": answers})
@@ -103,16 +106,53 @@ async def test_a_note_gets_the_line_that_says_each_worry(backend, llm, prism, ad
         assert question["type"] == "choice"
         # The companion's words are never offered as the parent's.
         assert list(question["criteria"]) == ["line_1", "line_3", "none"]
-        assert question["criteria"]["line_1"] == "ghutne mein kal se dard hai"
+        # Each line comes with what it answered, so that a bare "yes" can be understood.
+        assert question["criteria"]["line_1"] == (
+            'Asked "Kaisi hain? Seene mein dard to nahi?", the parent said: "ghutne mein kal se dard hai"'
+        )
+        assert question["criteria"]["line_3"] == 'Asked "Aur neend?", the parent said: "theek se soyi"'
+        assert "agreeing to what they were asked" in question["instructions"]
 
 
-@pytest.mark.parametrize(("probability", "line"), [(0.71, 1), (0.69, None), (0.4, None)])
-async def test_an_unsure_answer_is_not_shown_as_their_words(
-    backend, llm, prism, add_parent, add_log, probability, line
+@pytest.mark.parametrize(
+    ("shares", "line"),
+    [
+        ({"line_1": 0.9, "line_3": 0.05, "none": 0.05}, 1),
+        # Said twice: no line has 0.7, but the model is 96% sure that they said it.
+        ({"line_1": 0.5, "line_3": 0.46, "none": 0.04}, 1),
+        ({"line_1": 0.3, "line_3": 0.55, "none": 0.15}, 3),
+        ({"line_1": 0.4, "line_3": 0.31, "none": 0.29}, 1),
+        ({"line_1": 0.4, "line_3": 0.29, "none": 0.31}, None),
+        ({"line_1": 0.45, "line_3": 0.05, "none": 0.5}, None),
+        # An answer that leaves options out claims no more than it names.
+        ({"line_1": 0.3}, None),
+    ],
+    ids=["one-line", "said-twice", "the-likelier-line", "just-sure", "just-unsure", "half-none", "partial"],
+)
+async def test_a_line_is_shown_only_when_they_surely_said_it(
+    backend, llm, prism, add_parent, add_log, shares, line
 ):
-    prism.answers[KNEE] = ("line_1", probability)
+    prism.answers[KNEE] = shares
     note = (await finish(add_parent, add_log))["extracted_data"]
     assert note["evidence"][0] == {"concern": KNEE, "line": line}
+
+
+@pytest.mark.parametrize(
+    ("transcript", "offered"),
+    [
+        ("Assistant: Pain in your chest?\nUser: yes", 'Asked "Pain in your chest?", the parent said: "yes"'),
+        ("Assistant: Pain in your chest?\nUser: no", 'Asked "Pain in your chest?", the parent said: "no"'),
+        # The companion's last words before it, past a line of the parent's own.
+        ("Assistant: Pain?\nUser: yes\nUser: since last night", 'Asked "Pain?", the parent said: "since last night"'),
+        ("User: my chest hurts", 'The parent said: "my chest hurts"'),
+    ],
+    ids=["yes", "no", "second-line", "unprompted"],
+)
+def test_each_line_is_offered_with_what_it_answered(transcript, offered):
+    lines = transcript.split("\n")
+    options = evidence.parent_lines(transcript)
+    question = evidence._question("chest pain", lines, options)
+    assert list(question["criteria"].values())[-2] == offered
 
 
 @pytest.mark.parametrize(

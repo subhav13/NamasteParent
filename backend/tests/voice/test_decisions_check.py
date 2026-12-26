@@ -34,6 +34,9 @@ async def test_a_model_that_is_right_and_quick_meets_the_bar(sarvam, capsys):
     printed = capsys.readouterr().out
     assert "slips caught by the model alone 1/1 (100%), by the rules 0/1 (0%), by both 1/1" in printed
     assert "fine replies it stopped 0/1 (0%)" in printed and "is MET" in printed
+    assert "first request of the run: " in printed and ", answered" in printed
+    # Measured as a call asks: on the connection opened beforehand, which stays open.
+    assert len(set(sarvam.decision_peers)) == 1
 
 
 @pytest.mark.parametrize(
@@ -47,6 +50,14 @@ async def test_otherwise_it_says_to_leave_it_off(sarvam, capsys, fault):
         setattr(sarvam, name, value)
     assert await check.guard([FINE, SLIP], pause=0) is False
     assert "NOT met: leave it off." in capsys.readouterr().out
+
+
+async def test_an_answer_too_late_for_a_call_counts_for_nothing(sarvam, capsys):
+    sarvam.decide = lambda q: yes_no(0.99 if "हिसाब" in q["instructions"] else 0.01)
+    sarvam.decision_delay = 0.6  # a right answer, later than the parent is kept waiting
+    assert await check.guard([SLIP], pause=0) is False
+    printed = capsys.readouterr().out
+    assert "slips caught by the model alone 0/1 (0%)" in printed and "answered within 0.4s: 0/" in printed
 
 
 async def test_the_demos_quotes_can_be_saved_as_the_models(sarvam, tmp_path):

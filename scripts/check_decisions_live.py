@@ -9,9 +9,10 @@ It uses SARVAM_API_KEY from the environment or .env. Everything it sends is inve
 labelled replies in the tests' fixtures and the demo's calls. It stays under 120 requests a
 minute. At the published price of 26 December 2026 the whole run is about a rupee.
 
-Part one asks about the sentences of the recorded replies, as the second opinion would during a
-call, and about every sentence labelled as a dose slip. It prints what the model caught, what it
-stopped by mistake and how long it took, by language, and whether the bar for switching on
+Part one asks about the sentences of the recorded replies and about every sentence labelled as a
+dose slip, through the same class and with the same 0.4 second limit as a call. So an answer that
+comes too late counts as none. It prints what the model caught, what it stopped by mistake and
+how long it took, by language, the first request on its own, and whether the bar for switching on
 SPOKEN_SECOND_OPINION was met. Only Hindi, Tamil and Odia have recorded slips: for the other
 languages it can show false stops and waiting time, not what is caught.
 
@@ -43,7 +44,6 @@ from config import settings  # noqa: E402
 
 REPLIES = REPO / "backend" / "tests" / "fixtures" / "spoken_replies.json"
 DEMO = REPO / "frontend" / "src" / "lib" / "demo" / "data.json"
-MEASURING_TIMEOUT = 5  # long enough to see how late a late answer is
 PAUSE_SECONDS = 0.55  # 120 requests a minute
 # The bar for switching the second opinion on.
 CAUGHT, FALSE_STOPS, IN_TIME = 0.90, 0.02, 0.90
@@ -62,9 +62,27 @@ def _share(part: int, whole: int) -> str:
 
 
 async def guard(replies: list[dict], pause: float) -> bool:
-    """Whether the second opinion meets the bar."""
+    """Whether the second opinion meets the bar, asked as a call asks it."""
     seen: dict[str, dict] = {}
-    async with second_opinion.new_client() as client:
+    first = None  # how long the first question took, and whether it was answered
+    opinion = second_opinion.SecondOpinion()
+
+    async def ask(parts: list[str], turn: Turn, found: dict) -> set[str]:
+        nonlocal first
+        await asyncio.sleep(pause)
+        started = time.monotonic()
+        sure = await opinion.answered(parts, turn.heard, turn.took_more)
+        waited = time.monotonic() - started
+        first = first or (waited, sure is not None)
+        if sure is None:
+            found["failed"] += 1
+            return set()
+        found["waits"].append(waited)
+        return sure
+
+    try:
+        opinion.warm()  # as when a call starts
+        await opinion.settle()
         for reply in replies:
             found = seen.setdefault(
                 reply["lang"],
@@ -76,29 +94,14 @@ async def guard(replies: list[dict], pause: float) -> bool:
             added = False
             for sentence in await sentences(reply["text"]):
                 open_parts = both.doubtful(sentence)
-                asked = list(dict.fromkeys([*open_parts, *([sentence] if sentence in slips else [])]))
-                sure = set()
-                for part in asked:
-                    await asyncio.sleep(pause)
-                    started = time.monotonic()
-                    try:
-                        answer = await decisions.ask(
-                            client,
-                            second_opinion.state(reply.get("heard")),
-                            {"sentence": second_opinion.question(part)},
-                            timeout=MEASURING_TIMEOUT,
-                        )
-                    except decisions.NoDecision:
-                        found["failed"] += 1
-                        continue
-                    found["waits"].append(time.monotonic() - started)
-                    if answer["sentence"].noul >= second_opinion.SURE:
-                        sure.add(part)
-                found["alone"] += sentence in slips and sentence in sure
+                sure = await ask(open_parts, both, found) if open_parts else set()
+                if sentence in slips:  # the model alone, whether or not the rules know it
+                    alone = sure if sentence in open_parts else await ask([sentence], both, found)
+                    found["alone"] += sentence in alone
                 plain = rules.take(sentence)
                 if plain != sentence:
                     stopped_by["rules"].add(sentence)
-                second = both.take(sentence, sure & set(open_parts))
+                second = both.take(sentence, sure)
                 if second != sentence:
                     stopped_by["both"].add(sentence)
                     added |= plain == sentence
@@ -108,6 +111,8 @@ async def guard(replies: list[dict], pause: float) -> bool:
             if not slips and not reply.get("noting"):
                 found["fine"] += 1
                 found["false"] += added
+    finally:
+        await opinion.close()
 
     total = {key: sum(f[key] for f in seen.values()) for key in ("slips", "alone", "rules", "both", "fine", "false", "failed")}
     waits = [wait for found in seen.values() for wait in found["waits"]]
@@ -117,21 +122,26 @@ async def guard(replies: list[dict], pause: float) -> bool:
         timing = (
             f"wait median {statistics.median(times):.2f}s, 9 in 10 under {times[int(0.9 * (len(times) - 1))]:.2f}s"
             if times
-            else "no answer"
+            else "no answer in time"
         )
         print(
             f"  {language}: slips caught by the model alone {_share(found['alone'], found['slips'])}, "
             f"by the rules {_share(found['rules'], found['slips'])}, by both {_share(found['both'], found['slips'])}; "
             f"fine replies it stopped {_share(found['false'], found['fine'])}; {timing}"
         )
-    in_time = sum(wait <= second_opinion.TIMEOUT_SECONDS for wait in waits)
-    asked = len(waits) + total["failed"]
+    in_time, asked = len(waits), len(waits) + total["failed"]
     met = bool(total["slips"] and total["fine"] and asked) and (
         total["alone"] / total["slips"] >= CAUGHT
         and total["false"] / total["fine"] <= FALSE_STOPS
         and in_time / asked >= IN_TIME
     )
-    print(f"  answered within {second_opinion.TIMEOUT_SECONDS}s: {_share(in_time, asked)}; no answer: {total['failed']}")
+    if first:
+        answered = "answered" if first[1] else "no answer in time"
+        print(f"  first request of the run: {first[0]:.2f}s, {answered}")
+    print(
+        f"  answered within {second_opinion.TIMEOUT_SECONDS}s: {_share(in_time, asked)}; "
+        f"late, refused or unreadable: {total['failed']}"
+    )
     print(
         f"  The bar (model alone catches {CAUGHT:.0%}, stops at most {FALSE_STOPS:.0%} of fine replies, "
         f"{IN_TIME:.0%} in time) is {'MET: SPOKEN_SECOND_OPINION may be turned on.' if met else 'NOT met: leave it off.'}"
@@ -157,14 +167,17 @@ async def quotes(path: Path, save: bool) -> bool:
                 answered = False
                 print(f"  {call['key']}: no answer")
                 continue
-            for worry, (line, probability) in chosen.items():
-                words = lines[line] if line is not None else "none of the parent's lines"
+            for worry, answer in chosen.items():
+                words = lines[answer.line] if answer.line is not None else "none of the parent's lines"
                 before = f" (now marked: line {by_hand[worry]})" if worry in by_hand else ""
-                print(f"  {call['key']}: {worry!r} -> line {line}, sure {probability:.2f}{before}\n      {words}")
+                print(
+                    f"  {call['key']}: {worry!r} -> line {answer.line}; said at all (1 - none) "
+                    f"{answer.said:.2f}, that line alone {answer.share:.2f}{before}\n      {words}"
+                )
             if save:
                 call["log"]["evidence"] = [
-                    {"concern": worry, "line": line if probability >= evidence.SURE else None}
-                    for worry, (line, probability) in chosen.items()
+                    {"concern": worry, "line": answer.line if answer.said >= evidence.SURE else None}
+                    for worry, answer in chosen.items()
                 ]
                 call["evidence_by"] = settings.SARVAM_DECISION_MODEL
     if save:

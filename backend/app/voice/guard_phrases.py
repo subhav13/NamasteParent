@@ -37,6 +37,9 @@ class Phrases(NamedTuple):
     later: str  # a later time, or "as you were told": taking then is not taking a late one
     bare: str  # a "yes, take" with no object: read as that only when a dose is late
     asking: str  # a question word, to find where a question starts in a joined sentence
+    # Matched right after `more`: they have had it, "two tablets I took". Only read when a missed dose
+    # is spoken of too. Where a language has none, that is unsure, and the fixed line is said.
+    took: str = NEVER
 
 
 PHRASES = {
@@ -74,6 +77,8 @@ PHRASES = {
         r"|आगे\s+से|अब\s+से|आज\s+से|समय\s+पर|टाइम\s+पर|रोज़|रोज|हर\s+दिन|बाकी|वैसे\s+ही",
         bare=NEVER,
         asking=r"क्या|कैसी|कैसे|कैसा|कब|कौन|कहाँ|कितन|किस",
+        took=r"\S*\s+(?:(?!(?:नहीं|न|मत)\s)\S+\s+)?(?:(?:ले|खा)\s*)?"
+        r"(?:ली|लीं|लिया|लिए|लिये|खाई|खाईं|खाया|खाए|खाये|चुकी|चुका|चुके)(?![ऀ-ॣ])(?!\s+(?:नहीं|या))",
     ),
     "ta-IN": Phrases(
         now=r"இப்போ|இப்ப(?!டி)|உடனே|உடனடியா",
@@ -112,6 +117,8 @@ PHRASES = {
         r"|நேரத்துக்கு|தினமும்|மற்ற|சொன்ன(?:படி|\s+மாதிரி)|வழக்கம்",
         bare=NEVER,
         asking=r"என்ன|எப்படி|எப்போ|எப்ப|யார்|எங்க|எத்தனை",
+        took=r"\S*\s+(?:\S+\s+)?(?:சாப்பிட்ட|சாப்பிட்டுட்ட|சாப்பிட்டுவிட்ட|எடுத்த|எடுத்துட்ட|எடுத்துவிட்ட"
+        r"|எடுத்துக்கிட்ட|எடுத்துக்கொண்ட|போட்ட|போட்டுட்ட|போட்டுக்கிட்ட)(?:ே|ோ|ாச்சு)",
     ),
     "od-IN": Phrases(
         now=r"ଏବେ|ସାଙ୍ଗେ\s*ସାଙ୍ଗେ|ତୁରନ୍ତ|ବର୍ତ୍ତମାନ|ଏହିକ୍ଷଣି",
@@ -142,6 +149,8 @@ PHRASES = {
         r"|ସମୟରେ|ପ୍ରତିଦିନ|ବାକି|ଯେମିତି|ଅନୁସାରେ",
         bare=NEVER,
         asking=r"କଣ|କ'ଣ|କେମିତି|କିପରି|କେବେ|କିଏ|କେଉଁଠି|କେତେ",
+        took=r"\S*\s+(?:\S+\s+)?(?:(?:ଖାଇ|ନେଇ)\s*(?:ଲି|ଦେଲି|ଗଲି|ଛି|ସାରିଲି|ସାରିଛି|ଥିଲି|ଦେଇଛି)|ନେଲି)"
+        r"(?!\s*ନାହିଁ)",
     ),
     "bn-IN": Phrases(
         now=r"এখনই|এখনি|এখুনি|এক্ষুনি|এখন|তাড়াতাড়ি",

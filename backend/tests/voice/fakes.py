@@ -100,6 +100,7 @@ class FakeSarvam:
         # The Decisions API. `decide` answers one question; `decision_delay`, `decision_status`
         # and `decision_raw` make it slow, refused or malformed.
         self.decision_requests = []
+        self.decision_peers = []  # the client port of each request, warm-up included
         self.decide = unsure
         self.decision_delay = 0.0
         self.decision_status = 200
@@ -112,6 +113,7 @@ class FakeSarvam:
         app.router.add_get("/text-to-speech/ws", self._tts)
         app.router.add_post("/v2/chat/completions", self._chat)
         app.router.add_post("/v2/systemone", self._decisions)
+        app.router.add_route("HEAD", "/v2/systemone", self._warm)
         self._runner = web.AppRunner(app, shutdown_timeout=0.2)
         await self._runner.setup()
         site = web.TCPSite(self._runner, "127.0.0.1", 0)
@@ -194,7 +196,12 @@ class FakeSarvam:
             if config[key] not in LISTS[allowed]
         ]
 
+    async def _warm(self, request):
+        self.decision_peers.append(request.transport.get_extra_info("peername")[1])
+        return web.Response(status=405)
+
     async def _decisions(self, request):
+        self.decision_peers.append(request.transport.get_extra_info("peername")[1])
         body = await request.json()
         self.decision_requests.append({"headers": dict(request.headers), "body": body})
         await asyncio.sleep(self.decision_delay)
