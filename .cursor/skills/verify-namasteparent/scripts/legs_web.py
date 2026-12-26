@@ -2103,8 +2103,10 @@ def judge_demo(run, api, ui):
         page.on("request", lambda r: sounds.append(r.url) if r.url.endswith(".m4a") else None)
         page.set_viewport_size({"width": 360, "height": 780})
         _checks_of_the_demo(record)
-        opened = _demo_story(ui, record, sounds)
-        record.equal("nothing was asked of the API or anyone else", asked, [])
+        try:
+            opened = _demo_story(ui, record, sounds)
+        finally:  # said even when the story breaks, which asking the API would make it do
+            record.equal("nothing was asked of the API or anyone else", asked, [])
         if not opened:
             return
 

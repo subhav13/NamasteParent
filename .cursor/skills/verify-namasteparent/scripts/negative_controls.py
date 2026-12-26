@@ -109,7 +109,7 @@ CONTROLS = [
      'a translation that arrives after "completed" is shown without a reload'),
     ("the demo plays a call before its prescription is confirmed", "ui-judge-demo",
      "frontend/src/lib/demo/server.ts",
-     "if (!call.needs) return true;",
+     "return Boolean(document) && fitsRecording(document!.reminders, callTime(person, call, now));",
      "return true;", "no call names a medicine before it is confirmed"),
     ("one day's worry is called recurring", "ui-care-brief", "frontend/src/lib/brief.ts",
      "if (worry.days.size > 1) {", "if (worry.days.size > 0) {", "and is not called recurring"),

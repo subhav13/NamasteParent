@@ -44,7 +44,9 @@ class Leg:
         }
 
     def check(self, name: str, ok: bool, observed="") -> None:
-        self.data["assertions"].append({"name": name, "ok": bool(ok), "observed": observed})
+        # As it was at this moment: a list a page is still filling would rewrite the evidence later.
+        seen = json.loads(json.dumps(observed, default=str))
+        self.data["assertions"].append({"name": name, "ok": bool(ok), "observed": seen})
 
     def equal(self, name: str, observed, expected) -> None:
         self.check(name, observed == expected, {"observed": observed, "expected": expected})
