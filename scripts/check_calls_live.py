@@ -39,7 +39,6 @@ os.environ.setdefault("CRON_SECRET", "unused-by-this-script")  # the settings in
 import app.voice  # noqa: E402, F401  (switches the voice library's telemetry off first)
 import numpy  # noqa: E402
 import pytz  # noqa: E402
-from check_languages_live import speak  # noqa: E402
 from piopiy.frames.frames import InputAudioRawFrame, StartFrame  # noqa: E402
 from piopiy.transports.base_input import BaseInputTransport  # noqa: E402
 from piopiy.transports.base_output import BaseOutputTransport  # noqa: E402
@@ -49,7 +48,7 @@ from pydantic import BaseModel, Field  # noqa: E402
 from app import database, languages  # noqa: E402
 from app.db.backends import SQLiteBackend  # noqa: E402
 from app.schemas import CallLogResponse  # noqa: E402
-from app.services import call_notes, llm_json, parent_service, sarvam_translate  # noqa: E402
+from app.services import call_notes, llm_json, parent_service, speech  # noqa: E402
 from app.voice import agent, hangup, prompts  # noqa: E402
 from config import settings  # noqa: E402
 
@@ -353,7 +352,7 @@ class Conversation:
                     break
                 held = _clock()
                 words = await self._words(text)
-                audio = await speak(words, self.code, PARENT_VOICES[self.code])
+                audio = await speech.speak(words, self.code, PARENT_VOICES[self.code])
                 self.recording.held += max(0, _clock() - held)
                 speaker.first, line.ended, line.pcm = None, None, audio
                 self.recording.add(audio, IN_RATE)
@@ -432,7 +431,7 @@ async def _saved(conversation: Conversation, folder: Path) -> dict:
     }
 
 
-async def run(people: list[dict], at_once: int, save: Path | None = None, phrases=()) -> list[dict]:
+async def run(people: list[dict], at_once: int, save: Path | None = None) -> list[dict]:
     limit = asyncio.Semaphore(at_once)
 
     async def one(person: dict, call: dict, key: str) -> dict:
@@ -461,14 +460,7 @@ async def run(people: list[dict], at_once: int, save: Path | None = None, phrase
             }
             for person in people
         ]
-        spoken = {
-            phrase: {
-                code: await sarvam_translate.translate(phrase, "en-IN", code)
-                for code in languages.CALL_LANGUAGES
-            }
-            for phrase in phrases
-        }
-        text = json.dumps({"people": saved, "phrases": spoken}, ensure_ascii=False, indent=1)
+        text = json.dumps({"people": saved}, ensure_ascii=False, indent=1)
         (save / "demo.json").write_text(text + "\n", encoding="utf-8")
     return results
 
@@ -544,10 +536,8 @@ def main() -> None:
             sys.exit("Choose a folder outside the repository, and look at the result first.")
         args.save.mkdir(parents=True, exist_ok=True)
 
-    phrases = ()
     if args.people:
-        cast = json.loads(args.people.read_text(encoding="utf-8"))
-        people, phrases = cast["people"], cast.get("phrases", ())
+        people = json.loads(args.people.read_text(encoding="utf-8"))["people"]
     else:
         people = [
             {
@@ -563,7 +553,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="namasteparent-calls-") as folder:
         database._backend = SQLiteBackend(Path(folder) / "calls.db")
         database.prepare()
-        results = asyncio.run(run(people, args.at_once, args.save, phrases))
+        results = asyncio.run(run(people, args.at_once, args.save))
     print(f"\n{summary(results)}")
     sys.exit(0 if all(map(passed, results)) else 1)
 

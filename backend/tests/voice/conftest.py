@@ -12,6 +12,7 @@ import pytest  # noqa: E402
 from fakes import FakeSarvam  # noqa: E402
 
 from app import database  # noqa: E402
+from app.services import speech  # noqa: E402
 from app.voice import agent, hangup, sarvam_services  # noqa: E402
 from config import settings  # noqa: E402
 
@@ -60,6 +61,7 @@ async def sarvam(monkeypatch):
     await server.start()
     monkeypatch.setattr(sarvam_services, "STT_URL", server.stt_url)
     monkeypatch.setattr(sarvam_services, "TTS_URL", server.tts_url)
+    monkeypatch.setattr(speech, "TTS_URL", server.tts_url)
     monkeypatch.setattr(sarvam_services, "RECONNECT_DELAY", 0.01)
     monkeypatch.setattr(settings, "SARVAM_LLM_BASE_URL", server.llm_url)
     monkeypatch.setattr(settings, "SARVAM_DECISIONS_URL", server.decision_url)

@@ -23,7 +23,7 @@ from piopiy.turns.user_stop.transcription_user_turn_stop_strategy import (
 from piopiy.turns.user_turn_strategies import UserTurnStrategies
 
 from app import languages
-from app.voice import spoken
+from app.services import speech
 from app.voice.pipeline import (
     SAMPLE_RATE_IN,
     SAMPLE_RATE_OUT,
@@ -58,10 +58,7 @@ def speech_settings(parent: dict) -> tuple[str, str, str]:
         # SARVAM_LANGUAGE as it stands: it may be "auto" for listening, or en-IN.
         listen = settings.SARVAM_LANGUAGE
         say = listen if listen in languages.READING_LANGUAGES else language
-    # SARVAM_TTS_VOICE speaks the server's language; the others have their own voices.
-    if language == languages.call_language(None):
-        return listen, say, settings.SARVAM_TTS_VOICE
-    return listen, say, spoken.SPOKEN[language].voice
+    return listen, say, speech.voice_for(language)
 
 
 def build_sarvam_pipeline(session: CallSession, transport: BaseTransport) -> VoicePipeline:

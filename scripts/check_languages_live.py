@@ -17,7 +17,6 @@ import json
 import os
 import sys
 import tempfile
-import wave
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -28,48 +27,19 @@ os.environ.setdefault("CRON_SECRET", "unused-by-this-script")  # the settings in
 from websockets.asyncio.client import connect  # noqa: E402
 
 from app import languages  # noqa: E402
-from app.services import sarvam_translate  # noqa: E402
+from app.services import sarvam_translate, speech  # noqa: E402
 from app.voice import sarvam_services  # noqa: E402
 from app.voice.prompts import build_greeting  # noqa: E402
 from app.voice.sarvam_bot import speech_settings  # noqa: E402
 from config import settings  # noqa: E402
 
 SENTENCE = "Did you sleep well last night?"
-SAMPLE_RATE = 16000  # what Saaras takes, so Bulbul's audio can be sent straight back
+SAMPLE_RATE = speech.SAMPLE_RATE
 TIMEOUT_SECONDS = 30
 
 
 def _headers() -> dict:
     return {sarvam_services.AUTH_HEADER: settings.SARVAM_API_KEY}
-
-
-async def speak(text: str, code: str, voice: str) -> bytes:
-    query = urlencode({"model": settings.SARVAM_TTS_MODEL, "send_completion_event": "true"})
-    config = {
-        "speaker": voice,
-        "language_code": code,
-        "speech_sample_rate": SAMPLE_RATE,
-        "output_audio_codec": "linear16",
-        "min_buffer_size": 30,
-    }
-    audio = bytearray()
-    async with connect(f"{sarvam_services.TTS_URL}?{query}", additional_headers=_headers()) as ws:
-        for message in (
-            {"type": "config", "data": config},
-            {"type": "text", "data": {"text": text}},
-            {"type": "flush"},
-        ):
-            await ws.send(json.dumps(message))
-        async for raw in ws:
-            message = json.loads(raw)
-            kind, data = message.get("type"), message.get("data") or {}
-            if kind == "audio":
-                audio += base64.b64decode(data["audio"])
-            elif kind == "error":
-                raise RuntimeError(f"Bulbul error {data.get('code')}: {data.get('message')}")
-            elif kind == "event" and data.get("event_type") == "final":
-                break
-    return bytes(audio)
 
 
 async def hear(audio: bytes, code: str) -> str:
@@ -112,15 +82,9 @@ async def check(codes: list[str], out: Path) -> int:
                 print(f"  translated: {translated}")
                 _, say, voice = speech_settings({"language": code})
                 greeting = build_greeting({"language": code, "name": "Asha", "child_name": "Ravi"})
-                audio = await speak(greeting, say, voice)
-                if not audio:
-                    raise RuntimeError("Bulbul sent no audio")
+                audio = await speech.speak(greeting, say, voice)
                 path = out / f"greeting-{code}.wav"
-                with wave.open(str(path), "wb") as file:
-                    file.setnchannels(1)
-                    file.setsampwidth(2)
-                    file.setframerate(SAMPLE_RATE)
-                    file.writeframes(audio)
+                path.write_bytes(speech.wav(audio))
                 print(f"  spoken:     {path}  ({voice})")
                 print(f"  greeting:   {greeting}")
                 print(f"  heard:      {await hear(audio, code)}")

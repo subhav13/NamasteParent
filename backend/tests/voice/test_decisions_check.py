@@ -71,3 +71,7 @@ async def test_the_demos_quotes_can_be_saved_as_the_models(sarvam, tmp_path):
     for call in saved:
         for entry in call["log"]["evidence"]:
             assert call["transcript"].split("\n")[entry["line"]].startswith("User: ")
+    # Every call is asked what is for the family, and only a line of the parent's is kept.
+    assert {c["family_line_by"] for c in calls} == {"sarvam-prism"}
+    for call in calls:
+        assert call["transcript"].split("\n")[call["log"]["family_line"]["line"]].startswith("User: ")

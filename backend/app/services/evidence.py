@@ -1,13 +1,16 @@
-"""In the parent's own words: which line of theirs says each worry in a call's note.
+"""In the parent's own words: which line of theirs says each worry in a call's note, and which
+says something for the family.
 
 The note is written by a model, in English. Here Sarvam's Decisions model is asked, of each
-worry, which one of the parent's lines says it, or none. Each line is offered with the
+worry, which one of the parent's lines says it, or none; and, of every call, in which line the
+parent speaks of their family, so that the family can hear it from them. Each line is offered with the
 companion's words before it, so that "yes" can be understood. The model answers with a line's
 number and never with words, and only the parent's lines can be chosen, so a quote cannot be
 invented: it is read from the saved transcript by that number. Nobody waits for this, and
 without an answer the note stays exactly as it was.
 """
 
+from datetime import timedelta
 from typing import Any, NamedTuple
 
 import httpx
@@ -15,6 +18,7 @@ import httpx
 from app import database
 from app.logger import logger
 from app.services import decisions
+from app.utils.scheduling import parse_iso, utc_now
 from config import settings
 
 # How sure the model must be that they said it at all before a line is shown as theirs. Not yet
@@ -27,6 +31,10 @@ MAX_LINES = 254  # a question takes 255 options, and "none" is one
 PARENT = "User: "  # as the transcript marks the parent's lines
 COMPANION = "Assistant: "
 NONE = "none"
+FAMILY = "family"
+FAMILY_LINE = "family_line"  # where the note keeps it
+# A check takes seconds. A mark older than this is one that was cut short.
+PENDING_FOR = timedelta(minutes=10)
 
 
 class Answer(NamedTuple):
@@ -51,13 +59,21 @@ def parent_lines(transcript: str) -> dict[str, int]:
     return {f"line_{number}": number for number, _ in numbered[:MAX_LINES]}
 
 
-def wanted(transcript: str, note: dict[str, Any]) -> bool:
-    return bool(
-        settings.NOTE_EVIDENCE
-        and decisions.is_set_up()
-        and worries(note)
-        and parent_lines(transcript)
-    )
+def wanted(transcript: str) -> bool:
+    return bool(settings.NOTE_EVIDENCE and decisions.is_set_up() and parent_lines(transcript))
+
+
+def pending_mark() -> str:
+    """What a note says while its check runs: since when."""
+    return utc_now().isoformat()
+
+
+def still_pending(mark: Any, created_at: str) -> bool:
+    """Whether a check can still be running. A mark saved without its time goes by the call's."""
+    if not mark:
+        return False
+    since = parse_iso(mark if isinstance(mark, str) else created_at)
+    return since is not None and utc_now() - since < PENDING_FOR
 
 
 def _offered(lines: list[str], number: int) -> str:
@@ -68,45 +84,79 @@ def _offered(lines: list[str], number: int) -> str:
     return f'Asked "{asked}", {said}' if asked else said[0].upper() + said[1:]
 
 
-def _question(worry: str, lines: list[str], options: dict[str, int]) -> dict:
+def _choice(instructions: str, nothing: str, lines: list[str], options: dict[str, int]) -> dict:
+    """A question whose only answers are the parent's lines, or none of them."""
     return {
         "type": "choice",
-        "instructions": (
-            "A note about this phone call, written for the parent's family, lists this worry: "
-            f'"{worry}". In which one of these did the parent state it, in their own words or by '
-            "agreeing to what they were asked?"
-        ),
+        "instructions": instructions,
         "criteria": {key: _offered(lines, number) for key, number in options.items()}
-        | {NONE: "In none of these does the parent state this worry or agree to it."},
+        | {NONE: nothing},
     }
 
 
-async def ask_about(transcript: str, asked: list[str]) -> dict[str, Answer]:
-    """For each worry, the parent's likeliest line and how sure the model was."""
+def _question(worry: str, lines: list[str], options: dict[str, int]) -> dict:
+    return _choice(
+        "A note about this phone call, written for the parent's family, lists this worry: "
+        f'"{worry}". In which one of these did the parent state it, in their own words or by '
+        "agreeing to what they were asked?",
+        "In none of these does the parent state this worry or agree to it.",
+        lines,
+        options,
+    )
+
+
+def _family_question(lines: list[str], options: dict[str, int]) -> dict:
+    return _choice(
+        "In which one of these did the parent say something their own family would want to hear "
+        "from them: that someone in the family rang or came to see them, that they miss someone, "
+        "or something they want their family to know?",
+        "In none of these does the parent speak of family, of missing anyone, or of anything "
+        "meant for them.",
+        lines,
+        options,
+    )
+
+
+def _answer(probabilities: dict[str, float], options: dict[str, int]) -> Answer:
+    shares = {key: p for key, p in probabilities.items() if key in options}
+    best = max(shares, key=shares.__getitem__, default=None)
+    # Said on one line or another: what is not "none". Something spoken of twice is shared
+    # between two lines, so no one line's share says whether they said it.
+    said = min(sum(shares.values()), 1 - probabilities.get(NONE, 0.0))
+    return Answer(options.get(best), said, shares.get(best, 0.0))
+
+
+async def ask_about(transcript: str, asked: list[str]) -> tuple[dict[str, Answer], Answer]:
+    """For each worry, and for the family, the parent's likeliest line and how sure the model
+    was. One request."""
     lines = transcript.split("\n")
     options = parent_lines(transcript)
     questions = {f"worry_{i}": _question(w, lines, options) for i, w in enumerate(asked)}
+    questions[FAMILY] = _family_question(lines, options)
     async with httpx.AsyncClient() as client:
         answers = await decisions.ask(client, transcript, questions, timeout=TIMEOUT_SECONDS)
-    chosen = {}
-    for index, worry in enumerate(asked):
-        probabilities = answers[f"worry_{index}"].probabilities
-        shares = {key: p for key, p in probabilities.items() if key in options}
-        best = max(shares, key=shares.__getitem__, default=None)
-        # Said on one line or another: what is not "none". A worry spoken of twice is shared
-        # between two lines, so no one line's share says whether they said it.
-        said = min(sum(shares.values()), 1 - probabilities.get(NONE, 0.0))
-        chosen[worry] = Answer(options.get(best), said, shares.get(best, 0.0))
-    return chosen
+    chosen = {
+        worry: _answer(answers[f"worry_{index}"].probabilities, options)
+        for index, worry in enumerate(asked)
+    }
+    return chosen, _answer(answers[FAMILY].probabilities, options)
 
 
-async def find(transcript: str, note: dict[str, Any]) -> list[dict]:
-    """One entry per worry. A line of None means it was not found in the parent's words."""
-    chosen = await ask_about(transcript, worries(note))
-    return [
-        {"concern": worry, "line": answer.line if answer.said >= SURE else None}
-        for worry, answer in chosen.items()
-    ]
+def shown(answer: Answer) -> int | None:
+    """The line to quote: none unless the model is sure that they said it."""
+    return answer.line if answer.said >= SURE else None
+
+
+async def find(transcript: str, note: dict[str, Any]) -> dict[str, Any]:
+    """What the note gains: one entry per worry, where a line of None means it was not found in
+    the parent's words, and the line for the family where there is one."""
+    chosen, family = await ask_about(transcript, worries(note))
+    found: dict[str, Any] = {}
+    if chosen:
+        found["evidence"] = [{"concern": w, "line": shown(a)} for w, a in chosen.items()]
+    if (line := shown(family)) is not None:
+        found[FAMILY_LINE] = {"line": line}
+    return found
 
 
 async def after_call(log: dict[str, Any]) -> None:
@@ -115,7 +165,7 @@ async def after_call(log: dict[str, Any]) -> None:
     if not note.pop("evidence_pending", False):
         return
     try:
-        note["evidence"] = await find(log["transcript"], note)
+        note |= await find(log["transcript"], note)
     except Exception as e:
         logger.warning(f"[Evidence] Call {log['id']} has none ({type(e).__name__}).")
     try:
