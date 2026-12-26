@@ -109,7 +109,7 @@ async def check_connection() -> None:
         await execute(table("call_translations").select("language").limit(1))
         await execute(table("care_reminders").select("slots").limit(1))
         await execute(table("document_usage").select("day").limit(1))
-        await execute(table("family_questions").select("answer_to").limit(1))
+        await execute(table("family_questions").select("unreached").limit(1))
         logger.info(f"[Database] {settings.DB_BACKEND} database is ready.")
     except Exception as e:
         logger.error(

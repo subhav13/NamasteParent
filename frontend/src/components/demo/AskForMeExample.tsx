@@ -11,7 +11,8 @@ export const exhibit: {
   sound_seconds: number;
   note: { said: string; changed: { heard: string; wrote: string }[]; questions: string[] };
   refused: { said: string; reason: string };
-  kept: string;
+  /** What goes to the next call: two at most. */
+  kept: string[];
 } = raw;
 
 /** A voice note and what comes of it, and one that is refused. Twenty seconds of it at most. */
@@ -43,7 +44,7 @@ export function AskForMeExample() {
         <figcaption className="font-semibold text-red-800">{refused.reason}</figcaption>
       </figure>
       <p>
-        On her next call: <strong>{kept}</strong>
+        On her next call: <strong>{kept.join(" ")}</strong>
       </p>
       <Provenance by={by} on={on ?? undefined} />
     </div>

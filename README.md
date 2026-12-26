@@ -172,10 +172,12 @@ handwriting font was read without a mistake, which says little about a real one.
 - **Ask her for me:** "Anything you want Asha to ask?" Say it in up to 25 seconds, or type it, in any of the ten
   languages or English. You see what was heard, what was cleaned up and each name it changed, and confirm one text;
   only that reaches a call. The next call asks at most two, after the medicines, saying they come from you, and your
-  parent may leave them unanswered. The answer comes back as a line they said, never a summary; after two calls
-  without one, the card asks you to put it to them yourself. A question may not mention a medicine, a dose or a
-  treatment at all. The recording is sent to Sarvam's Dictate and not kept. Dictate and the call's asking are built
-  to Sarvam's documentation and **not yet tried live**.
+  parent may leave them unanswered. The answer comes back as a line they said, never a summary. After two calls
+  that asked and got none, the card asks you to put it to them yourself; a call that never got to the question does
+  not count, and after three of those the card says that instead. A question may not mention a medicine, a dose or a
+  treatment, tell your parent to take or stop something, or ask for a code or bank detail. The recording is sent to
+  Sarvam's Dictate and not kept. Dictate and the call's asking are built to Sarvam's documentation and **not yet
+  tried live**.
 - **Seven days at a glance:** a day without a call, a question not asked and a missed tablet all look different.
   Mood and sleep are coloured by the grade the check-in note gave them; words it did not grade are never green.
 - **Your own calls, counted:** say "we talked" after ringing, and see how many days this week you rang against
@@ -406,11 +408,14 @@ CI runs all of this on every pull request.
   not been measured. None of this has run against the real service.
 - The second check, if you switch it on, opens a connection at the first sentence it is asked about, and that
   one may well be late. Only Hindi, Tamil and Odia have recorded dose slips to measure it on.
-- The check on your questions is a list of medicine words in ten languages and English, and your confirmed
-  medicines by name. No list knows every brand: "Did you stop X?", where X is a medicine nobody confirmed, can
-  pass it. It is a question, it gives no advice, and you confirmed it. It refuses some harmless questions too.
-- Your questions have not been tried on a live call: how naturally they are asked, in your parent's language, and
-  whether the right line comes back as the answer, is not known yet.
+- The check on your questions is lists of words and phrases in ten languages and English, matched by how they
+  sound, and your confirmed medicines by how their names sound. We wrote the lists, they are not complete, and no
+  native speaker has checked the Indian ones. A medicine nobody confirmed and no list knows can pass ("Did you stop
+  X?"), and so can advice worded a way we did not think of. It is a question, you confirmed it, and Asha is told to
+  leave out one about a medicine. The check refuses some harmless questions too.
+- Your questions have not been tried on a live call: how naturally they are asked, in your parent's language,
+  whether the right line comes back as the answer, and whether the line in which Asha asked is found, which decides
+  whether a call counts, is not known yet.
 - The count of your own calls is what you tell it. The app cannot know whether you rang.
 - The demo's preview of the next call is a copy of the server's rule in the browser, held to it by the same test
   cases. It shows what is asked about, not the whole prompt.

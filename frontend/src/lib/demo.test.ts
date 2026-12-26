@@ -80,12 +80,12 @@ describe("the demo", () => {
     await assert.rejects(api.deleteRecording(person.id, log.id), refused);
     await assert.rejects(api.deleteAccount(), refused);
     await assert.rejects(api.readDocument(person.id, "prescription", "en-IN", new Blob(["x"], { type: "image/png" })), refused);
-    // One sample question of ours is on her next call; a visitor can remove it, and add none.
-    const [sample] = await api.listQuestions(person.id);
-    assert.deepEqual([sample.text, sample.status, sample.next], [exhibit.kept, "waiting", true]);
+    // Our two sample questions are on her next call; a visitor can remove them, and add none.
+    const samples = await api.listQuestions(person.id);
+    assert.deepEqual(samples.map(({ text, status, next }) => [text, status, next]), exhibit.kept.map((text) => [text, "waiting", true]));
     await assert.rejects(api.addQuestion(person.id, { text: "Did you sleep?", language: "en-IN" }), refused);
     await assert.rejects(api.hearNote(person.id, "en-IN", new Blob(["x"], { type: "audio/webm" })), refused);
-    await api.removeQuestion(person.id, sample.id);
+    for (const sample of samples) await api.removeQuestion(person.id, sample.id);
     assert.deepEqual(await api.listQuestions(person.id), []);
     assert.deepEqual(requested, [`/demo/${log.id}.m4a`], "only the sound file may be fetched");
 

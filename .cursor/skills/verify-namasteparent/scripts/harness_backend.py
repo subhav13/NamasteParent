@@ -125,7 +125,7 @@ DOCUMENTS: list[dict] = []
 DOCUMENT_ANSWER = {"status": 200, "job": "completed"}
 # What the Decisions model was asked, how it answers each worry, and how it fails.
 DECISIONS: list[dict] = []
-DECIDING = {"answers": {}, "status": 200, "raw": None}
+DECIDING = {"answers": {}, "put": {}, "status": 200, "raw": None}
 # What Bulbul and Transliterate were asked, and how they fail: "letters" is a status, or "slow"
 # for an answer that is right and long in coming.
 SPEECHES: list[dict] = []
@@ -254,7 +254,7 @@ def reset() -> None:
     TRANSLATE_STATUS[0] = 200
     DOCUMENTS.clear()
     DECISIONS.clear()
-    DECIDING.update(answers={}, status=200, raw=None)
+    DECIDING.update(answers={}, put={}, status=200, raw=None)
     SPEECHES.clear()
     TRANSLITERATIONS.clear()
     FAILING.update(speech=False, letters=200)
@@ -495,11 +495,16 @@ async def sarvam_decisions(request: Request) -> JSONResponse:
         return Response(DECIDING["raw"], media_type="application/json")
     answers = {}
     for key, question in body["questions"].items():
-        # The question for the family names no worry: a leg sets it under "family".
-        picked = DECIDING["answers"].get("family", ["none", 0.99]) if key == "family" else next(
-            (pick for worry, pick in DECIDING["answers"].items() if f'"{worry}"' in question["instructions"]),
-            ["none", 0.99],
-        )
+        # The question for the family names no worry: a leg sets it under "family". Which line put
+        # a question of the family's is asked apart from which answers it: a leg sets it under "put".
+        if key == "family":
+            picked = DECIDING["answers"].get("family", ["none", 0.99])
+        else:
+            named = DECIDING["put" if key.startswith("put_") else "answers"]
+            picked = next(
+                (pick for worry, pick in named.items() if f'"{worry}"' in question["instructions"]),
+                ["none", 0.99],
+            )
         answers[key] = chosen(question, *picked)
     return JSONResponse({"model": body["model"], "answers": answers})
 

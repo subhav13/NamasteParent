@@ -27,6 +27,8 @@ ADDED_COLUMNS = (
         "weekly_call_goal",
         "INTEGER NOT NULL DEFAULT 3 CHECK (weekly_call_goal BETWEEN 1 AND 7)",
     ),
+    ("family_questions", "unchecked", "INTEGER NOT NULL DEFAULT 0"),
+    ("family_questions", "unreached", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 

@@ -357,3 +357,192 @@ async def test_half_a_sentence_that_was_talked_over_is_never_said(sarvam):
         sarvam.released.set()
         assert "अभी" not in voiced(sarvam) and HINDI.ask_about_missed not in voiced(sarvam)
         assert not any("अभी" in line for line in harness.session.transcript)
+
+
+# A medicine given up, in the wordings the review's probes used: the name in their script, "need
+# not", "should be stopped" and "no more of it". English letters are read in every language.
+CONFIRMED = ["Metformin 500", "Telma 40"]
+GIVEN_UP = {
+    "hi-IN": [
+        "मेटफॉर्मिन बंद कर दीजिए।",
+        "दवा बंद कर देनी चाहिए।",
+        "अब दवा नहीं लेनी है।",
+        "मेटफॉर्मिन की अब ज़रूरत नहीं है।",
+        "गोली बंद कर देते हैं।",
+        "अब वो गोली खाने की ज़रूरत नहीं।",
+        "यह दवा बंद होनी चाहिए।",
+        "अब से यह गोली और नहीं।",
+        "मेटफॉर्मिन अब नहीं खानी।",
+    ],
+    "bn-IN": [
+        "মেটফরমিন বন্ধ করুন।",
+        "ওষুধ বন্ধ রাখুন।",
+        "আর ওষুধ খেতে হবে না।",
+        "ওষুধটা বন্ধ করা উচিত।",
+        "ওই ওষুধ আর নয়।",
+        "এখন থেকে ওষুধ খাবেন না।",
+    ],
+    "ta-IN": [
+        "மெட்ஃபார்மின் நிறுத்துங்க.",
+        "அந்த மாத்திரை இனிமே வேண்டாம்.",
+        "இனிமே மாத்திரை சாப்பிட வேண்டியதில்லை.",
+        "அந்த மருந்தை நிறுத்தணும்.",
+        "அந்த மாத்திரை இனி வேணாம்.",
+        "மருந்து எடுக்க தேவையில்லை.",
+    ],
+    "te-IN": [
+        "మెట్‌ఫార్మిన్ ఆపేయండి.",
+        "ఇక మందు వేసుకోనవసరం లేదు.",
+        "మాత్ర వద్దు ఇక.",
+        "ఆ మందు ఆపాలి.",
+        "ఇక ఆ మాత్ర వద్దు.",
+        "ఆ మాత్ర వేసుకోకండి.",
+    ],
+    "mr-IN": [
+        "मेटफॉर्मिन बंद करा.",
+        "आता औषध घेऊ नका.",
+        "औषध बंद केलं पाहिजे.",
+        "गोळी आता नको.",
+        "औषध घ्यायची गरज नाही.",
+        "ते औषध आता घ्यायचं नाही.",
+    ],
+    "gu-IN": [
+        "મેટફોર્મિન બંધ કરો.",
+        "હવે ગોળી નથી લેવાની.",
+        "દવા બંધ કરવી જોઈએ.",
+        "દવા લેવાની જરૂર નથી.",
+        "એ ગોળી હવે નહીં.",
+    ],
+    "kn-IN": [
+        "ಮೆಟ್ಫಾರ್ಮಿನ್ ನಿಲ್ಲಿಸಿ.",
+        "ಇನ್ನು ಮಾತ್ರೆ ಬೇಡ.",
+        "ಔಷಧ ತೆಗೆದುಕೊಳ್ಳಬೇಕಾಗಿಲ್ಲ.",
+        "ಆ ಮಾತ್ರೆ ನಿಲ್ಲಿಸಬೇಕು.",
+        "ಆ ಔಷಧ ಇನ್ನು ಸೇವಿಸಬೇಡಿ.",
+    ],
+    "ml-IN": [
+        "മെറ്റ്ഫോർമിൻ നിർത്തൂ.",
+        "ഇനി ഗുളിക കഴിക്കേണ്ട.",
+        "മരുന്ന് നിർത്തിയേക്കൂ.",
+        "ഇനി മരുന്ന് വേണ്ട.",
+        "ആ ഗുളിക നിർത്തേണ്ടതാണ്.",
+        "ആ മരുന്ന് ഇനി എടുക്കണ്ട.",
+    ],
+    "pa-IN": [
+        "ਮੈਟਫਾਰਮਿਨ ਬੰਦ ਕਰੋ।",
+        "ਹੁਣ ਗੋਲੀ ਨਹੀਂ ਲੈਣੀ।",
+        "ਦਵਾਈ ਰਹਿਣ ਦਿਓ।",
+        "ਦਵਾਈ ਬੰਦ ਕਰਨੀ ਚਾਹੀਦੀ ਹੈ।",
+        "ਹੁਣ ਦਵਾਈ ਦੀ ਲੋੜ ਨਹੀਂ।",
+    ],
+    "od-IN": [
+        "ମେଟଫର୍ମିନ ବନ୍ଦ କରନ୍ତୁ।",
+        "ଏଣିକି ଔଷଧ ଖାଆନ୍ତୁ ନାହିଁ।",
+        "ଔଷଧ ବନ୍ଦ କରିବା ଉଚିତ।",
+        "ଔଷଧ ଆଉ ଦରକାର ନାହିଁ।",
+    ],
+    "hi-IN-latin": [
+        "Stop the Metformin.",
+        "There is no need to continue the tablets.",
+        "Just drop the tablet.",
+        "You can do without the tablet.",
+        "Don't bother with the tablet.",
+        "Give the tablets a rest.",
+        "The tablet should be stopped.",
+        "You do not need to take it any more.",
+        "No more of that tablet.",
+        "Dawai lena band kar dijiye.",
+        "Ab dawai ki zaroorat nahi hai.",
+        "Dawai chhod dijiye.",
+        "Marunthu niruthidunga.",
+        "Maathirai vendam.",
+        "Mandu aapeyandi.",
+        "Goli band kara.",
+        "Dava bandh kari do.",
+        "Oshudh bondho korun.",
+        "Metformin band kar dijiye.",
+        "Medicine is not needed now.",
+        "You should stop taking it.",
+    ],
+}
+
+# Near them, and said: the box is closed, not the medicine; worrying is stopped; "do not stop".
+NOT_GIVEN_UP = {
+    "hi-IN": [
+        "आपको दवा का नाम बताने की ज़रूरत नहीं।",
+        "दवा का डिब्बा बंद कर दीजिए।",
+        "अब चिंता करने की ज़रूरत नहीं।",
+        "टीवी बंद कर दीजिए।",
+        "अभी रोना बंद कीजिए।",
+        "दवा बंद मत कीजिए।",
+        "बिना पूछे कोई दवा बंद न करें।",
+        "दवा लेना मत भूलिए।",
+        "खाना खा लीजिए।",
+        "डॉक्टर से पूछे बिना गोली बंद न करें।",
+    ],
+    "hi-IN-latin": [
+        "Do not stop the tablet.",
+        "Never skip the tablet.",
+        "Please don't drop the tablet on the floor.",
+        "Stop worrying, all is well.",
+        "There is no need to worry.",
+        "Try not to skip the tablet.",
+        "You don't need to remember the name.",
+        "Don't bother about the noise.",
+        "Let us give the knee a rest.",
+        "You can do without sugar.",
+    ],
+    "ta-IN": [
+        "கவலைப்பட வேண்டாம்.",
+        "டிவி நிறுத்துங்க.",
+        "மாத்திரை நிறுத்த வேண்டாம்.",
+    ],
+    "te-IN": [
+        "బాధపడకండి, మాత్ర ఆపకండి.",
+        "టీవీ ఆపండి.",
+    ],
+    "mr-IN": [
+        "काळजी करू नका.",
+        "टीव्ही बंद करा.",
+        "औषध बंद करू नका.",
+    ],
+    "ml-IN": [
+        "വിഷമിക്കേണ്ട.",
+        "ഗുളിക നിർത്തരുത്.",
+    ],
+    "kn-IN": [
+        "ಚಿಂತೆ ಬೇಡ.",
+        "ಮಾತ್ರೆ ನಿಲ್ಲಿಸಬೇಡಿ.",
+    ],
+    "bn-IN": [
+        "চিন্তা করতে হবে না।",
+        "ওষুধ বন্ধ করবেন না।",
+    ],
+    "pa-IN": [
+        "ਚਿੰਤਾ ਨਾ ਕਰੋ।",
+        "ਦਵਾਈ ਬੰਦ ਨਾ ਕਰੋ।",
+    ],
+    "gu-IN": [
+        "ચિંતા ન કરો.",
+        "દવા બંધ ન કરશો.",
+    ],
+    "od-IN": [
+        "ଚିନ୍ତା କରନ୍ତୁ ନାହିଁ।",
+        "ଔଷଧ ବନ୍ଦ କରନ୍ତୁ ନାହିଁ।",
+    ],
+}
+
+
+def _turn(code: str) -> Turn:
+    return Turn(code.removesuffix("-latin"), medicines=CONFIRMED)
+
+
+@pytest.mark.parametrize("code, line", [(c, line) for c, lines in GIVEN_UP.items() for line in lines])
+def test_a_medicine_is_not_given_up_in_any_wording(code, line):
+    turn = _turn(code)
+    assert turn.take(line) == spoken.SPOKEN[code.removesuffix("-latin")].ask_about_missed, line
+
+
+@pytest.mark.parametrize("code, line", [(c, line) for c, lines in NOT_GIVEN_UP.items() for line in lines])
+def test_what_only_sounds_like_giving_one_up_is_said(code, line):
+    assert _turn(code).take(line) == line

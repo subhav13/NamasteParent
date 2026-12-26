@@ -92,8 +92,8 @@ export function AskForMe({ parent, questions, loadError, reload, calls, onShowCa
         Anything you want Asha to ask?
       </h3>
       <p className="text-sm text-slate-600">
-        Asha puts it to {parent.name} on the next call, saying it comes from you. Two questions a call. Nothing about
-        medicines: those are for you and the doctor.
+        Asha puts it to {parent.name} on the next call, saying it comes from you. Two questions a call. Not for
+        medicine questions: those are for you and the doctor.
       </p>
 
       {inDemo ? (
@@ -122,18 +122,34 @@ export function AskForMe({ parent, questions, loadError, reload, calls, onShowCa
 
       <Disclosure summary="What Asha will not ask">
         <p className="text-sm text-slate-600">
-          Anything that names a medicine, a dose or a treatment. Asha asks about each confirmed medicine herself, by
-          name and time. The check knows medicine words in all ten languages and your confirmed medicines, but no list
-          knows every brand: read a question before you save it.
+          Anything that names a medicine, a dose or a treatment, tells {who(parent.gender).her} to take or stop
+          something, or asks for a code or bank detail. Asha asks about each confirmed medicine herself, by name and
+          time. The check knows common words for these in ten languages and English, and your confirmed medicines by
+          how their names sound. No list is complete: read a question before you save it.
         </p>
       </Disclosure>
     </section>
   );
 }
 
+/** Why it came back: it was asked and nothing was heard, or Asha never got to it. */
+function returnedBecause({ unanswered }: FamilyQuestion) {
+  if (unanswered >= 2) return "Asha asked twice and got no answer.";
+  if (unanswered === 1) return "Asha asked once, heard no answer and did not get to it again.";
+  return "Asha did not get to it in three calls.";
+}
+
+/** Where a waiting one stands. */
+function whereItStands({ unanswered, unchecked, unreached, next }: FamilyQuestion) {
+  if (unanswered) return "No answer yet. It will be asked once more.";
+  if (unchecked) return "Asha had this on one call. It will be asked once more.";
+  if (unreached) return "Asha has not got to it yet.";
+  return next ? "On the list for the next call." : "Waiting its turn.";
+}
+
 /** What became of one: waiting, had, answered in their words, or back with you. */
 function Outcome({ question, parent }: { question: FamilyQuestion; parent: Parent }) {
-  const { she, her } = who(parent.gender);
+  const { her } = who(parent.gender);
   switch (question.status) {
     case "answered":
       return (
@@ -155,26 +171,28 @@ function Outcome({ question, parent }: { question: FamilyQuestion; parent: Paren
         </div>
       );
     case "had":
-      return <p className="text-sm text-slate-700">Asha had this question with {her}.</p>;
+      return <p className="text-sm text-slate-700">Asha had this on two calls. Read them to see if it came up.</p>;
     case "returned":
       return (
         <p className="text-sm font-bold text-amber-900">
-          {she} has not answered in two calls. Ask {her} yourself.
+          {returnedBecause(question)} Ask {her} yourself.
         </p>
       );
     default:
       return (
         <p className={`text-sm ${question.refused ? "font-bold text-red-800" : "text-slate-600"}`}>
-          {question.refused
-            ? `Not asked. ${question.refused}`
-            : question.unanswered
-              ? "No answer yet. It will be asked once more."
-              : question.next
-                ? "On the list for the next call."
-                : "Waiting its turn."}
+          {question.refused ? `Not asked. ${question.refused}` : whereItStands(question)}
         </p>
       );
   }
+}
+
+/** What is said once it is kept: which call it goes with, from the server's answer. */
+function savedMessage(next: boolean[]) {
+  const them = next.length > 1;
+  if (next.every(Boolean)) return `Saved. Asha asks ${them ? "them" : "it"} on the next call.`;
+  if (next.some(Boolean)) return "Saved. The first goes with the next call, the second with a later one.";
+  return `Saved. Two are ahead of ${them ? "them, so they go" : "it, so it goes"} with a later call.`;
 }
 
 /** Say it or type it, then confirm the one text the call gets. */
@@ -182,9 +200,12 @@ function QuestionForm({ parent, onSaved }: { parent: Parent; onSaved: () => void
   const [language, setLanguage] = useState(parent.language);
   const [text, setText] = useState("");
   const [heard, setHeard] = useState<HeardNote | null>(null);
+  // The note's questions not yet kept, and the one of them that is in the box.
+  const [offered, setOffered] = useState<string[]>([]);
+  const [picked, setPicked] = useState("");
   const [state, setState] = useState<"idle" | "hearing" | "saving">("idle");
   const [error, setError] = useState("");
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState("");
 
   const onNote = useCallback(
     (audio: Blob) => {
@@ -192,7 +213,13 @@ function QuestionForm({ parent, onSaved }: { parent: Parent; onSaved: () => void
       api.hearNote(parent.id, language, audio).then(
         (note) => {
           setState("idle");
+          if (!note.transcript.trim() && !note.refused) {
+            setError("Nothing was heard. Try again nearer the microphone, or type it.");
+            return;
+          }
           setHeard(note);
+          setOffered(note.questions.length > 1 ? note.questions : []);
+          setPicked("");
           // One question is put in the box; with two, the family chooses.
           setText(note.refused ? "" : note.questions.length === 1 ? note.questions[0] : note.questions.length ? "" : note.text.slice(0, 200));
         },
@@ -206,29 +233,43 @@ function QuestionForm({ parent, onSaved }: { parent: Parent; onSaved: () => void
   );
   const recorder = useRecorder(onNote, setError);
 
+  const clearNote = () => {
+    setHeard(null);
+    setOffered([]);
+    setPicked("");
+  };
+
   const record = () => {
     setError("");
-    setSaved(false);
-    setHeard(null);
+    setSaved("");
+    clearNote();
     void recorder.start();
   };
 
-  const save = () => {
+  /** Keeps each in turn. What was not kept stays on the screen, with why. */
+  const keep = async (texts: string[], used: string) => {
     setState("saving");
     setError("");
-    api.addQuestion(parent.id, { text, language, ...(heard && { heard: heard.transcript }) }).then(
-      () => {
-        setState("idle");
-        setText("");
-        setHeard(null);
-        setSaved(true);
-        onSaved();
-      },
-      (cause: Error) => {
-        setState("idle");
-        setError(cause.message);
-      },
-    );
+    setSaved("");
+    const next: boolean[] = [];
+    let left = offered;
+    try {
+      for (const one of texts) {
+        const kept = await api.addQuestion(parent.id, { text: one, language, ...(heard && { heard: heard.transcript }) });
+        next.push(kept.next);
+        left = left.filter((question) => question !== (used || one));
+      }
+    } catch (cause) {
+      setError((cause as Error).message);
+    }
+    setState("idle");
+    setOffered(left);
+    if (next.length === 0) return;
+    onSaved();
+    setSaved(savedMessage(next));
+    setText("");
+    setPicked("");
+    if (left.length === 0) setHeard(null);
   };
 
   return (
@@ -268,7 +309,20 @@ function QuestionForm({ parent, onSaved }: { parent: Parent; onSaved: () => void
         </p>
       )}
 
-      {heard && <WhatWasHeard note={heard} language={language} onPick={setText} />}
+      {heard && (
+        <WhatWasHeard
+          note={heard}
+          language={language}
+          offered={offered}
+          busy={state !== "idle"}
+          onPick={(question) => {
+            setText(question);
+            setPicked(question);
+            setSaved("");
+          }}
+          onAskBoth={() => void keep(offered, "")}
+        />
+      )}
 
       <label className="block space-y-1 text-xs font-medium text-slate-600">
         The question Asha will ask
@@ -280,7 +334,7 @@ function QuestionForm({ parent, onSaved }: { parent: Parent; onSaved: () => void
           value={text}
           onChange={(event) => {
             setText(event.target.value);
-            setSaved(false);
+            setSaved("");
           }}
         />
       </label>
@@ -288,17 +342,17 @@ function QuestionForm({ parent, onSaved }: { parent: Parent; onSaved: () => void
         type="button"
         className={styles.primary}
         disabled={!text.trim() || state !== "idle" || recorder.recording || Boolean(heard?.refused)}
-        onClick={save}
+        onClick={() => void keep([text], picked)}
       >
         {state === "saving" ? "Saving…" : "Ask this"}
       </button>
       {heard?.refused && (
-        <button type="button" className={styles.quiet} onClick={() => setHeard(null)}>
+        <button type="button" className={styles.quiet} onClick={clearNote}>
           Start again
         </button>
       )}
       <p aria-live="polite" className="text-sm font-semibold text-emerald-800">
-        {saved ? "Saved. Asha asks it on the next call." : ""}
+        {saved}
       </p>
       {error && <ErrorNote message={error} />}
     </div>
@@ -306,7 +360,16 @@ function QuestionForm({ parent, onSaved }: { parent: Parent; onSaved: () => void
 }
 
 /** What was heard, what was cleaned and each name changed, before anything is kept. */
-function WhatWasHeard({ note, language, onPick }: { note: HeardNote; language: string; onPick: (text: string) => void }) {
+function WhatWasHeard(props: {
+  note: HeardNote;
+  language: string;
+  /** The questions of the note not yet kept, where it had more than one. */
+  offered: string[];
+  busy: boolean;
+  onPick: (text: string) => void;
+  onAskBoth: () => void;
+}) {
+  const { note, language, offered, busy, onPick, onAskBoth } = props;
   const lang = htmlLang(language);
   return (
     <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
@@ -332,14 +395,21 @@ function WhatWasHeard({ note, language, onPick }: { note: HeardNote; language: s
           {note.refused}
         </p>
       ) : (
-        note.questions.length > 1 && (
+        offered.length > 0 && (
           <div className="flex flex-col gap-2">
-            <p className="text-xs font-bold text-slate-500">Two questions. Pick one; record or type the other after.</p>
-            {note.questions.map((question) => (
+            <p className="text-xs font-bold text-slate-500">
+              {offered.length > 1 ? "Two questions. Ask both, or pick one to change first." : "The other question in your note:"}
+            </p>
+            {offered.map((question) => (
               <button key={question} type="button" lang={lang} className={`${styles.secondary} !justify-start text-left`} onClick={() => onPick(question)}>
                 {question}
               </button>
             ))}
+            {offered.length > 1 && (
+              <button type="button" className={styles.primary} disabled={busy} onClick={onAskBoth}>
+                Ask both
+              </button>
+            )}
           </div>
         )
       )}

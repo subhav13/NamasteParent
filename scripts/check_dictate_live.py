@@ -122,7 +122,7 @@ async def sample(out: Path, demo: Path, sound: Path, save: bool) -> bool:
             "questions": heard.questions,
         },
         "refused": {"said": refused.transcript, "reason": questions.reason("female")},
-        "kept": heard.questions[0],
+        "kept": heard.questions[:2],  # a call takes two
     }
     demo.write_text(json.dumps(exhibit, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"\nSaved to {demo} and {sound}. Listen to the sound, then run `npm test`.")

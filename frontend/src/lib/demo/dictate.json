@@ -13,5 +13,5 @@
     "said": "tell her to take the BP tablet after food",
     "reason": "Asha never passes on advice about medicines. Ring her, or ask the doctor."
   },
-  "kept": "Did the physio come?"
+  "kept": ["Did the physio come?", "Did Meena aunty ring?"]
 }

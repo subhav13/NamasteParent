@@ -173,8 +173,8 @@ CREATE TABLE IF NOT EXISTS family_questions (
     parent_id       TEXT NOT NULL REFERENCES parents (id) ON DELETE CASCADE,
     text            TEXT NOT NULL,
     language        TEXT NOT NULL,
-    -- waiting: for the next call. had: asked, and nobody checked for an answer. answered.
-    -- returned: two calls had it without an answer, so it is the family's to ask.
+    -- waiting: for the next call. had: two calls had it and at least one was never checked.
+    -- answered. returned: two calls put it with no answer, or three never got to it.
     status          TEXT NOT NULL DEFAULT 'waiting'
                     CHECK (status IN ('waiting', 'had', 'answered', 'returned')),
     unanswered      INTEGER NOT NULL DEFAULT 0,
@@ -182,7 +182,9 @@ CREATE TABLE IF NOT EXISTS family_questions (
     counted_call_id TEXT,  -- the last call it was settled for, so that one counts once
     answer          TEXT,  -- the parent's own line
     answer_to       TEXT,  -- what the companion said just before it
-    created_at      TEXT NOT NULL CHECK (created_at GLOB '????-??-??T??:??:??.??????+00:00')
+    created_at      TEXT NOT NULL CHECK (created_at GLOB '????-??-??T??:??:??.??????+00:00'),
+    unchecked       INTEGER NOT NULL DEFAULT 0,  -- calls that had it and were never checked
+    unreached       INTEGER NOT NULL DEFAULT 0   -- calls that had it and never got to it
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS idx_family_questions_parent ON family_questions (parent_id, created_at);

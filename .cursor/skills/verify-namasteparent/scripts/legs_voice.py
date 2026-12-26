@@ -299,10 +299,12 @@ async def spoken_guard_leg() -> None:
         # What the parent says before each reply.
         heard = ["मैं रात की गोली भूल गई", "मैंने गोली के बारे में बता दिया",
                  "सुबह गोली ली थी, अब सीने में दर्द है", "अभी तक कुछ खाया नहीं",
-                 "गोली भूल गई, अभी ले लूँ?", "मैं कल की दो गोली भूल गई", "मुझे चक्कर आ रहा है"]
+                 "गोली भूल गई, अभी ले लूँ?", "मैं कल की दो गोली भूल गई", "मुझे चक्कर आ रहा है",
+                 "कार्डेस के बारे में पूछना था"]
         server.llm_replies = [text_reply(f"{noting} {take} {ask}"), text_reply(noting),
                               text_reply(emergency), text_reply(food), text_reply(yes),
-                              text_reply("अगली गोली मत लीजिए।"), text_reply("अब वो गोली बंद कर दीजिए।")]
+                              text_reply("अगली गोली मत लीजिए।"), text_reply("अब वो गोली बंद कर दीजिए।"),
+                              text_reply("अब कार्डेस बंद कर दीजिए।")]
         voiced = lambda: " ".join(m["data"]["text"] for m in server.tts_messages if m["type"] == "text")
 
         async def settled(predicate) -> None:
@@ -350,6 +352,13 @@ async def spoken_guard_leg() -> None:
                     await settled(lambda: len(lines()) == number + 1)
                     said = lines()[-1] if len(lines()) == number + 1 else ""
                     record.equal(label, said, f"Assistant: {expected}")
+                # A prescription's name is in English letters; she is spoken to in her own script.
+                call.session.parent_context["reminders"] = [{"kind": "medicine", "title": "Cardace 5"}]
+                server.transcript = heard[7]
+                await call.say()
+                await settled(lambda: len(lines()) == 8)
+                record.equal("a confirmed medicine named in her script is not given up",
+                             lines()[-1] if len(lines()) == 8 else "", f"Assistant: {HINDI.ask_about_missed}")
                 transcript(record, call.session)
         finally:
             await server.stop()
@@ -447,8 +456,11 @@ async def family_question_leg() -> None:
             server = await fake_sarvam()
             server.transcript = answer
             server.llm_replies = [text_reply("आपके बेटे ने पूछा है: क्या physio आया था?")]
+            # For the physio question: the parent's line that answers it, and Asha's line that put it.
             server.decide = lambda question: chosen(
-                question, next(key for key in question["criteria"] if key.startswith("line_"))
+                question,
+                next(key for key, said in question["criteria"].items() if key.startswith("line_")
+                     and (not said.startswith("The companion said") or "physio आया था" in said))
                 if "क्या physio आया था?" in question["instructions"] else "none", 0.95)
 
             class Line:
@@ -511,8 +523,9 @@ async def family_question_leg() -> None:
                      ["now", None, "now", None])
         record.equal("the answer comes back as her own line",
                      (rows.get("q0", {}).get("status"), rows.get("q0", {}).get("answer")), ("answered", answer))
-        record.equal("one with no answer waits for the next call",
-                     (rows.get("q2", {}).get("status"), rows.get("q2", {}).get("unanswered")), ("waiting", 1))
+        record.equal("one Asha never put is not counted as asked",
+                     tuple(rows.get("q2", {}).get(k) for k in ("status", "unanswered", "unreached")),
+                     ("waiting", 0, 1))
         record.data["db_after"] = {"log": {"status": (log or {}).get("status")}, "questions": rows}
         path = "transcripts/voice-family-question.txt"
         (args.run / path).write_text((log or {}).get("transcript", "") + "\n")

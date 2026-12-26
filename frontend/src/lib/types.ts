@@ -116,8 +116,11 @@ export interface FamilyQuestion {
   text: string;
   language: string;
   status: "waiting" | "had" | "answered" | "returned";
-  /** Calls that had it and heard no answer. */
+  /** Calls on which Asha put it and no answer was found, calls nobody checked, and calls that
+   * never got to it. */
   unanswered: number;
+  unchecked: number;
+  unreached: number;
   call_id: string | null;
   /** A line of the transcript, never a summary, and what it answered. */
   answer: string | null;

@@ -242,25 +242,25 @@ function familyCalls(change?: (days: Map<string, string>, day: string) => void):
   };
 }
 
-/** The sample question of one person, on her next call. Written by us, and labelled where shown. */
+/** The sample questions of one person, on her next call. Written by us, and labelled where shown. */
 const questions = new Map<string, FamilyQuestion[]>([
   [
     exhibit.person,
-    [
-      {
-        id: "sample-question",
-        text: exhibit.kept,
-        language: "en-IN",
-        status: "waiting",
-        unanswered: 0,
-        call_id: null,
-        answer: null,
-        answer_to: null,
-        created_at: new Date(demoNow().getTime() - 60 * 60 * 1000).toISOString(),
-        next: true,
-        refused: null,
-      },
-    ],
+    exhibit.kept.map((text, index) => ({
+      id: `sample-question-${index + 1}`,
+      text,
+      language: "en-IN",
+      status: "waiting",
+      unanswered: 0,
+      unchecked: 0,
+      unreached: 0,
+      call_id: null,
+      answer: null,
+      answer_to: null,
+      created_at: new Date(demoNow().getTime() - 60 * 60 * 1000).toISOString(),
+      next: true,
+      refused: null,
+    })),
   ],
 ]);
 

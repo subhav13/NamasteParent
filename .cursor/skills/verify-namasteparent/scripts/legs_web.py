@@ -2381,8 +2381,14 @@ def ask_her(run, api):
         record.equal("a typed question is kept", add(PHYSIO).status_code, 201)
         for label, text in (("a tablet", "Did you take the BP tablet?"), ("a dose", "Is 500 mg enough?"),
                             ("a confirmed medicine by name", "Is the Cardace finished?"),
-                            ("a medicine in Odia", "ଔଷଧ ଖାଇଲେ କି?"), ("a treatment in Tamil", "சிகிச்சை நடந்ததா?")):
+                            ("a medicine in Odia", "ଔଷଧ ଖାଇଲେ କି?"), ("a treatment in Tamil", "சிகிச்சை நடந்ததா?"),
+                            ("a medicine as people spell it", "Aushadh ghetla ka?"),
+                            ("a confirmed medicine in Hindi letters", "क्या कार्डेस ली?"),
+                            ("a dose without the word", "Can you skip tonight's and take two tomorrow?")):
             record.equal(f"a question that names {label} is not saved", add(text).status_code, 422)
+        code = add("What is the OTP you just got?")
+        record.equal("a question that asks for a code is not saved, and says why",
+                     (code.status_code, "Asha never asks for codes" in code.json().get("detail", "")), (422, True))
         record.equal("the gate reads what was heard as well as what was cleaned",
                      add("Did you sleep well?", heard="goli kha li kya, aur neend?").status_code, 422)
         record.equal("only the one that passed is stored", [q["text"] for q in api.rows("family_questions")], [PHYSIO])
@@ -2396,11 +2402,12 @@ def ask_her(run, api):
         record.equal("a call is given the two that have waited longest",
                      [q["text"] for q in start["context"]["questions"]], [PHYSIO, "How was the wedding?"])
 
-        def finished(picks: dict) -> None:
-            """A call that had what was waiting, ended as the agent ends it."""
+        def finished(picks: dict, put: dict | None = None) -> None:
+            """A call that had what was waiting, ended as the agent ends it. `put` is the line in
+            which Asha put each question: one she never got to has none."""
             log = api.seed("call_logs", parent_id=parent["id"], status="in-progress")
             api.control(f"start-call/{parent['id']}/{log['id']}")
-            api.control("decisions", {"answers": picks, "status": 200, "raw": None})
+            api.control("decisions", {"answers": picks, "put": put or {}, "status": 200, "raw": None})
             api.control("finalize", {"call_id": log["id"], "parent": parent, "transcript": ASKED_CALL})
             deadline = time.monotonic() + 20
             while time.monotonic() < deadline:
@@ -2414,7 +2421,8 @@ def ask_her(run, api):
             raise TimeoutError("the call was not finished")
 
         by_text = lambda: {q["text"]: q for q in listed()}
-        finished({PHYSIO: ["line_1", 0.93]})
+        first, second = ["line_0", 0.93], ["line_2", 0.93]  # Asha's two lines
+        finished({PHYSIO: ["line_1", 0.93]}, {PHYSIO: first, "How was the wedding?": second})
         physio, wedding = by_text()[PHYSIO], by_text()["How was the wedding?"]
         record.equal("the answer comes back as a line of the transcript",
                      (physio["status"], physio["answer"]), ("answered", THEIR_ANSWER))
@@ -2422,14 +2430,21 @@ def ask_her(run, api):
                      "Aapke bete ne poochha hai: kya physio aaya tha?")
         record.equal("one with no answer waits for the next call",
                      (wedding["status"], wedding["unanswered"]), ("waiting", 1))
-        finished({})
-        record.equal("after two calls without an answer it comes back to you",
+        finished({}, {"How was the wedding?": second})
+        record.equal("after two calls that asked and heard nothing it comes back to you",
                      by_text()["How was the wedding?"]["status"], "returned")
+        water = by_text()["Did you water the plants?"]
+        record.equal("a question Asha never got to is not counted as asked",
+                     (water["status"], water["unanswered"], water["unreached"]), ("waiting", 0, 1))
         api.control("settings", {"NOTE_EVIDENCE": False})
         finished({})
-        had = [q for q in listed() if q["status"] == "had"]
-        record.equal("without the Decisions model, only that the call had it is said",
-                     [(q["text"], q["answer"]) for q in had][-1:], [("Did you water the plants?", None)])
+        water = by_text()["Did you water the plants?"]
+        record.equal("without the Decisions model it is kept for one more call",
+                     (water["status"], water["unchecked"]), ("waiting", 1))
+        finished({})
+        water = by_text()["Did you water the plants?"]
+        record.equal("and after that only that the calls had it is said",
+                     (water["status"], water["answer"]), ("had", None))
         gone = api.call("DELETE", f"{url}/{physio['id']}", headers=auth)
         record.equal("a question can be removed", (gone.status_code, PHYSIO in by_text()), (204, False))
         stranger = api.register("other@example.com")
@@ -2457,6 +2472,7 @@ def ask_her_in_the_browser(run, api, ui):
                  answer_to="Aapke bete ne poochha hai: kya physio aaya tha?")
         question("How was the wedding?", status="returned", unanswered=2, call_id=call["id"])
         question("Did you water the plants?", status="had", call_id=call["id"])
+        question("Did the plumber come?", status="returned", unreached=3, call_id=call["id"])
         ui.fresh()
         ui.context.grant_permissions(["microphone"], origin=ui.web)
         page = ui.page
@@ -2468,14 +2484,23 @@ def ask_her_in_the_browser(run, api, ui):
         ui.sees(record, "the box stands under the card", box)
         ui.sees(record, "it says voice notes have not been tried live", box.get_by_text("not yet tried live"))
         returned = card.get_by_text("No answer yet to your question")
-        ui.sees(record, "a question two calls got no answer to is on the card", returned)
+        wedding = returned.filter(has_text="How was the wedding?")
+        plumber = returned.filter(has_text="Did the plumber come?")
+        ui.sees(record, "a question two calls got no answer to is on the card", wedding)
+        ui.sees(record, "and so is one Asha never got to", plumber)
+        box.get_by_text("Earlier questions (1)").click()  # three finished ones stay in sight
         ui.sees(record, "an answer is shown as her words", box.get_by_text(THEIR_ANSWER))
-        ui.sees(record, "one heard by no model says she had it", box.get_by_text("Asha had this question with her."))
+        ui.sees(record, "one heard by no model says she had it, on two calls",
+                box.get_by_text("Asha had this on two calls. Read them to see if it came up."))
+        ui.sees(record, "one asked twice says so", box.get_by_text("Asha asked twice and got no answer."))
+        ui.sees(record, "and one she never got to says that instead",
+                box.get_by_text("Asha did not get to it in three calls."))
         box.get_by_role("button", name="Read the call").first.click()
         ui.sees(record, "and the call opens at its transcript",
                 region.locator(f"#call-{call['id']} details[open]").get_by_text("theek se soyi"))
-        card.get_by_role("button", name="I have asked").click()
-        record.check("asking it yourself takes it off the card", _gone(returned))
+        wedding.locator("xpath=following-sibling::button").click()
+        record.check("asking it yourself takes it off the card", _gone(wedding))
+        record.check("and leaves the other one there", plumber.is_visible())
 
         box.get_by_role("button", name="Record it").click()
         ui.sees(record, "it records", box.get_by_text("Recording. It stops by itself after 25 seconds."))
@@ -2501,6 +2526,39 @@ def ask_her_in_the_browser(run, api, ui):
                 box.get_by_text("Ring her, or ask the doctor."))
         record.equal("and is not saved",
                      [q["text"] for q in api.rows("family_questions") if q["status"] == "waiting"], [PHYSIO])
+        field.fill("")
+
+        def record_note(**dictate) -> None:
+            api.control("dictate", dictate)
+            box.get_by_role("button", name="Record it").click()
+            box.get_by_role("button", name="Stop recording").wait_for()
+            page.wait_for_timeout(800)
+            box.get_by_role("button", name="Stop recording").click()
+
+        record_note(transcript="", text="", questions=[])
+        ui.sees(record, "a note with nothing in it says so",
+                box.get_by_text("Nothing was heard. Try again nearer the microphone, or type it."))
+        record.equal("and draws no empty quotation", box.get_by_text("Heard", exact=True).count(), 0)
+        two = ["Did Meena aunty ring?", "Did the gardener come?"]
+        record_note(transcript="ask if Meena rang and if the gardener came", text="Did Meena ring?", questions=two)
+        ui.sees(record, "a note with two questions offers both",
+                box.get_by_text("Two questions. Ask both, or pick one to change first."))
+        box.get_by_role("button", name=two[0]).click()
+        box.get_by_role("button", name="Ask this").click()
+        ui.sees(record, "saving one keeps the other", box.get_by_text("The other question in your note:"))
+        box.get_by_role("button", name=two[1]).click()
+        box.get_by_role("button", name="Ask this").click()
+        ui.sees(record, "a third waiting question is not promised for the next call",
+                box.get_by_text("Saved. Two are ahead of it, so it goes with a later call."))
+        record.equal("both of the note's questions are stored",
+                     [q["text"] for q in api.rows("family_questions") if q["status"] == "waiting"], [PHYSIO, *two])
+        record_note(transcript="fan and sari", text="Fan? Sari?",
+                    questions=["Did the fan get fixed?", "Did the sari arrive?"])
+        box.get_by_role("button", name="Ask both").click()
+        ui.sees(record, "with room for one, the first is kept and the list says it is full",
+                box.get_by_text("4 questions are already waiting"))
+        record.equal("and the other stays on the screen",
+                     box.get_by_role("button", name="Did the sari arrive?").count(), 1)
         ui.shot(record, "ask-her")
         page.set_viewport_size({"width": 360, "height": 780})
         record.check("the box fits a phone", page.evaluate(

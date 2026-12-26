@@ -62,7 +62,7 @@ def test_the_demo_shows_the_two_notes_the_script_sends():
     exhibit = json.loads(script.DEMO.read_text(encoding="utf-8"))
     assert exhibit["note"]["said"] == script.SAMPLE and exhibit["refused"]["said"] == script.REFUSED
     assert exhibit["refused"]["reason"] == questions.reason("female")
-    assert exhibit["kept"] in exhibit["note"]["questions"]
+    assert exhibit["kept"] == exhibit["note"]["questions"][:2]
 
 
 def test_nothing_is_sent_without_a_yes(sarvam, monkeypatch, tmp_path, capsys):

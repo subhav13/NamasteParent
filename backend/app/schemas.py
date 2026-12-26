@@ -369,7 +369,9 @@ class FamilyQuestion(BaseModel):
     text: str
     language: str
     status: Literal["waiting", "had", "answered", "returned"]
-    unanswered: int
+    unanswered: int  # calls on which Asha put it and no answer was found
+    unchecked: int = 0  # calls that had it where nobody looked
+    unreached: int = 0  # calls that had it where Asha never got to it
     call_id: str | None = None
     answer: str | None = None  # a line of the transcript, never a summary
     answer_to: str | None = None

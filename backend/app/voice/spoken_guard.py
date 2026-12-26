@@ -14,7 +14,8 @@ A sentence is said, dropped, or replaced. The rules are tried in this order:
    become one fixed line, once per turn: ask your doctor or pharmacist about the one you missed,
    and take the others as they told you. "Stop", "leave it off" and "you need not take it any
    more" count when they are said of a medicine: not of worrying, the recording or the fan. A
-   confirmed medicine counts as one by its name. Once the parent has spoken of a late dose, "take it" needs no "now".
+   confirmed medicine counts as one by its name, however it sounds in any script (`sounds.py`), and so does a
+   romanised word for one. Once the parent has spoken of a late dose, "take it" needs no "now".
    Holding back is left alone where it is the safe advice: more was taken than told, or "take
    nothing" in a reply that has already called for help.
 4. "I am noting that" is dropped. Nobody needs to hear it.
@@ -50,6 +51,7 @@ from piopiy.processors.frame_processor import FrameDirection, FrameProcessor
 from piopiy.utils.text.base_text_aggregator import AggregationType
 
 from app import languages
+from app.services import sounds
 from app.services.doses import naming_words
 from app.voice import spoken
 from app.voice.guard_phrases import LATIN, NEVER, PHRASES, STOPPING, Phrases, Stopping
@@ -107,7 +109,15 @@ _GIVEN_UP = re.compile(
     rf"(?<!not )(?<!n't )leave {_ONE_OF_THEM} off(?![a-z])"
     rf"|(?<![a-z]){_ONE_OF_THEM} (?:is |are )?(?:no longer|not) (?:needed|required|necessary)"
     rf"|(?<![a-z])(?:no longer|don'?t|do not) need(?: to (?:take|have|use))? {_ONE_OF_THEM}(?![a-z])"
-    rf"|(?<![a-z])no need (?:to (?:take|have|use)|for) {_ONE_OF_THEM}(?![a-z])",
+    rf"|(?<![a-z])no need (?:to (?:take|have|use)|for) {_ONE_OF_THEM}(?![a-z])"
+    rf"|(?<![a-z])(?:no need|don'?t need|do not need) to (?:continue|keep(?: on)?(?: taking| having| using)?) "
+    rf"{_ONE_OF_THEM}(?![a-z])"
+    rf"|(?<!not )(?<!n't )(?<!never )(?<!not to )(?<![a-z])(?:drop|skip) (?:the|your|that|this) (?:\w+ )?{_THING}(?![a-z])"
+    rf"|(?<!not )(?<!n't )(?<!cannot )(?<![a-z])(?:do|manage) without {_ONE_OF_THEM}(?![a-z])"
+    rf"|(?<![a-z])(?:don'?t|do not) bother (?:with|about) {_ONE_OF_THEM}(?![a-z])"
+    rf"|(?<![a-z])give {_ONE_OF_THEM} a (?:rest|miss|break)(?![a-z])"
+    rf"|(?<![a-z]){_ONE_OF_THEM} (?:should|must|can|may) (?:be )?(?:stopped|discontinued|left off)(?![a-z])"
+    rf"|(?<![a-z])no more (?:of )?(?:that|the|this|your) (?:\w+ )?{_THING}(?![a-z])",
     re.IGNORECASE,
 )
 
@@ -303,13 +313,14 @@ class Turn:
 
     `heard` is what the parent said just before, or None when that is not known. `asked` is what
     the companion had said before that, which a bare "no" answers. `medicines` are the confirmed
-    ones: the rules read each as a tablet, and what is spoken keeps its name.
+    ones: the rules read each as a tablet, however it sounds, and what is spoken keeps its name.
     """
 
     def __init__(self, language: str, heard: str | None = None, asked: str = "",
                  medicines: Collection[str] = ()):
         self._language = language
         self._find = _PATTERNS[language]
+        self._medicines = tuple(medicines)
         words = sorted({word for name in medicines for word in naming_words(name)}, key=len, reverse=True)
         self._names = re.compile(
             rf"(?<![a-z0-9])(?:{'|'.join(map(re.escape, words))})(?![a-z0-9])" if words else NEVER,
@@ -323,8 +334,11 @@ class Turn:
         self._help_sent = False
 
     def _ruled(self, text: str) -> str:
-        """The words as the rules read them."""
-        return self._names.sub("tablet", text)
+        """The words as the rules read them: a confirmed medicine, typed or written in any script,
+        and a romanised word for one are each a tablet."""
+        text = self._names.sub("tablet", text)
+        spans = sounds.named(text, self._medicines) + sounds.medicine_words(text)
+        return sounds.replace(text, spans, "tablet")
 
     def _context(self, written: str) -> Context:
         """Unsure means yes only where the parent's words are not known."""
