@@ -35,6 +35,9 @@ interface RecordedCall {
   needs?: DocumentKind;
   /** Why an answer in this recording was added by hand. */
   marked_by_hand?: string;
+  /** Who chose the lines quoted under the note's worries. */
+  evidence_by?: string;
+  captions?: { english: string[] };
 }
 
 interface RecordedPerson extends Partial<Parent> {
@@ -48,6 +51,8 @@ interface RecordedPerson extends Partial<Parent> {
 }
 
 export const PEOPLE = recorded.people as unknown as RecordedPerson[];
+/** Until the model is run on them, a person chose the lines quoted in the demo, and it says so. */
+export const QUOTES_BY_HAND = PEOPLE.some(({ calls }) => calls.some(({ evidence_by }) => evidence_by === "hand"));
 const PHRASES = recorded.phrases as Record<string, Record<string, string>>;
 
 export const NOT_IN_DEMO = "This is a demo, so nobody is called and nothing is changed. Run your own copy to do this.";
@@ -100,6 +105,12 @@ function toLog(person: RecordedPerson, call: RecordedCall, now: Date): CallLog {
     recording_url: call.days_ago === 0 ? `/demo/${call.key}.m4a` : null,
     translation: translated(call, profile.reading_language),
     marked_by_hand: call.marked_by_hand,
+    // A recording has our English, turn by turn, which helps a visitor who cannot read the quote.
+    evidence: call.log.evidence?.map((entry) => ({
+      ...entry,
+      english: entry.line === null ? undefined : call.captions?.english[entry.line],
+    })),
+    evidence_by: call.evidence_by,
   };
 }
 

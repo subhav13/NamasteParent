@@ -12,6 +12,7 @@ import { DEFAULT_TIME_ZONE } from "@/lib/schedule";
 import { htmlLang } from "@/lib/translation";
 import type { CallLog, FamilyCalls, Parent, Reminder } from "@/lib/types";
 import { useAttempt } from "@/lib/useAttempt";
+import { HerWords } from "../history/HerWords";
 import { ErrorNote } from "../ui/Feedback";
 import { styles } from "../ui/styles";
 import { CareNote } from "./CareNote";
@@ -226,6 +227,9 @@ function ReasonItem({ reason, parent, today, talked }: { reason: Reason; parent:
         {reason.kind === "visit" ? "Appointment: " : "From the check-in: "}
         {reason.days.map((day) => (reason.kind === "visit" && day > today ? day : dayName(day, today))).join(", ")}
       </p>
+      {reason.quotes?.map((quote) => (
+        <HerWords key={quote.said ?? quote.worry} quote={quote} name={parent.name} language={language} named />
+      ))}
       {reason.kind === "missed-dose" && (
         <p className="text-xs font-medium text-slate-600">What to do about a missed dose is for their doctor or pharmacist to say.</p>
       )}

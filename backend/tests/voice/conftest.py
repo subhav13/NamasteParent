@@ -62,6 +62,7 @@ async def sarvam(monkeypatch):
     monkeypatch.setattr(sarvam_services, "TTS_URL", server.tts_url)
     monkeypatch.setattr(sarvam_services, "RECONNECT_DELAY", 0.01)
     monkeypatch.setattr(settings, "SARVAM_LLM_BASE_URL", server.llm_url)
+    monkeypatch.setattr(settings, "SARVAM_DECISIONS_URL", server.decision_url)
     yield server
     await server.stop()
     assert not server.refused, f"Sarvam would have refused: {server.refused}"

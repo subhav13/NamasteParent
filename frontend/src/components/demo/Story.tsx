@@ -178,7 +178,7 @@ function StepView({ story, data, language, onMove, onConfirmed, onTranslated }: 
             This note has a clue: <strong>the doctor gave her a new medicine.</strong>
           </Intro>
           <CallItem
-            parentId={parent.id}
+            parent={parent}
             log={yesterday}
             timeZone={ZONE}
             readingLanguage={language}
@@ -276,7 +276,7 @@ function StepView({ story, data, language, onMove, onConfirmed, onTranslated }: 
             This is what reaches Ananya. Pick a language above to read the note in it, then see what to ring about.
           </Intro>
           <section aria-label="The note from that call" className={styles.card}>
-            <CallNote key={language} parentId={parent.id} log={recorded} readingLanguage={language} onTranslated={onTranslated} />
+            <CallNote key={language} parent={parent} log={recorded} readingLanguage={language} onTranslated={onTranslated} />
           </section>
           <CallAboutThis
             parent={parent}

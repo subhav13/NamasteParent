@@ -47,6 +47,12 @@ export function awaitingTranslation(logs: CallLog[], readingLanguage: string): s
   return newest.summary && !newest.translation ? newest.id : undefined;
 }
 
+/** The newest call's id while its note is still being worked on. */
+export function awaitingNote(logs: CallLog[], readingLanguage: string): string | undefined {
+  // Being matched to the parent's words, or not yet in the reading language.
+  return logs[0]?.evidence_pending ? logs[0].id : awaitingTranslation(logs, readingLanguage);
+}
+
 export function canTranslate(text: string, from: string, to: string): boolean {
   return text.trim().length > 0 && from !== to;
 }

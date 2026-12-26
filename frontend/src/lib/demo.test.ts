@@ -6,6 +6,7 @@ import { api } from "./api";
 import recorded from "./demo/data.json";
 import { createDemoMode, demo } from "./demo/mode";
 import { DEMO_PHRASES } from "./demo/phrases";
+import { quoteFor } from "./herWords";
 import { callTime, demoFetch, NOT_IN_DEMO, ONLY_READY_SENTENCES, PEOPLE } from "./demo/server";
 import { CALL_LANGUAGES, READING_LANGUAGES } from "./languages";
 import { confirmation, reviewForm } from "./prescriptions";
@@ -30,6 +31,27 @@ after(() => {
 });
 
 describe("the demo", () => {
+  it("quotes only the parent, under each worry, and says who picked the line", async () => {
+    let checked = 0;
+    for (const person of await api.listParents()) {
+      for (const log of await api.getCallLogs(person.id)) {
+        const worries = [...new Set([...(log.concerns ?? []), ...(log.mobility_issues ?? [])])];
+        assert.deepEqual((log.evidence ?? []).map(({ concern }) => concern), worries, log.id);
+        for (const worry of worries) {
+          // Holds for lines picked by hand, and for the model's once check_decisions_live.py has saved them.
+          const quote = quoteFor(log, worry);
+          assert.ok(quote, `${log.id}: ${worry}`);
+          assert.equal(quote.byHand, log.evidence_by === "hand", log.id);
+          checked += 1;
+          if (quote.said === null) continue;
+          // Where the recording is captioned, the visitor can read the line in English.
+          assert.equal(Boolean(quote.english), Boolean(log.recording_url), log.id);
+        }
+      }
+    }
+    assert.ok(checked >= 3);
+  });
+
   it("answers everything the dashboard can ask, without calling the API", async () => {
     const [person] = await api.listParents();
     const [log] = await api.getCallLogs(person.id);

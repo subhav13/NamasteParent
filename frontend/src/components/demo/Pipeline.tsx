@@ -1,5 +1,6 @@
 import { captionedRecording, replyWaits } from "@/lib/demo/captions";
 import data from "@/lib/demo/data.json";
+import { QUOTES_BY_HAND } from "@/lib/demo/server";
 import trace from "@/lib/demo/trace.json";
 import { htmlLang } from "@/lib/translation";
 import { styles } from "../ui/styles";
@@ -18,7 +19,7 @@ interface Step {
   job: string;
   went: string;
   /** What came back, as recorded. `spoken` marks words in the parent's language. */
-  came: { text: string; spoken?: boolean; english?: string };
+  came: { text: string; spoken?: boolean; english?: string; unrecorded?: boolean };
   fails: string;
   file: string;
   sent: unknown;
@@ -82,6 +83,20 @@ const STEPS: Step[] = [
     file: "services/sarvam_translate.py",
     sent: trace.sent.translate,
   },
+  {
+    product: "Sarvam Prism",
+    job: "finds their own words",
+    went: "Each worry in a note, and the parent's lines to choose from. Basanti's note has no worry, so her call asks nothing: the request shown is for Sunita's first call.",
+    came: QUOTES_BY_HAND
+      ? {
+          text: "Not yet run on the real service: built to Sarvam's documentation. The quotes on Sunita's card were picked by hand.",
+          unrecorded: true,
+        }
+      : { text: "The number of a line of hers for each worry. Sunita's card quotes those lines." },
+    fails: "The note stays as it was, with no quote. Prism writes no text: it picks a line number, and the quote is read from the transcript, so it cannot be invented.",
+    file: "services/evidence.py",
+    sent: trace.sent.quotes,
+  },
 ];
 
 /** For the call just heard: what each Sarvam product was sent, what it gave, and what if it had not. */
@@ -108,7 +123,7 @@ export function Pipeline() {
                 <dd className="break-words text-slate-800">{step.went}</dd>
               </div>
               <div>
-                <dt className="text-xs font-bold uppercase tracking-wide text-slate-500">Out, as recorded</dt>
+                <dt className="text-xs font-bold uppercase tracking-wide text-slate-500">{step.came.unrecorded ? "Out" : "Out, as recorded"}</dt>
                 <dd lang={step.came.spoken ? spoken : undefined} className="break-words font-semibold text-slate-900">
                   {step.came.text}
                 </dd>

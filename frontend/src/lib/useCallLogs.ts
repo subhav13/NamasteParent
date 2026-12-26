@@ -3,12 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { hasActiveCall, POLL_INTERVAL_MS, shouldPoll } from "./callStatus";
-import { awaitingTranslation, TRANSLATION_WAIT_MS } from "./translation";
+import { awaitingNote, TRANSLATION_WAIT_MS } from "./translation";
 import type { CallLog, NoteTranslation } from "./types";
 
 /**
  * Loads call history and polls, while the tab is visible, as long as a call is running or the
- * newest note is still being translated. It is the one copy of these calls on the screen.
+ * newest note is still being worked on. It is the one copy of these calls on the screen.
  */
 export function useCallLogs(parentId: string, readingLanguage: string, refreshKey: number, onSettled: () => void) {
   const [logs, setLogs] = useState<CallLog[] | null>(null);
@@ -43,7 +43,7 @@ export function useCallLogs(parentId: string, readingLanguage: string, refreshKe
           const translation = byHand.current.get(`${readingLanguage} ${log.id}`);
           return translation ? { ...log, translation } : log;
         });
-        const id = awaitingTranslation(next, readingLanguage);
+        const id = awaitingNote(next, readingLanguage);
         if (id !== waiting.id) waiting = { id, since: Date.now() };
         latest = next;
         setLogs(next);

@@ -99,7 +99,7 @@ export function DetailPane(props: Props) {
 
       {tab === "history" && (
         <CallHistory
-          parentId={parent.id}
+          parent={parent}
           timeZone={zone}
           readingLanguage={readingLanguage}
           logs={logs}
