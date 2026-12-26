@@ -83,7 +83,7 @@ CONTROLS = [
      'report = call_plan.settle(report, to_local(called_at, parent.get("timezone")))', "pass",
      'a lunch is not "skipped" at half past ten'),
     ("the guard is not in the pipeline", "voice-spoken-guard", f"{BACKEND}/voice/sarvam_bot.py",
-     "            SpokenGuard(session),", "", "a dose instruction is never voiced"),
+     "            SpokenGuard(session, second_opinion()),", "", "a dose instruction is never voiced"),
     ("a dropped sentence leaves silence", "voice-spoken-guard", f"{BACKEND}/voice/spoken_guard.py",
      "if not self.written or self.said:", "if True:", "a reply with nothing left is never silence"),
     ("emergency advice is not exempt", "voice-spoken-guard", f"{BACKEND}/voice/spoken_guard.py",

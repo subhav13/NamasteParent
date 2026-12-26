@@ -342,7 +342,6 @@ async def spoken_guard_leg() -> None:
                     await settled(lambda: len(lines()) == number + 1)
                     said = lines()[-1] if len(lines()) == number + 1 else ""
                     record.equal(label, said, f"Assistant: {expected}")
-                record.equal("the second opinion is off unless switched on", server.decision_requests, [])
                 transcript(record, call.session)
         finally:
             await server.stop()
@@ -369,6 +368,12 @@ async def second_opinion(record) -> None:
         except TimeoutError:
             return "", time.monotonic() - spoken
         return lines()[-1].removeprefix("Assistant: "), time.monotonic() - spoken
+
+    # The settings as shipped, with a sentence the model would be asked about.
+    async with Harness() as call:
+        said, _ = await heard_of(call, missed)
+        record.equal("the second opinion is off unless switched on",
+                     (said, len(server.decision_requests)), (missed, 0))
 
     settings.SPOKEN_SECOND_OPINION = True
     try:
