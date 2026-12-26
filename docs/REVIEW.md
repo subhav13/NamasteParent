@@ -1016,3 +1016,192 @@ Fixed in `355ad80`, `e85d729` and `6fbf664`, by the thread that wrote the code a
 - **Proof, on `6fbf664`:** 889 backend tests on SQLite and the same 889 through the D1 client, 71 frontend tests, lint, type
   check and build, `rebuild_demo.py --check`, the safety scan, 50 of 50 legs of `verify.py run` from a clean tree, and 32 of 32
   negative controls.
+
+---
+
+## Review 7: M3 PR 2
+
+- **Commits:** `0a8ab5c` to `0b59aff`, seven commits on PR #78.
+- **Result:** 8 to fix, 5 filed as issues, no public-safety problems.
+- **Do not merge before R7-1 to R7-4 are fixed.** In each, the new card or week can reassure a family about something the
+  parent did report.
+- **What is strong:** the database work, the server and browser agreement, and the demo's story. No problem was found in the first two.
+- **Biggest gap:** the card's word lists were tried on eight recorded calls and on examples written with them. Ordinary wordings
+  outside those go wrong, and mostly towards "fine".
+- **Product code:** unchanged in this commit.
+- **Independence:** a fresh thread that did not write the code.
+
+The rule, the columns and the meaning of "probe" are the same as in Review 1. The scores are the reviewer's judgement.
+No Sarvam call was made. The worries, moods and sleep notes in the probes are ours: they show what the card does with a wording, not
+how often the model writes it. None of the eight recorded calls shows R7-1 to R7-8.
+
+### Findings to fix
+
+| # | File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|---|
+| R7-1 | `frontend/src/lib/brief.ts`, `moodCell`, `sleepCell` | "Did not sleep well" is a green "well", and "not feeling well" a green "good" | 5 | 4 | 20 | FIX |
+| R7-2 | `frontend/src/lib/brief.ts`, `brief`, `worryReasons` | Chest pain or a fall reported yesterday is gone after one ordinary call: "Nothing worrying" | 3 | 6 | 18 | FIX |
+| R7-3 | `frontend/src/components/brief/CallAboutThis.tsx`, `covered` | Talk in the morning, and chest pain reported that evening says "You have talked since" | 3 | 6 | 18 | FIX |
+| R7-4 | `frontend/src/lib/brief.ts`, `URGENT`, `DENIED` | "Fall in the bathroom" and "heaviness in chest" are not urgent. "Fell ill" is, as a fall | 3 | 5 | 15 | FIX |
+| R7-5 | `frontend/src/components/brief/CallAboutThis.tsx`, the weekly count | "You talked on 5 of 3 days this week" | 5 | 2 | 10 | FIX |
+| R7-6 | `frontend/src/components/brief/CallAboutThis.tsx`, `WeekGrid.tsx`, `now` | In a tab left open overnight, today's talk cannot be counted, and yesterday is called "Today" | 3 | 3 | 9 | FIX |
+| R7-7 | `frontend/src/lib/brief.ts`, `theirs` | One medicine saved without a name replaces the whole dashboard with "This page couldn't load" | 1 | 7 | 7 | FIX |
+| R7-8 | `frontend/src/lib/brief.ts`, `NOT_COMPANY` | "Something nice to ask about: Has not met anyone this week" | 2 | 3 | 6 | FIX |
+
+### Evidence and fixes
+
+R7-3, R7-5, R7-6 and R7-7 were seen in Chrome, against the app's own backend with invented rows. R7-1 and R7-2 were seen there and
+in the functions. R7-4 and R7-8 were seen in the functions only.
+
+**R7-1. A bad night and a bad mood are green**
+
+- **Cause:** the words are searched for "well" and "good", and only some ways of saying "not" are looked for first. Any mood that no
+  list knows becomes a green "okay".
+
+| The note says | The week shows |
+|---|---|
+| Did not sleep well due to knee pain; hasn't been sleeping well; no good sleep | green, "well" |
+| Slept well without any disturbance; woke up fresh at 6 | amber, "poorly" |
+| not feeling well; not good; not happy | green, "good" |
+| crying; scared; confused; bad; weak; angry | green, "okay" |
+
+- **Against the plan:** "a gap is never good news". An unknown word is a gap too.
+- **The app disagrees with itself:** `moodEmoji` gives "bad" a worried face on the parent's card.
+- **Fix:** stop guessing from words. The model already grades mood and sleep from 1 to 5, and the Trends tab draws those grades. They are
+  saved with each call, but `CallLogResponse` leaves them out. Send them, and colour the cell by them. Without a grade, show the words in a
+  neutral cell, never green.
+- **Test:** the wordings above, and a negative control that turns an unknown mood green.
+
+**R7-2. Yesterday's chest pain disappears**
+
+- **Cause:** urgent and new worries are read from the newest day only.
+- **Probe:** yesterday "chest pain since morning", today an ordinary call. The card is green: "Nothing worrying was mentioned in the latest
+  check-in. Something nice to ask about: The idli." After a call in which little was said it is grey, and as silent.
+- **Why it matters:** a family that looks once a day, or missed yesterday, never sees it on the card. The app also knows that nobody has rung.
+- **Older than this PR,** but that card spoke of one call. This one says what to call about, and looks at seven days.
+- **Fix:** keep an urgent reason for the seven days, with its day, until the family says they talked after it. Never write "Nothing worrying"
+  while one is open.
+- **Test:** the probe, with and without a talk in between.
+
+**R7-3. "You have talked since", about news that came later**
+
+- **Cause:** only days are compared, and the same day counts as "since".
+- **Probe:** "We talked today" is pressed, then a check-in reports chest pain. The red reason carries a green "You have talked since".
+- **How common:** any family that rings in the morning and has the check-in in the evening.
+- **Fix:** `family_calls.created_at` already holds the moment. Send it with each day, and count a reason as talked about only if that is later
+  than the check-in it came from. Until then, count only a later day.
+
+**R7-4. A fall is not urgent, and "fell ill" is**
+
+- **Cause:** `URGENT` knows "fell" and "had a fall". The notes are asked for in the form "knee pain since yesterday", which for a fall gives
+  "fall in the bathroom".
+
+| Not marked urgent | Marked urgent |
+|---|---|
+| fall in the bathroom yesterday; recent fall; slipped in the bathroom | fell ill last week; fell sick; her sugar fell |
+| heaviness in chest; chest hurts; breathing difficulty; heart attack | husband had a stroke last year |
+| weakness on left side; blacked out; vomiting blood | |
+| not sleeping due to chest pain; no relief from chest pain | |
+
+- **The last row** is read as "no chest pain": any "no" or "not" within 20 letters denies what follows.
+- **Not lost:** these still appear as a new worry, without 112. "Fall in the bathroom" gets "How have you been since we last spoke?".
+- **The README says** that a worry worded another way may not be marked urgent. That is honest, but the companion's own instructions name a
+  fall and sudden weakness as emergencies, so the card should know their plain names.
+- **Fix:** add the noun forms, leave out "fell ill", "fell sick" and a number that fell, and let a denial cover only the words right
+  before it ("no", "without", "denies"). Unsure means urgent.
+- **Test:** both columns, as a shared list.
+
+**R7-5. "5 of 3 days this week"**
+
+- **Cause:** the count is set over the goal, not over the week. It happens to every family that does better than its goal, at the moment the
+  product should congratulate them. "0 of 3 days" can also be read as a three-day week.
+- **Fix:** "You talked on 5 days this week. Your aim is 3: done."
+
+**R7-6. A tab left open overnight**
+
+- **Cause:** the time is read once, when the card first appears. The card before this PR read it each time it was drawn.
+- **Probe:** press "We talked today", move the browser's clock on 24 hours, press Refresh. It still says "You talked today", there is no button
+  to count the new day, and the week calls yesterday "Today". Without the first press, today's talk would be saved as yesterday's.
+- **Fix:** one shared clock for the card and the week, read again when the tab becomes visible and when the calls are loaded.
+
+**R7-7. A medicine without a name takes the dashboard down**
+
+- **Cause:** `name[0]` of an empty name. Nothing on the way requires a name, and `summarize.py` notes that the model leaves some fields blank.
+- **Effect:** the first parent's card is always drawn, on a phone too. If it is theirs, no other parent can be reached either. It lasts until
+  that call is seven days older than the newest one.
+- **Fix:** drop an answer without a name in `to_report`, and treat a blank one as "a medicine" in the browser, for calls already saved.
+
+**R7-8. Loneliness offered as something nice**
+
+- **Probe:** "Has not met anyone this week", "Did not talk to any neighbours", "No visitors today" and "No" are each offered as something nice.
+  The note's field is about being alone as much as about company.
+- **Fix:** show it only when it names company ("with her sister", "visited"), and nothing otherwise.
+
+### Filed as issues
+
+| File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|
+| `frontend/src/lib/brief.ts`, `missedReason` | After a long gap, a repeated missed dose is said to be from "the last 7 days" | 2 | 2 | 4 | FILE_ISSUE [#79](https://github.com/subhav13/NamasteParent/issues/79) |
+| `frontend/src/lib/brief.ts`, `brief` | Chest pain on two days takes two of the three places | 2 | 2 | 4 | FILE_ISSUE [#80](https://github.com/subhav13/NamasteParent/issues/80) |
+| `frontend/src/components/parents/DetailPane.tsx` | The button to call is missing when the call history cannot be loaded | 2 | 2 | 4 | FILE_ISSUE [#81](https://github.com/subhav13/NamasteParent/issues/81) |
+| `frontend/src/lib/careNote.ts`, `STRENGTH`, `PHONE` | "500 milligrams" stays in the family note, and a date like 2027-01-12 is removed as a phone number | 1 | 3 | 3 | FILE_ISSUE [#82](https://github.com/subhav13/NamasteParent/issues/82) |
+| `frontend/src/lib/brief.ts`, `worries` | "None" or "No chest pain today" is shown as a worry | 1 | 3 | 3 | FILE_ISSUE [#83](https://github.com/subhav13/NamasteParent/issues/83) |
+
+All were seen with a probe. For #80 the probe shows the two reasons, not one being pushed out.
+
+### Checked and found sound
+
+- **Upgrade from M2.5:** the test's older schema is the same file as on `main`. Such a database gains the table and the column,
+  keeps its rows and ends up the same as a new one, on SQLite and through the D1 client.
+- **Counting:** the key is parent and day, so a repeated press or request counts once. Another family gets 403 on all three
+  requests. A day to come or older than five weeks is refused. Deleting the account removes the rows.
+- **The goal:** kept between 1 and 7 by the API and by the database. Changing it does not move the next call.
+- **The browser's copy of the call plan:** 4,000 random cases in two time zones gave the same plan as the server.
+- **Two calls in a day:** 3,000 random days gave the same medicine status and lists as the server.
+- **The demo:** the last three steps cannot be reached without confirming, and a different confirmation is pointed out.
+- **"How it works":** the three reconnects, the 6 seconds and the two failures match the code. The requests shown hold no key.
+
+### The standard for M3
+
+1. **Where would a judge hesitate?** At the end. Step 6 says "The demo holds only three sentences in Odia", exactly where the
+   first sentence in her language should be. The README's picture of the card shows the same line. The PR says so openly, and it is not scored
+   as a bug. One short translation by the maintainer fills it, and is worth more than its cost.
+   Without credits: Asha's own recorded question about that tablet could be shown there, labelled as hers.
+2. **Can a claim be traced?** Yes for those tried: the waits, the slips, the requests and what is marked as ours.
+3. **Can the family now read something false?** Yes: R7-1 to R7-4 and R7-8.
+4. **What can be deleted?** The word lists for mood and sleep in `brief.ts`, once the grades are used (R7-1).
+
+### Proof of work
+
+- **CI on `0b59aff`:** 6 of 6 checks passed.
+- **Run again for this review:** 918 backend tests on SQLite, the same 918 through the D1 client, 143 frontend tests, lint, type
+  check, the three `--check` scripts and the safety scan.
+- **Read, not run again:** `verify.py run` (53 of 53 legs, first attempt each, clean tree, everything restored) and the negative controls
+  (38 of 38, each failing on the check it names). Both reports are from this same commit. The ledger in `show-me-your-work.tsv` and `results.json` agree
+  with `REPORT.md`.
+- **All of these passed with R7-1 to R7-8 in the code.** The leg that presses "We talked today" seeds the check-ins first,
+  so it never sees the other order. No test has a count above the goal, a second day in one tab, or a "not" before "well".
+
+### Public safety
+
+No problems found in the range.
+
+- The scan passed on 259 files. A separate search of every added line, the commit messages and the PR text found no keys, account or
+  database IDs, deployed addresses, home folder paths or personal contact details. Both new pictures were looked at.
+- The phone numbers added are placeholders starting 99999, and the one address uses `example.com`. Commits use GitHub noreply addresses.
+- No billing, payment, WhatsApp or SMS wording, no employer or private project, and no claim about customers or revenue.
+- A script compared the 19 longer values in the local settings files with the range and printed only names. The three it found are public
+  Sarvam model names.
+- `.audit/` is ignored by git and not in the range.
+- **Still narrow:** the private list has 6 terms, and CI checks none ([#8](https://github.com/subhav13/NamasteParent/issues/8)).
+
+### Not covered
+
+- Real Sarvam, Piopiy, D1 and Pages.
+- Whether our English under the recorded calls is right. No fluent speaker has read it.
+- A real phone, a screen reader, and browsers other than Chrome.
+
+### Suggested order
+
+R7-1 to R7-4 first, before the merge. R7-7 is one line and R7-8 a few, in the same file, so do them together. Then R7-5 and R7-6 in the card.
+Run `scripts/rebuild_demo.py` after R7-1, because the demo's calls need the grades too.
