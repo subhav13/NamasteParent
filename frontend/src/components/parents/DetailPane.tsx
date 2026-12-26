@@ -75,19 +75,16 @@ export function DetailPane(props: Props) {
         </div>
       </div>
 
-      {logs && (
-        <>
-          <CallAboutThis
-            parent={parent}
-            logs={logs}
-            reminders={reminders}
-            now={now}
-            readClock={readClock}
-            onGoalChanged={onDocumentsChanged}
-          />
-          <WeekGrid parent={parent} logs={logs} now={now} />
-        </>
-      )}
+      <CallAboutThis
+        parent={parent}
+        logs={logs}
+        historyFailed={Boolean(error)}
+        reminders={reminders}
+        now={now}
+        readClock={readClock}
+        onGoalChanged={onDocumentsChanged}
+      />
+      {logs && <WeekGrid parent={parent} logs={logs} now={now} />}
 
       <div className="flex flex-wrap gap-2" role="group" aria-label="View">
         {TABS.map(({ id, label }) => (

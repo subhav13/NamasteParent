@@ -32,9 +32,19 @@ const QUIET: Partial<Record<Level, string>> = {
   none: "There is no completed check-in yet. You can still ring.",
 };
 
+/** What the card says in place of its reasons while there is no call history to read them from. */
+const NO_HISTORY = {
+  loading: "Reading their recent calls. You can ring already.",
+  failed: "Their call history could not be loaded, so this card cannot say what to ring about. You can still ring.",
+};
+const NO_CALLS: CallLog[] = [];
+
 interface Props {
   parent: Parent;
-  logs: CallLog[];
+  /** Null until the history has been read. The card never waits for it. */
+  logs: CallLog[] | null;
+  /** The history could not be read, rather than not read yet. */
+  historyFailed?: boolean;
   /** From confirmed documents. */
   reminders: Reminder[];
   /** The clock the week beside this card is drawn for, and a way to read it at once. */
@@ -45,16 +55,18 @@ interface Props {
 }
 
 /** One card: what to ring about, the first thing to say, and whether you have rung. */
-export function CallAboutThis({ parent, logs, reminders, now, readClock, onGoalChanged }: Props) {
+export function CallAboutThis({ parent, logs, historyFailed, reminders, now, readClock, onGoalChanged }: Props) {
   const inDemo = useDemo();
   const zone = parent.timezone || DEFAULT_TIME_ZONE;
   const today = careDay(new Date(now), zone);
   const [family, setFamily] = useState<FamilyCalls | null>(null);
   const input = useMemo(
-    () => ({ logs, timeZone: zone, gender: parent.gender, reminders, talks: family?.days, now }),
+    () => ({ logs: logs ?? NO_CALLS, timeZone: zone, gender: parent.gender, reminders, talks: family?.days, now }),
     [logs, zone, parent.gender, reminders, family, now],
   );
-  const card = useMemo(() => brief(input), [input]);
+  const drawn = useMemo(() => brief(input), [input]);
+  // Without the history nothing is known of them, which is not the same as no check-in.
+  const card = logs ? drawn : { ...drawn, reasons: [], nice: null, notes: [NO_HISTORY[historyFailed ? "failed" : "loading"]] };
   const week = useMemo(() => weekOf(input), [input]);
 
   const [failure, setFailure] = useState("");
@@ -93,7 +105,7 @@ export function CallAboutThis({ parent, logs, reminders, now, readClock, onGoalC
   };
 
   const { box, word, Icon } = LOOKS[card.level];
-  const quiet = card.reasons.length ? null : QUIET[card.level];
+  const quiet = !logs || card.reasons.length ? null : QUIET[card.level];
   const call = (
     <>
       <PhoneCall size={16} aria-hidden="true" /> Call {parent.name} yourself
@@ -106,9 +118,11 @@ export function CallAboutThis({ parent, logs, reminders, now, readClock, onGoalC
         <h3 id="call-about" className="text-xl font-extrabold text-brand-navy">
           {card.reasons.length ? `Call ${parent.name} about this` : `Call ${parent.name}`}
         </h3>
-        <p className={`flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-extrabold ${box}`}>
-          <Icon size={16} aria-hidden="true" /> {word}
-        </p>
+        {logs && (
+          <p className={`flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-extrabold ${box}`}>
+            <Icon size={16} aria-hidden="true" /> {word}
+          </p>
+        )}
       </header>
 
       {[...card.notes, ...(quiet ? [quiet] : [])].map((note) => (
@@ -203,7 +217,9 @@ export function CallAboutThis({ parent, logs, reminders, now, readClock, onGoalC
         {failure && <ErrorNote message={failure} />}
       </div>
 
-      <CareNote parent={parent} brief={card} week={week} reminders={reminders} logs={logs} rang={lately.length} today={today} />
+      {logs && (
+        <CareNote parent={parent} brief={card} week={week} reminders={reminders} logs={logs} rang={lately.length} today={today} />
+      )}
     </section>
   );
 }
