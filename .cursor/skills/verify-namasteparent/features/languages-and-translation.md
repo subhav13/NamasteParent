@@ -28,7 +28,7 @@ python $V drive languages-and-translation   # the api and ui legs, and the voice
 | Leg | Path |
 | --- | --- |
 | `voice-ten-languages` | A call in each language against the fake Sarvam, which refuses unlisted codes and voices |
-| `api-older-database-upgrade` | New columns and tables are removed, the server restarts, the old rows are used |
+| `api-older-database-upgrade` | New columns and tables are removed, up to the weekly goal and the family's calls; the server restarts and the old rows are used |
 | `api-languages` | Set, change and refuse languages; another account |
 | `api-translate` | Success, saved note, after-call note, ownership, daily limit, outage, no key |
 | `ui-languages-and-translate` | Add a Tamil speaker, translate by keyboard, read a note in Bengali and Odia, the card showing the same, a translation that arrives late, a failure, a phone |

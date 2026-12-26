@@ -10,7 +10,8 @@ The dashboard answers one question: should I ring them now, and what about?
 - A note that the newest call did not reach them, even when an older one did.
 - "Call <name> yourself", a `tel:` link to the parent's own number.
 - "Seven days at a glance": a row a day, where "no call", "no answer", "not asked" and "missed" differ.
-- What to call about, the family's own calls and the note for the family have their own legs: see `care-brief`.
+- The family's own calls, counted once a day against a weekly goal (`routers/family_calls.py`), and a note for the
+  rest of the family with no phone number or medicine strength (`lib/careNote.ts`).
 
 Code: `frontend/src/lib/brief.ts`, `frontend/src/components/brief/` and `parents/DetailPane.tsx`.
 
@@ -33,7 +34,13 @@ python $V drive dashboard-family-status
 | Status | region `Call <name>` or `Call <name> about this`, holding `Nothing worrying`, `No recent check-in`, … |
 | Call yourself | link `Call <name> yourself` |
 
-Proof: `screenshots/dashboard-status.png`, `screenshots/dashboard-stale.png`, and the seeded
+| Leg | Path |
+| --- | --- |
+| `ui-dashboard-status`, `ui-dashboard-stale-status` | A good day, and news that is too old to call good |
+| `ui-care-brief` | A worry on two days and one on a single day, days without a call, a first sentence in Tamil, a call counted, the goal, the family note, a phone |
+| `api-family-calls` | Once a day, no days to come, another account refused, the goal, taking a day back |
+
+Proof: `screenshots/care-note.png`, `screenshots/dashboard-status.png`, `screenshots/dashboard-stale.png`, and the seeded
 `call_logs` rows under `db_before` in `results.json`.
 
 ## Gotchas

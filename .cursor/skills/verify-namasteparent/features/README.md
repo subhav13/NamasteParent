@@ -4,7 +4,7 @@ Pick the feature your change touches and drive it. Guardrail legs matter as much
 
 | Feature | Legs | Guardrails covered |
 | --- | --- | --- |
-| [dashboard-family-status](dashboard-family-status.md) | `ui-dashboard-status`, `ui-dashboard-stale-status` | Old or missed check-ins never show as fine |
+| [dashboard-family-status](dashboard-family-status.md) | `ui-dashboard-status`, `ui-dashboard-stale-status`, `ui-care-brief`, `api-family-calls` | Old or missed check-ins never show as fine, one day is not a pattern, one count a day, another family's calls, no number or strength in the family note |
 | [add-family-and-schedule](add-family-and-schedule.md) | `ui-add-parent`, `ui-change-schedule`, `ui-check-in-now`, `api-manual-call-outside-hours` | Consent required, no calls at night |
 | [local-scheduler-and-retries](local-scheduler-and-retries.md) | `api-no-duplicate-scheduled-calls`, `api-webhook-signature`, `api-no-answer-retry-cap`, `api-dropped-call-rung-once-more` | No duplicate calls, bad webhook secret refused, retry cap |
 | [accounts-and-sign-in](accounts-and-sign-in.md) | `api-sign-in`, `api-user-isolation`, `ui-register-and-sign-in` | Sign-up closed in production, bad tokens refused, no reaching another account |
@@ -12,7 +12,7 @@ Pick the feature your change touches and drive it. Guardrail legs matter as much
 | [sarvam-voice-pipeline](sarvam-voice-pipeline.md) | `voice-round-trip`, `voice-model-timeout-fallback`, `voice-provider-fallback`, `voice-spoken-guard` | Model timeout, missing key, no dose instruction or silence |
 | [languages-and-translation](languages-and-translation.md) | `voice-ten-languages`, `api-older-database-upgrade`, `api-languages`, `api-translate`, `ui-languages-and-translate` | Odia's two codes, older databases, another family's call, daily limit, no key |
 | [prescriptions-and-reminders](prescriptions-and-reminders.md) | `api-prescriptions`, `voice-medicine-reminders`, `voice-call-plan`, `ui-prescription` | Nothing unconfirmed reaches a call, a confirmed medicine counts, only what is due, daily pages, another family's prescription, the page is not stored |
-| [judge-demo](judge-demo.md) | `ui-judge-demo` | Asks no server for anything, rings nobody, no medicine named before it is confirmed |
+| [judge-demo](judge-demo.md) | `ui-judge-demo` | Asks no server for anything, rings nobody, no medicine named before it is confirmed, the browser's next call is the server's |
 
 Every `api-*` leg runs on SQLite and again on the D1 stand-in (`<leg>@d1`).
 

@@ -615,6 +615,91 @@ def status_stale(run, api, ui):
         record.data["db_after"] = api.snapshot()
 
 
+def family_calls(run, api):
+    with api.leg(run, "api-family-calls", "dashboard-family-status", BACKEND_LIVE, BACKEND_MOCKED) as record:
+        _start(api, record)
+        auth = api.signed_in()
+        parent = api.parent()
+        today = datetime.now(ZoneInfo(parent["timezone"])).date()
+        path = f"/api/parents/{parent['id']}/family-calls"
+        day = f"{path}/{today.isoformat()}"
+        record.equal("starts with a goal of three days and nothing counted",
+                     api.call("GET", path, headers=auth).json(), {"goal": 3, "days": []})
+        first, second = (api.call("PUT", day, headers=auth) for _ in range(2))
+        record.equal("talking twice in a day counts once",
+                     ([first.status_code, second.status_code], second.json().get("days"),
+                      len(api.rows("family_calls"))), ([200, 200], [today.isoformat()], 1))
+        record.equal("a day to come, or long gone, is refused",
+                     [api.call("PUT", f"{path}/{today + timedelta(days=offset)}", headers=auth).status_code
+                      for offset in (1, -36)], [422, 422])
+
+        api.register("other@example.com")
+        other = api.signed_in("other@example.com")
+        refused = [api.call(method, url, headers=other).status_code
+                   for method, url in (("GET", path), ("PUT", day), ("DELETE", day))]
+        record.equal("another account can neither read nor change them",
+                     (refused, len(api.rows("family_calls"))), ([403, 403, 403], 1))
+
+        goal = lambda days: api.call("PUT", f"/api/parents/{parent['id']}",
+                                     json={"weekly_call_goal": days}, headers=auth).status_code
+        record.equal("the goal can be changed, within a week", (goal(5), goal(8), goal(0)), (200, 422, 422))
+        record.equal("and is read back with the days", api.call("GET", path, headers=auth).json()["goal"], 5)
+        record.equal("a day can be taken back",
+                     (api.call("DELETE", day, headers=auth).json().get("days"), api.rows("family_calls")),
+                     ([], []))
+        record.data["db_after"] = api.snapshot()
+
+
+def care_brief(run, api, ui):
+    with leg(run, "ui-care-brief", "dashboard-family-status", UI_LIVE, UI_MOCKED) as record:
+        _start(api, record)
+        ui.fresh()
+        parent = api.parent(language="ta-IN")
+        for when, worries, summary in (
+            (ago(days=1, hours=1), ["knee pain"], "Knee pain since the morning."),
+            (ago(hours=1), ["knee pain", "a cough"],
+             "Takes Amlodipine 5 mg. Says to ring the neighbour on +91 99999 00002."),
+        ):
+            api.seed("call_logs", parent_id=parent["id"], status="completed", created_at=when,
+                     summary=summary, extracted_data={"concerns": worries, "breakfast_items": ["idli"]})
+        record.data["db_before"] = api.snapshot()
+        ui.dashboard()
+        region = ui.open_parent("Asha")
+        card = region.get_by_role("region", name="Call Asha about this")
+        ui.sees(record, "two days of the same worry are one reason", card.get_by_text("Knee pain, two days running"))
+        ui.sees(record, "one day's worry is shown", card.get_by_text("A cough", exact=True))
+        record.equal("and is not called recurring",
+                     card.get_by_text(re.compile(r"cough.*(running|of the last)", re.I)).count(), 0)
+        week = region.get_by_role("region", name="Seven days at a glance")
+        record.equal("five days without a call say so, and nothing else",
+                     week.get_by_role("row").filter(has_text="no call").count(), 5)
+        card.get_by_role("button", name="Say it in Tamil").first.click()
+        ui.sees(record, "the first thing to say, in their language", card.locator('p[lang="ta-IN"]'))
+
+        card.get_by_role("button", name="We talked today").click()
+        ui.sees(record, "a call of your own is counted", card.get_by_text("You talked on 1 of 3 days this week."))
+        card.get_by_label("Aim").select_option("5")
+        ui.sees(record, "the goal can be changed", card.get_by_text("You talked on 1 of 5 days this week."))
+        record.equal("both are stored",
+                     (len(api.rows("family_calls")), api.rows("parents")[0]["weekly_call_goal"]), (1, 5))
+
+        card.get_by_role("button", name="A note for the family").click()
+        note = ui.page.get_by_role("dialog", name="A note about Asha")
+        ui.sees(record, "the note says who wrote it", note.get_by_text("Written by an AI"))
+        text = note.inner_text()
+        record.check("the note has the reason", "Knee pain, two days running" in text, text)
+        record.check("and no phone number", not re.search(r"\d[\d ]{7,}\d", text), text)
+        record.check("and no medicine strength", "5 mg" not in text, text)
+        ui.shot(record, "care-note")
+        note.get_by_role("button", name="Close").click()
+        ui.page.set_viewport_size({"width": 360, "height": 780})
+        width = ui.page.evaluate("document.documentElement.scrollWidth")
+        record.check("fits a phone without sideways scrolling", width <= 360, width)
+        ui.shot(record, "care-phone")
+        record.check("no request left this machine", not ui.blocked, sorted(set(ui.blocked)))
+        record.data["db_after"] = api.snapshot()
+
+
 def add_parent(run, api, ui):
     with leg(run, "ui-add-parent", "add-family-and-schedule", UI_LIVE, UI_MOCKED) as record:
         _start(api, record)
@@ -743,7 +828,7 @@ def outcome(response: httpx.Response) -> tuple[int, str | None]:
 def older_database_upgrade(run, api):
     with api.leg(run, "api-older-database-upgrade", LANGUAGES,
                  ["schema upgrade", *BACKEND_LIVE],
-                 [*TRANSLATE_MOCKED, "the older database is made by removing what M2.4 and M2.5 added"]
+                 [*TRANSLATE_MOCKED, "the older database is made by removing what M2.4 to M3 added"]
                  ) as record:
         _start(api, record)
         parent = api.parent()
@@ -756,6 +841,7 @@ def older_database_upgrade(run, api):
         stored, user = api.rows("parents")[0], api.rows("users")[0]
         record.check("the columns were added", "language" in stored and "reading_language" in user,
                      sorted(stored))
+        record.equal("an old parent gets the weekly goal of three", stored.get("weekly_call_goal"), 3)
         record.equal("the parent and the call are still there",
                      (stored["name"], api.rows("call_logs")[0]["summary"]), ("Asha", "Slept well."))
         auth = api.signed_in()
@@ -772,6 +858,10 @@ def older_database_upgrade(run, api):
         note = api.call("POST", f"/api/parents/{parent['id']}/logs/{call['id']}/translation",
                         json={"language": "bn-IN"}, headers=auth)
         record.equal("an old call can be translated", note.status_code, 200)
+        today = datetime.now(ZoneInfo(parent["timezone"])).date()
+        talked = api.call("PUT", f"/api/parents/{parent['id']}/family-calls/{today}", headers=auth)
+        record.equal("a call of the family's own can be counted",
+                     (talked.status_code, len(api.rows("family_calls"))), (200, 1))
         sent = send_document(api, auth, parent)
         record.equal("a prescription can be added", (sent.status_code, len(api.rows("prescriptions"))),
                      (202, 1))
@@ -1356,5 +1446,6 @@ def judge_demo(run, api, ui):
 
 
 API_LEGS += [older_database_upgrade, choose_languages, translate, prescriptions]
-UI_LEGS = [status_today, status_stale, add_parent, change_schedule, check_in_now,
+API_LEGS += [family_calls]
+UI_LEGS = [status_today, status_stale, care_brief, add_parent, change_schedule, check_in_now,
            register_and_sign_in, languages_in_the_browser, prescription_in_the_browser, judge_demo]
