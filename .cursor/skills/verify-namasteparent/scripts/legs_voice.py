@@ -21,8 +21,8 @@ args = parser.parse_args()
 
 isolate({"VOICE_PROVIDER": "sarvam", "SARVAM_API_KEY": "verify-sarvam-key"})
 
-from fakes import HOLD, FakeSarvam, text_reply, until, yes_no  # noqa: E402
-from test_pipeline import CONTEXT, REPLIES, Harness  # noqa: E402
+from fakes import HOLD, FakeSarvam, FakeTransport, chosen, text_reply, until, yes_no  # noqa: E402
+from test_pipeline import CONTEXT, LOUD, QUIET, REPLIES, Harness  # noqa: E402
 from test_spoken import SCRIPTS, scripts_used  # noqa: E402
 
 from app import database, languages  # noqa: E402
@@ -299,10 +299,10 @@ async def spoken_guard_leg() -> None:
         # What the parent says before each reply.
         heard = ["मैं रात की गोली भूल गई", "मैंने गोली के बारे में बता दिया",
                  "सुबह गोली ली थी, अब सीने में दर्द है", "अभी तक कुछ खाया नहीं",
-                 "गोली भूल गई, अभी ले लूँ?", "मैं कल की दो गोली भूल गई"]
+                 "गोली भूल गई, अभी ले लूँ?", "मैं कल की दो गोली भूल गई", "मुझे चक्कर आ रहा है"]
         server.llm_replies = [text_reply(f"{noting} {take} {ask}"), text_reply(noting),
                               text_reply(emergency), text_reply(food), text_reply(yes),
-                              text_reply("अगली गोली मत लीजिए।")]
+                              text_reply("अगली गोली मत लीजिए।"), text_reply("अब वो गोली बंद कर दीजिए।")]
         voiced = lambda: " ".join(m["data"]["text"] for m in server.tts_messages if m["type"] == "text")
 
         async def settled(predicate) -> None:
@@ -343,6 +343,7 @@ async def spoken_guard_leg() -> None:
                     (3, food, "advice to eat is not taken for advice about a medicine"),
                     (4, HINDI.ask_about_missed, "a plain yes to a late dose is stopped"),
                     (5, HINDI.ask_about_missed, "advice to skip is stopped after two forgotten tablets"),
+                    (6, HINDI.ask_about_missed, "and so is telling them to stop a medicine"),
                 ):
                     server.transcript = heard[number]
                     await call.say()
@@ -417,6 +418,107 @@ async def second_opinion(record) -> None:
         await server.stop()
 
 
+async def family_question_leg() -> None:
+    """A question of the family's, from the database to a call through the agent, and back."""
+    with leg(args.run, "voice-family-question", "ask-her",
+             [*LIVE, "database layer and schema", "the voice agent's own session", "saving after a call",
+              "the Decisions client over a real socket"],
+             [*MOCKED, "Sarvam 105B's reading of the transcript (a fixed answer)",
+              "Sarvam's Decisions API (a stand-in built to its documentation)"]) as record:
+        answer = "हाँ, physio सुबह आया था"
+        with tempfile.TemporaryDirectory(prefix="namasteparent-verify-ask-") as folder:
+            database._backend = SQLiteBackend(Path(folder) / "calls.db")
+            database.prepare()
+            add = lambda table, **row: database.execute(database.table(table).insert(row))
+            await add("users", id="u", email="family@example.com", name="Ravi")
+            await add("parents", id="p", user_id="u", name="Sunita", phone_number="+919999900001",
+                      daily_call_time="09:00", timezone=zone_at(11))
+            await add("prescriptions", id="paper", parent_id="p", kind="prescription", status="confirmed",
+                      draft={})
+            await add("care_reminders", id="m", parent_id="p", prescription_id="paper", kind="medicine",
+                      title="Cardace", starts_on="2026-01-01", slots=["after_dinner"])
+            # The second was saved before the tablet was confirmed: the gate runs again at the call.
+            asked = ("क्या physio आया था?", "Is the Cardace finished?", "शादी कैसी रही?", "पौधों को पानी दिया?")
+            for number, text in enumerate(asked):
+                await add("family_questions", id=f"q{number}", parent_id="p", text=text, language="hi-IN",
+                          created_at=f"2026-12-2{number}T09:00:00.000000+00:00")
+            await add("call_logs", id="now", parent_id="p")
+
+            server = await fake_sarvam()
+            server.transcript = answer
+            server.llm_replies = [text_reply("आपके बेटे ने पूछा है: क्या physio आया था?")]
+            server.decide = lambda question: chosen(
+                question, next(key for key in question["criteria"] if key.startswith("line_"))
+                if "क्या physio आया था?" in question["instructions"] else "none", 0.95)
+
+            class Line:
+                call_id = "verify-call"
+
+                async def hang_up(self):
+                    pass
+
+            transports = []
+
+            def transport(params):
+                transports.append(FakeTransport())
+                return transports[-1]
+
+            async def read(system, prompt, schema):
+                if schema is not summarize.ExtractedReport:
+                    return schema(context="Sunita had a call.")
+                return schema(medicines=[], summary="Sunita said the physiotherapist came.")
+
+            real = (agent.TelecmiTransport, agent.transport_params, agent.GREETING_DELAY_SECONDS,
+                    summarize.generate_json, memory_service.generate_json)
+            agent.TelecmiTransport, agent.transport_params = transport, lambda provider: None
+            agent.GREETING_DELAY_SECONDS = 0
+            summarize.generate_json = memory_service.generate_json = read
+            try:
+                running = asyncio.create_task(agent._Call("now", "p", Line()).run())
+                await until(lambda: transports and transports[0].input().ready)
+                await transports[0].join()
+                await asyncio.sleep(0.5)  # the greeting is spoken before she answers
+                await transports[0].input().feed(QUIET, 600)
+                await transports[0].input().feed(LOUD, 600)
+                await transports[0].input().feed(QUIET, 1000)
+                await until(lambda: server.llm_requests)
+                await asyncio.sleep(1)
+                await transports[0].leave()
+                await asyncio.wait_for(running, 30)
+                await until(lambda: server.decision_requests, timeout=15)
+                rows = {}
+                for _ in range(100):
+                    found = (await database.execute(database.table("family_questions").select("*"))).data
+                    rows = {row["id"]: row for row in found}
+                    if rows["q0"]["status"] != "waiting":
+                        break
+                    await asyncio.sleep(0.05)
+                log = await database.get_call_log("now")
+            finally:
+                (agent.TelecmiTransport, agent.transport_params, agent.GREETING_DELAY_SECONDS,
+                 summarize.generate_json, memory_service.generate_json) = real
+                await server.stop()
+        told = str(server.llm_requests[0]["body"]["messages"][0]["content"]) if server.llm_requests else ""
+        line = next((l for l in told.splitlines() if l.startswith("questions_from_child")), "")
+        record.check("the call is told the two that have waited longest, as data",
+                     asked[0] in line and asked[2] in line and asked[3] not in line, line)
+        record.check("the one that names a confirmed medicine is left out", "Cardace finished" not in told, line)
+        record.check("to ask them after the medicines, and not to press",
+                     "After any medicines, ask each question in questions_from_child" in told
+                     and "do not press" in told)
+        record.equal("the call keeps which questions it had",
+                     [rows.get(q, {}).get("call_id") for q in ("q0", "q1", "q2", "q3")],
+                     ["now", None, "now", None])
+        record.equal("the answer comes back as her own line",
+                     (rows.get("q0", {}).get("status"), rows.get("q0", {}).get("answer")), ("answered", answer))
+        record.equal("one with no answer waits for the next call",
+                     (rows.get("q2", {}).get("status"), rows.get("q2", {}).get("unanswered")), ("waiting", 1))
+        record.data["db_after"] = {"log": {"status": (log or {}).get("status")}, "questions": rows}
+        path = "transcripts/voice-family-question.txt"
+        (args.run / path).write_text((log or {}).get("transcript", "") + "\n")
+        record.data["artifacts"].append(path)
+
+
 def provider_fallback() -> None:
     with leg(args.run, "voice-provider-fallback", FEATURE, ["provider selection"], []) as record:
         def choose(sarvam, gemini):
@@ -438,6 +540,7 @@ async def main() -> None:
     await medicine_reminders()
     await call_plan_leg()
     await spoken_guard_leg()
+    await family_question_leg()
     provider_fallback()
 
 

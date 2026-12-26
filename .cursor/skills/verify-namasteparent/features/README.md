@@ -12,6 +12,7 @@ Pick the feature your change touches and drive it. Guardrail legs matter as much
 | [sarvam-voice-pipeline](sarvam-voice-pipeline.md) | `voice-round-trip`, `voice-model-timeout-fallback`, `voice-provider-fallback`, `voice-spoken-guard` | Model timeout, missing key, no dose instruction or silence, a second check that never holds up a reply |
 | [languages-and-translation](languages-and-translation.md) | `voice-ten-languages`, `api-older-database-upgrade`, `api-languages`, `api-translate`, `ui-languages-and-translate` | Odia's two codes, older databases, another family's call, daily limit, no key |
 | [prescriptions-and-reminders](prescriptions-and-reminders.md) | `api-prescriptions`, `voice-medicine-reminders`, `voice-call-plan`, `ui-prescription` | Nothing unconfirmed reaches a call, a confirmed medicine counts, only what is due, daily pages, another family's prescription, the page is not stored |
+| [ask-her](ask-her.md) | `api-questions`, `voice-family-question`, `ui-ask-her` | No medicine, dose or treatment in a question, one request a note, nothing heard kept until confirmed, an unanswered one comes back, another family's questions |
 | [judge-demo](judge-demo.md) | `ui-judge-demo`, `ui-no-server` | Asks no server for anything, rings nobody, no medicine named before it is confirmed, none blamed that was left out, the story fits two minutes, no sign-in without a server |
 | [test-harness](test-harness.md) | `harness-quiet` | No browser makes a sound, and only one file starts one |
 

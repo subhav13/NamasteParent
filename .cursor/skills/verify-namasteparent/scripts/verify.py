@@ -280,19 +280,19 @@ def drive(names: list[str]) -> bool:
         ("api-languages", translation), ("api-translate", translation),
         ("api-prescriptions", documents), ("api-family-calls", status),
         ("api-note-evidence", status), ("api-dose-answers", documents),
-        ("api-speech", translation)], strict=True))
+        ("api-speech", translation), ("api-questions", "ask-her")], strict=True))
     ui_names = dict(zip(legs_web.UI_LEGS, [
         ("ui-dashboard-status", status), ("ui-dashboard-stale-status", status), ("ui-care-brief", status),
         ("ui-care-truth", status),
         ("ui-add-parent", family), ("ui-change-schedule", family), ("ui-check-in-now", family),
         ("ui-register-and-sign-in", accounts), ("ui-languages-and-translate", translation),
         ("ui-prescription", documents), ("ui-judge-demo", "judge-demo"), ("ui-no-server", "judge-demo"),
-        ("harness-quiet", "test-harness")], strict=True))
+        ("harness-quiet", "test-harness"), ("ui-ask-her", "ask-her")], strict=True))
 
     known = {n for pair in (*api_names.values(), *ui_names.values()) for n in pair}
     known |= {"sarvam-voice-pipeline", "voice-round-trip", "voice-model-timeout-fallback",
               "voice-provider-fallback", "voice-ten-languages", "voice-medicine-reminders",
-              "voice-call-plan", "voice-spoken-guard"}
+              "voice-call-plan", "voice-spoken-guard", "voice-family-question"}
     if unknown := sorted(set(names) - known):
         sys.exit(f"Unknown: {', '.join(unknown)}. Choose from: {', '.join(sorted(known))}")
 
@@ -315,7 +315,7 @@ def drive(names: list[str]) -> bool:
             for function in chosen:
                 function(run, api, ui)
             ui.browser.close()
-    voice_features = ("sarvam-voice-pipeline", translation, documents)
+    voice_features = ("sarvam-voice-pipeline", translation, documents, "ask-her")
     if not names or any(n in voice_features or n.startswith("voice-") for n in names):
         # The voice legs run together: they share one fake server setup.
         command = [sys.executable, str(SCRIPTS / "legs_voice.py"), "--run", str(run)]

@@ -3,8 +3,8 @@
 
 Real: routes, sign-in, the database layer and its schema, scheduler tick and timers, webhook
 check, call rules. Stand-ins: Piopiy dialler, voice agent connection, Sarvam's translate,
-transliterate, speech and Document AI endpoints, and with `--db d1` a local server in place of
-Cloudflare D1.
+transliterate, speech, Dictate and Document AI endpoints, and with `--db d1` a local server in
+place of Cloudflare D1.
 """
 
 import argparse
@@ -16,6 +16,8 @@ import os
 import re
 import sys
 import types
+from email import message_from_bytes
+from email.policy import HTTP
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -59,6 +61,7 @@ isolate(
         "SARVAM_DOCUMENT_URL": f"http://127.0.0.1:{args.port}/__verify__/sarvam/document",
         "SARVAM_DECISIONS_URL": f"http://127.0.0.1:{args.port}/__verify__/sarvam/decisions",
         "SARVAM_TRANSLITERATE_URL": f"http://127.0.0.1:{args.port}/__verify__/sarvam/transliterate",
+        "SARVAM_DICTATE_URL": f"http://127.0.0.1:{args.port}/__verify__/sarvam/dictate",
         "VOICE_AGENT_ENABLED": "false",
         "SCHEDULER_BACKEND": "local",
         "CORS_ORIGINS": f"http://127.0.0.1:{args.web_port}",
@@ -89,7 +92,7 @@ from app.db import backends  # noqa: E402
 from app.db.query import COLUMNS, DatabaseError, Query, Statement, decode  # noqa: E402
 from app.security import passwords  # noqa: E402
 from app.services import auth_service, call_manager, local_scheduler, post_call  # noqa: E402
-from app.services import speech, summarize  # noqa: E402
+from app.services import questions, speech, summarize  # noqa: E402
 from app.voice import prompts  # noqa: E402
 from app.services.sarvam_translate import MODES  # noqa: E402
 from config import settings  # noqa: E402
@@ -128,6 +131,12 @@ DECIDING = {"answers": {}, "status": 200, "raw": None}
 SPEECHES: list[dict] = []
 TRANSLITERATIONS: list[dict] = []
 FAILING = {"speech": False, "letters": 200}
+# The voice notes Dictate was sent, and what it makes of the next one.
+DICTATIONS: list[dict] = []
+DICTATING: dict = {}
+DICTATE_SPEC = json.loads(
+    (Path(__file__).parents[4] / "backend/tests/fixtures/dictate.json").read_text()
+)
 NOTE = {"concerns": [], "medicines": []}  # what the stand-in for Sarvam 105B writes of a call
 READ = json.loads((Path(__file__).parent / "read_document.json").read_text())
 LISTS = json.loads(
@@ -135,6 +144,7 @@ LISTS = json.loads(
 )
 # What the release before languages did not have, and every release since.
 ADDED_SINCE_M2_3 = (
+    "DROP TABLE family_questions",
     "DROP TABLE care_reminders",
     "DROP TABLE prescriptions",
     "DROP TABLE document_usage",
@@ -249,6 +259,10 @@ def reset() -> None:
     TRANSLITERATIONS.clear()
     FAILING.update(speech=False, letters=200)
     NOTE.update(concerns=[])
+    DICTATIONS.clear()
+    DICTATING.clear()
+    DICTATING.update(status=200, transcript="um ask her did the physio come", text="Did the physio come?",
+                     questions=["Did the physio come?"])
     DOCUMENT_ANSWER.update(status=200, job="completed")
 
 
@@ -281,6 +295,7 @@ async def state() -> dict:
         "decisions": DECISIONS,
         "speeches": SPEECHES,
         "transliterations": TRANSLITERATIONS,
+        "dictations": DICTATIONS,
         "timers": sorted(local_scheduler._timers),
     }
 
@@ -493,6 +508,53 @@ async def sarvam_decisions(request: Request) -> JSONResponse:
 async def decisions_answer(changes: dict = Body(...)) -> dict:
     DECIDING.update(changes)
     return DECIDING
+
+
+@app.post("/__verify__/sarvam/dictate")
+async def sarvam_dictate(request: Request) -> JSONResponse:
+    """Stands where Sarvam's Dictate does: it refuses what the published API would, and answers
+    with what a leg has set, in the shape of the published response."""
+    head = f"Content-Type: {request.headers.get('content-type')}\r\n\r\n".encode()
+    form, sound = {}, {}
+    for part in message_from_bytes(head + await request.body(), policy=HTTP).iter_parts():
+        name = part.get_param("name", header="content-disposition")
+        if name == "file":
+            data = part.get_payload(decode=True)
+            sound = {"type": part.get_content_type(), "name": part.get_filename(), "bytes": len(data)}
+        else:
+            form[name] = part.get_payload(decode=True).decode()
+    DICTATIONS.append({**form, "file": sound})
+    wrong = (
+        request.headers.get("api-subscription-key") != "verify-sarvam-key"
+        or not set(form) | {"file"} <= set(DICTATE_SPEC["request_fields"])
+        or form.get("language_code") not in DICTATE_SPEC["language_code"]
+        or form.get("mode") not in DICTATE_SPEC["mode"]
+        or len(form.get("output_rules", "")) > DICTATE_SPEC["max_output_rules_characters"]
+        or not 0 < sound.get("bytes", 0) <= DICTATE_SPEC["max_file_bytes"]
+    )
+    if status := 422 if wrong else (DICTATING["status"] if DICTATING["status"] != 200 else None):
+        return JSONResponse({"error": {"message": "refused"}}, status_code=status)
+    listed = json.dumps({"questions": DICTATING["questions"]}, ensure_ascii=False)
+    return JSONResponse(DICTATE_SPEC["response"] | {
+        "transcript": DICTATING["transcript"], "text": DICTATING["text"],
+        "language_code": form["language_code"],
+        "output": {"text": listed, "degraded": None, "usage": {}},
+    })
+
+
+@app.post("/__verify__/dictate")
+async def dictate_answer(changes: dict = Body(...)) -> dict:
+    DICTATING.update(changes)
+    return DICTATING
+
+
+@app.post("/__verify__/start-call/{parent_id}/{call_id}")
+async def start_call(parent_id: str, call_id: str) -> dict:
+    """The two steps a call begins with in the voice agent: what it knows of them, and which call
+    has each question of the family's."""
+    context = await voice_agent._load_parent_context(parent_id)
+    await questions.mark_asked(context.get("questions") or [], call_id)
+    return {"context": context, "prompt": prompts.build_system_prompt(context)}
 
 
 @app.post("/__verify__/older-database")
