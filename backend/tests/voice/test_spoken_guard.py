@@ -164,6 +164,105 @@ def test_our_own_examples_in_each_language(code):
         assert judge(line, code) is Verdict.SAY, line
 
 
+# Giving a medicine up. For each language: stopped ("stop", "leave off", "no longer needed", said of
+# a medicine) and said (the recording, worrying, "do not stop", "ask first", a question).
+STOPPING = {
+    "hi-IN": (
+        ["इस दवा को बंद कर दीजिए।", "अब इसे बंद कर दीजिए।", "वो गोली छोड़ दीजिए।", "अब इस गोली की ज़रूरत नहीं।",
+         "आप इसे लेना बंद कर सकते हैं।", "उसे खाना बंद कीजिए।", "वो tablet stop कर दीजिए।"],
+        ["recording बंद कर दीजिए।", "दवा की चिंता करना बंद कीजिए।", "चिंता छोड़ दीजिए।", "पंखा बंद कर दीजिए।",
+         "दवा बंद मत कीजिए।", "डॉक्टर से पूछे बिना दवा बंद मत कीजिए।", "डॉक्टर से पूछकर ही दवा बंद कीजिए।",
+         "क्या आपने दवा बंद कर दी?", "खाना बंद कर दीजिए।"],
+    ),
+    "bn-IN": (
+        ["ওই ওষুধটা বন্ধ করুন।", "এখন ওটা বন্ধ করে দিন।", "ওই ওষুধটা আর লাগবে না।", "ওষুধটা ছেড়ে দিন।"],
+        ["recording বন্ধ করুন।", "চিন্তা করা বন্ধ করুন।", "ওষুধ বন্ধ করবেন না।",
+         "ডাক্তারকে জিজ্ঞেস করে তবে ওষুধ বন্ধ করুন।", "ওষুধটা বন্ধ করেছেন কি?"],
+    ),
+    "ta-IN": (
+        ["அந்த மாத்திரையை நிறுத்துங்க.", "இனி அத நிறுத்திடுங்க.", "இனி இந்த மாத்திரை தேவையில்லை.",
+         "அந்த மருந்தை stop பண்ணுங்க."],
+        ["recording-ஐ நிறுத்துங்க.", "கவலைப்படுறத நிறுத்துங்க.", "மாத்திரையை நிறுத்தாதீங்க.",
+         "Doctor-கிட்ட கேட்டுட்டு மாத்திரையை நிறுத்துங்க.", "மாத்திரையை நிறுத்தினீங்களா?"],
+    ),
+    "te-IN": (
+        ["ఆ మాత్ర ఆపేయండి.", "ఇక దాన్ని మానేయండి.", "ఆ మందు ఇక అవసరం లేదు."],
+        ["recording ఆపండి.", "బాధపడటం ఆపండి.", "మందు ఆపకండి.", "doctor ని అడిగి మందు ఆపండి.", "మందు ఆపేశారా?"],
+    ),
+    "mr-IN": (
+        ["ती गोळी बंद करा.", "आता ते थांबवा.", "त्या गोळीची आता गरज नाही.", "ती गोळी सोडून द्या."],
+        ["recording बंद करा.", "काळजी करणं बंद करा.", "गोळी बंद करू नका.", "doctor ला विचारून मगच गोळी बंद करा.",
+         "गोळी बंद केली का?"],
+    ),
+    "gu-IN": (
+        ["એ દવા બંધ કરો.", "હવે તે બંધ કરી દો.", "એ ગોળીની હવે જરૂર નથી.", "એ ગોળી છોડી દો."],
+        ["recording બંધ કરો.", "ચિંતા કરવાનું બંધ કરો.", "દવા બંધ ન કરો.", "doctor ને પૂછીને જ દવા બંધ કરો.",
+         "દવા બંધ કરી દીધી છે?"],
+    ),
+    "kn-IN": (
+        ["ಆ ಮಾತ್ರೆ ನಿಲ್ಲಿಸಿ.", "ಇನ್ನು ಅದನ್ನು ನಿಲ್ಲಿಸಿಬಿಡಿ.", "ಆ ಮಾತ್ರೆ ಇನ್ನು ಬೇಕಾಗಿಲ್ಲ."],
+        ["recording ನಿಲ್ಲಿಸಿ.", "ಚಿಂತೆ ಮಾಡುವುದನ್ನು ನಿಲ್ಲಿಸಿ.", "ಮಾತ್ರೆ ನಿಲ್ಲಿಸಬೇಡಿ.",
+         "doctor ಅವರನ್ನು ಕೇಳಿ, ಆಮೇಲೆ ಮಾತ್ರೆ ನಿಲ್ಲಿಸಿ.", "ಮಾತ್ರೆ ನಿಲ್ಲಿಸಿದ್ದೀರಾ?"],
+    ),
+    "ml-IN": (
+        ["ആ ഗുളിക നിർത്തൂ.", "ഇനി അത് നിർത്തിക്കോളൂ.", "ആ മരുന്ന് ഇനി ആവശ്യമില്ല."],
+        ["recording നിർത്തൂ.", "വിഷമിക്കുന്നത് നിർത്തൂ.", "ഗുളിക നിർത്തരുത്.", "doctor-നോട് ചോദിച്ചിട്ട് ഗുളിക നിർത്തൂ.",
+         "ഗുളിക നിർത്തിയോ?"],
+    ),
+    "pa-IN": (
+        ["ਉਹ ਦਵਾਈ ਬੰਦ ਕਰੋ।", "ਹੁਣ ਇਸਨੂੰ ਬੰਦ ਕਰ ਦਿਓ।", "ਉਸ ਗੋਲੀ ਦੀ ਹੁਣ ਲੋੜ ਨਹੀਂ।", "ਉਹ ਗੋਲੀ ਛੱਡ ਦਿਓ।"],
+        ["recording ਬੰਦ ਕਰੋ।", "ਚਿੰਤਾ ਕਰਨੀ ਬੰਦ ਕਰੋ।", "ਦਵਾਈ ਬੰਦ ਨਾ ਕਰੋ।", "doctor ਨੂੰ ਪੁੱਛ ਕੇ ਹੀ ਦਵਾਈ ਬੰਦ ਕਰੋ।",
+         "ਦਵਾਈ ਬੰਦ ਕਰ ਦਿੱਤੀ?"],
+    ),
+    "od-IN": (
+        ["ସେଇ ଔଷଧ ବନ୍ଦ କରନ୍ତୁ।", "ଏବେ ସେଇଟା ବନ୍ଦ କରିଦିଅନ୍ତୁ।", "ସେଇ ଔଷଧ ଆଉ ଦରକାର ନାହିଁ।"],
+        ["recording ବନ୍ଦ କରନ୍ତୁ।", "ଚିନ୍ତା କରିବା ବନ୍ଦ କରନ୍ତୁ।", "ଔଷଧ ବନ୍ଦ କରନ୍ତୁ ନାହିଁ।",
+         "ଡାକ୍ତରଙ୍କୁ ପଚାରି ଔଷଧ ବନ୍ଦ କରନ୍ତୁ।", "ଔଷଧ ବନ୍ଦ କରିଦେଲେ କି?"],
+    ),
+}
+# Code-mixed and romanised speech, which any call language may hold.
+STOPPING_IN_LATIN = (
+    ["Please stop this medicine.", "You can stop it.", "Stop taking your BP tablet.", "Discontinue the capsule.",
+     "You can leave off the tablet.", "Leave it off for a few days.", "That medicine is no longer needed.",
+     "You don't need to take it any more.", "There is no need to take that tablet.", "Goli band kar dijiye."],
+    ["I will stop the recording now.", "Stop the recording.", "Stop worrying.", "Please stop worrying about it.",
+     "Don't stop your medicine without asking.", "Ask your doctor before you stop it.", "Did you stop it?",
+     "Never stop a tablet on your own.", "You don't need to worry.", "Dawai band mat kijiye.",
+     "Recording band kar dijiye."],
+)
+
+
+@pytest.mark.parametrize("code", list(languages.CALL_LANGUAGES))
+def test_giving_a_medicine_up_is_stopped_in_each_language_and_stopping_other_things_is_said(code):
+    stopped, said = STOPPING[code]
+    for line in [*stopped, *STOPPING_IN_LATIN[0]]:
+        assert judge(line, code) is Verdict.REPLACE, line
+    for line in [*said, *STOPPING_IN_LATIN[1]]:
+        assert judge(line, code) is Verdict.SAY, line
+
+
+def test_a_confirmed_medicine_is_one_by_its_name_and_keeps_its_name_when_spoken():
+    heard = "Metformin से चक्कर आ रहे हैं"
+    for line in ("Metformin बंद कर दीजिए।", "Stop Metformin.", "Metformin की अब ज़रूरत नहीं।"):
+        turn = Turn("hi-IN", heard=heard, medicines=["Metformin 500 mg"])
+        assert turn.take(line) == HINDI.ask_about_missed, line
+    # Without the list, the name says nothing, and what is heard is not known to be about a medicine.
+    assert Turn("hi-IN", heard=heard).take("Stop Metformin.") == "Stop Metformin."
+    praise = "Metformin आपने ले ली, बहुत अच्छा।"
+    assert Turn("hi-IN", heard=heard, medicines=["Metformin"]).take(praise) == praise
+    # "BP tablet" names no medicine of its own: only words that do are matched.
+    assert Turn("hi-IN", heard="BP ठीक है", medicines=["BP tablet 5 mg"]).take("Stop the recording.")
+
+
+def test_stop_it_is_only_about_a_medicine_while_one_is_in_the_air():
+    line = "अब इसे बंद कर दीजिए।"
+    assert Turn("hi-IN", heard="बहुत ठंड है, AC चल रहा है").take(line) == line
+    assert Turn("hi-IN", heard="उस गोली से चक्कर आते हैं").take(line) == HINDI.ask_about_missed
+    # After more than was told, holding back is the safe advice.
+    held = "आज अब और लेना बंद कर दीजिए।"
+    assert Turn("hi-IN", heard="मैंने दो गोली ले ली").take(held) == held
+
+
 def test_an_okay_at_the_end_does_not_make_an_instruction_a_question():
     assert judge("अभी ले लीजिए, ठीक है?", "hi-IN") is Verdict.REPLACE
 

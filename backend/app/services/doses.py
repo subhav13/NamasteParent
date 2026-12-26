@@ -213,6 +213,11 @@ def _words(name: str) -> list[str]:
     return re.findall(r"[^\W_]+", _LETTER_NUMBER.sub(r"\1", text))
 
 
+def naming_words(name: str) -> list[str]:
+    """The words of a name that can only mean that medicine: not "BP", "tablet" or its strength."""
+    return [w for w in _words(name) if len(w) >= 3 and w not in _GENERAL and not _NUMBER.fullmatch(w)]
+
+
 def _one_slip(one: str, other: str) -> bool:
     """One letter put wrong, left out or added."""
     if abs(len(one) - len(other)) > 1:
