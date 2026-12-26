@@ -264,7 +264,7 @@ function QuestionForm({ parent, onSaved }: { parent: Parent; onSaved: () => void
           {recorder.recording
             ? `Recording. It stops by itself after ${MAX_NOTE_SECONDS} seconds.`
             : `Up to ${MAX_NOTE_SECONDS} seconds. The recording is sent to Sarvam to be written down, and not kept by this app.`}
-          {UNTRIED && !recorder.recording && " Voice notes are not yet tried live, so check what was heard."}
+          {UNTRIED && !recorder.recording && " Voice notes are not yet tried live, so read the words before you save."}
         </p>
       )}
 

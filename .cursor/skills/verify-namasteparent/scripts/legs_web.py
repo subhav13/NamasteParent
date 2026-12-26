@@ -2484,7 +2484,8 @@ def ask_her_in_the_browser(run, api, ui):
                      box.get_by_role("button", name="Stop recording").is_visible())
         page.wait_for_timeout(800)  # the microphone's own sound, in real time
         page.clock.run_for(23_000)
-        ui.sees(record, "it stops by itself at 25 seconds, and what was heard is shown", box.get_by_text("Heard"))
+        ui.sees(record, "it stops by itself at 25 seconds, and what was heard is shown",
+                box.get_by_text("Heard", exact=True))
         sent = api.state()["dictations"]
         record.check("the recording went to Dictate as the browser made it",
                      len(sent) == 1 and sent[0]["file"]["type"] == "audio/webm" and sent[0]["file"]["bytes"] > 500,
