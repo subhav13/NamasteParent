@@ -235,7 +235,8 @@ async def call_plan_leg() -> None:
                       slots=["after_breakfast", "after_dinner"])
             morning_call = (datetime.now(timezone.utc) - timedelta(hours=12)).isoformat()
             await add("call_logs", id="earlier", parent_id="evening", status="completed",
-                      created_at=morning_call, extracted_data={"medicine_status": "taken"})
+                      created_at=morning_call, extracted_data={"medicine_status": "taken", "medicine_answers": [
+                          {"name": "Metformin", "dose": "breakfast", "answer": "took it"}]})
 
             early = await told_to_the_model(await agent._load_parent_context("morning"))
             record.check("a meal that is due is asked about", "breakfast (due)" in early)
@@ -274,8 +275,10 @@ async def call_plan_leg() -> None:
             record.equal("breakfast stays", note.get("breakfast_items"), ["poha"])
             record.equal('a lunch is not "skipped" at half past ten', note.get("skipped_meals"), [])
             record.equal("nor a dinner eaten", note.get("dinner_items"), [])
-            record.equal("a forgotten dose is drawn as 0, not left blank",
-                         [row["medication_score"] for row in rows], [0.0])
+            # At half past ten a forgotten lunch is yesterday's: it is drawn there, and today is left open.
+            rows.sort(key=lambda row: row["date"])
+            record.equal("a forgotten dose is drawn as 0 on its own day, not left blank",
+                         [row["medication_score"] for row in rows], [0.0, None])
             record.equal("and saved as missed, which is what the headline reads",
                          note.get("medicine_status"), "missed")
             record.equal("the vitality score counts it", note.get("vitality_score"), 70)

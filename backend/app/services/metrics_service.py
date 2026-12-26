@@ -5,7 +5,7 @@ from datetime import datetime
 from app import database
 from app.logger import logger
 from app.schemas import HealthReport
-from app.services import medicine_answers
+from app.services import doses
 from app.services.call_plan import MEALS, not_yet_due, takes_medicines
 from app.utils.scheduling import metrics_date, to_local, utc_now
 
@@ -137,16 +137,14 @@ def merge_reports(old: dict, new: HealthReport) -> HealthReport:
 
     # The newer call wins about a dose, and the medicine fields follow from what is left.
     after = new.model_dump()
-    status, taken, pending = medicine_answers.tally(
-        medicine_answers.newer_wins(
-            medicine_answers.answers_of(old), medicine_answers.answers_of(after)
-        )
-    )
-    if status != "unknown":
+    answers = doses.newer_wins(doses.answers_of(old), doses.answers_of(after))
+    if answers:
+        heard = doses.unexplained(after) or doses.unexplained(old)
+        status, taken, pending = doses.tally(answers, heard)
         merged.update(medicine_status=status, medicines_taken=taken, medicines_pending=pending)
     elif merged["medicine_status"] == "unknown":
         merged["medicine_status"] = old.get("medicine_status") or "unknown"
-    merged["medicine_answers"] = medicine_answers.newer_wins(
+    merged["medicine_answers"] = doses.newer_wins(
         old.get("medicine_answers") or [], after["medicine_answers"]
     )
 
@@ -164,51 +162,79 @@ def merge_reports(old: dict, new: HealthReport) -> HealthReport:
     return HealthReport(**merged)
 
 
+async def _saved_day(parent_id: str, day: str) -> dict | None:
+    existing = await database.execute(
+        database.table("parent_daily_metrics")
+        .select("raw_report, coverage_report, vitality_score")
+        .eq("parent_id", parent_id)
+        .eq("date", day)
+    )
+    return existing.data[0] if existing.data else None
+
+
+async def _save_day(parent: dict, day: str, report: HealthReport, not_due: set[str]) -> None:
+    coverage = build_coverage(report, takes_medications=takes_medicines(parent), not_due=not_due)
+    summary = assess(coverage)
+    await database.execute(
+        database.table("parent_daily_metrics").upsert(
+            {
+                "parent_id": parent["id"],
+                "date": day,
+                "mood_score": report.mood_score or None,
+                "nutrition_score": nutrition_score(report),
+                "medication_score": medication_score(report),
+                "sleep_score": report.sleep_score or None,
+                "concerns_count": len(report.concerns),
+                "vitality_score": report.vitality_score,
+                "raw_report": report.model_dump(
+                    exclude={"explicit_recording_refusal"}, mode="json"
+                ),
+                "coverage_report": {**coverage, **summary},
+                "coverage_score": summary["coverage_score"],
+                "report_state": summary["report_state"],
+            },
+            on_conflict="parent_id,date",
+        )
+    )
+
+
+async def _amend_day(parent: dict, day: str, late: HealthReport) -> None:
+    """A later call's answers about the medicines of a day gone by. Nothing else of it changes."""
+    row = await _saved_day(parent["id"], day)
+    if row is None:  # no call that day: its medicines are all that is known of it
+        await _save_day(parent, day, late, set())
+        return
+    old = HealthReport(**(row.get("raw_report") or {}))
+    merged = merge_reports(old.model_dump(mode="json"), late)
+    report = old.model_copy(
+        update={
+            field: getattr(merged, field)
+            for field in ("medicine_status", "medicines_taken", "medicines_pending", "medicine_answers")
+        }
+    )
+    if row.get("vitality_score") is not None:
+        report = report.model_copy(update={"vitality_score": vitality_score(report)})
+    not_due = {topic.lower() for topic in (row.get("coverage_report") or {}).get("not_due", [])}
+    await _save_day(parent, day, report, not_due - {"medicines"})
+
+
 async def process_call_report(
     parent: dict, report: HealthReport, called_at: datetime | None = None
 ) -> None:
-    """Upsert the metrics row of the day of the call. Failures are logged, never raised."""
+    """Upsert the metrics row of the day of the call, and of each earlier day whose dose it
+    answers. Failures are logged, never raised."""
     try:
         now = called_at or utc_now()
         tz_name = parent.get("timezone")
         day = metrics_date(tz_name, now)
-        existing = await database.execute(
-            database.table("parent_daily_metrics")
-            .select("raw_report")
-            .eq("parent_id", parent["id"])
-            .eq("date", day)
-        )
-        if existing.data:
-            report = merge_reports(existing.data[0].get("raw_report") or {}, report)
+        parts = doses.by_day(report, day)
+        report = parts.pop(day)
+        if existing := await _saved_day(parent["id"], day):
+            report = merge_reports(existing.get("raw_report") or {}, report)
         report = report.model_copy(update={"vitality_score": vitality_score(report)})
-
-        coverage = build_coverage(
-            report,
-            takes_medications=takes_medicines(parent),
-            not_due=not_yet_due(to_local(now, tz_name)),
-        )
-        summary = assess(coverage)
-        await database.execute(
-            database.table("parent_daily_metrics").upsert(
-                {
-                    "parent_id": parent["id"],
-                    "date": day,
-                    "mood_score": report.mood_score or None,
-                    "nutrition_score": nutrition_score(report),
-                    "medication_score": medication_score(report),
-                    "sleep_score": report.sleep_score or None,
-                    "concerns_count": len(report.concerns),
-                    "vitality_score": report.vitality_score,
-                    "raw_report": report.model_dump(
-                        exclude={"explicit_recording_refusal"}, mode="json"
-                    ),
-                    "coverage_report": {**coverage, **summary},
-                    "coverage_score": summary["coverage_score"],
-                    "report_state": summary["report_state"],
-                },
-                on_conflict="parent_id,date",
-            )
-        )
+        await _save_day(parent, day, report, not_yet_due(to_local(now, tz_name)))
+        for earlier, late in parts.items():
+            await _amend_day(parent, earlier, late)
     except Exception as e:
         logger.error(f"[Metrics] Could not save daily metrics ({type(e).__name__}).")
 

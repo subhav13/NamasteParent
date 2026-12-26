@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from app.schemas import HealthReport
-from app.services import medicine_answers
+from app.services import doses
 from app.services.metrics_service import (
     build_coverage,
     medication_score,
@@ -45,7 +45,7 @@ def test_every_screen_agrees_about_the_dose(case):
 
 
 def _report(answers: list[dict]) -> HealthReport:
-    status, taken, pending = medicine_answers.tally(answers)
+    status, taken, pending = doses.tally(answers)
     return HealthReport(
         medicine_status=status,
         medicines_taken=taken,

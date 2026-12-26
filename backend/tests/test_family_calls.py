@@ -101,9 +101,18 @@ def test_the_goal_is_the_familys_to_change(client, parent):
 
 def test_the_api_names_which_dose_was_missed(client, parent, add_log):
     answer = {"name": "Amlodipine", "dose": "breakfast", "answer": "forgot it"}
-    add_log(parent, status="completed", extracted_data={"medicine_answers": [answer]})
+    add_log(
+        parent,
+        status="completed",
+        created_at="2027-01-04T05:00:00+00:00",  # 10:30 on the parent's clock
+        extracted_data={"medicine_answers": [answer, answer | {"dose": "dinner"}]},
+    )
     [log] = client.get(f"/api/parents/{parent['id']}/logs").json()
-    assert log["medicine_answers"] == [answer]
+    # A call saved without days is given them when read: dinner had not come by half past ten.
+    assert log["medicine_answers"] == [
+        answer | {"day": "2027-01-04"},
+        answer | {"dose": "dinner", "day": "2027-01-03"},
+    ]
 
 
 def test_the_api_sends_the_grades_a_note_was_given(client, parent, add_log):

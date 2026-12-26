@@ -155,7 +155,7 @@ async def _save_completed(
         report = apply_accepted_metrics(HealthReport(), accepted_metrics)
         summarised = False
 
-    report = call_plan.settle(report, to_local(called_at, parent.get("timezone")))
+    report = call_plan.settle(report, to_local(called_at, parent.get("timezone")), parent)
     report.summary = report.summary if summarised and report.summary else NO_SUMMARY
     report.vitality_score = vitality_score(report) if summarised else None
     refused = getattr(report, "explicit_recording_refusal", False)
@@ -220,6 +220,8 @@ async def finalize_call(
     answered = call_plan.settle(
         apply_accepted_metrics(HealthReport(), answers),
         to_local(utc_now(), parent_context.get("timezone")),
+        parent_context,
+        heard_out=False,
     ).model_dump(mode="json", exclude_defaults=True)
     success = (
         not voicemail

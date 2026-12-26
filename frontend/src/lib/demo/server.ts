@@ -7,6 +7,7 @@
  * scores) is worked out again by its own rules: scripts/rebuild_demo.py.
  */
 
+import { medicineDays } from "../doses";
 import { DEFAULT_TIME_ZONE, zonedDay, zonedParts, zonedTimeToUtc } from "../schedule";
 import type {
   CallLog,
@@ -15,6 +16,7 @@ import type {
   DocumentKind,
   DocumentDraft,
   FamilyCalls,
+  MedicineAnswer,
   NoteTranslation,
   Parent,
   Profile,
@@ -23,12 +25,15 @@ import type {
 } from "../types";
 import recorded from "./data.json";
 
+/** An answer of a recorded call: the demo's calls move with the day, so its dose's day is relative. */
+type RecordedAnswer = Omit<MedicineAnswer, "day"> & { days_before: number };
+
 interface RecordedCall {
   key: string;
   days_ago: number;
   at: string;
   transcript: string;
-  log: Omit<CallLog, "id" | "created_at">;
+  log: Omit<CallLog, "id" | "created_at" | "medicine_answers"> & { medicine_answers?: RecordedAnswer[] };
   trend: Omit<TrendPoint, "date"> | null;
   translations: Record<string, Omit<NoteTranslation, "language">>;
   /** A call about a document, shown once the visitor has confirmed that document. */
@@ -97,10 +102,16 @@ function translated(call: RecordedCall, language: string): NoteTranslation | nul
 }
 
 function toLog(person: RecordedPerson, call: RecordedCall, now: Date): CallLog {
+  const at = callTime(person, call, now);
+  const calledOn = zonedDay(at, DEFAULT_TIME_ZONE);
   return {
     ...call.log,
+    medicine_answers: call.log.medicine_answers?.map(({ days_before, ...answer }) => ({
+      ...answer,
+      day: addDays(calledOn, -days_before),
+    })),
     id: call.key,
-    created_at: callTime(person, call, now).toISOString(),
+    created_at: at.toISOString(),
     transcript: call.transcript,
     recording_url: call.days_ago === 0 ? `/demo/${call.key}.m4a` : null,
     translation: translated(call, profile.reading_language),
@@ -141,12 +152,18 @@ function toParent(recordedPerson: RecordedPerson, now: Date): Parent {
   };
 }
 
+const SCORES: Record<string, number> = { taken: 1, partial: 0.5, missed: 0 };
+
 function toTrends(person: RecordedPerson, now: Date): TrendPoint[] {
-  return happened(person)
+  const calls = happened(person);
+  // Each answer counts on the day of its dose, as in the server's rows.
+  const medicines = medicineDays(calls.map((call) => toLog(person, call, now)), DEFAULT_TIME_ZONE);
+  return calls
     .flatMap((call) => {
       if (!call.trend) return [];
       const { year, month, day } = zonedParts(callTime(person, call, now), DEFAULT_TIME_ZONE);
-      return [{ date: new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10), ...call.trend }];
+      const date = new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10);
+      return [{ date, ...call.trend, medication_score: SCORES[medicines.get(date)?.status ?? ""] ?? null }];
     })
     .reverse();
 }

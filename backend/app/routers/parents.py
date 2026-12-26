@@ -68,12 +68,20 @@ async def unpause(parent_id: str, user_id: UserId) -> dict:
 
 @router.get("/{parent_id}/logs")
 async def call_logs(parent_id: str, user_id: UserId) -> list[CallLogResponse]:
-    await parent_service.owned_parent(parent_id, user_id)
+    parent = await parent_service.owned_parent(parent_id, user_id)
     logs = await database.get_parent_call_logs(parent_id, limit=30)
+    try:
+        reminders = await database.get_confirmed_reminders(parent_id)
+    except Exception as e:  # the history must not be lost for want of them
+        logger.warning(f"[Parents] No reminders to date the answers by ({type(e).__name__}).")
+        reminders = []
     translations = await database.get_translations(user_id, [log["id"] for log in logs])
     for log in logs:
         log["translation"] = translations.get(log["id"])
-    return [parent_service.to_log_response(parent_id, log) for log in logs]
+    return [
+        parent_service.to_log_response(parent_id, log, reminders, parent.get("timezone"))
+        for log in logs
+    ]
 
 
 async def _owned_log(parent_id: str, log_id: str, user_id: str) -> dict:

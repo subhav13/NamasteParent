@@ -4,7 +4,7 @@
   {"said": ["took it"], "status": "taken", "pending": [], "chart": 1.0, "vitality": 100, "flags": [], "headline": "clear"},
   {"said": ["forgot it"], "status": "missed", "pending": ["BP tablet"], "chart": 0.0, "vitality": 70, "flags": ["Missed critical medicine"], "headline": "follow-up"},
   {"said": ["refused it"], "status": "missed", "pending": [], "chart": 0.0, "vitality": 70, "flags": ["Missed critical medicine"], "headline": "follow-up"},
-  {"said": ["will take it later"], "status": "pending", "pending": ["BP tablet"], "chart": null, "vitality": 100, "flags": [], "headline": "clear"},
+  {"said": ["will take it later"], "status": "pending", "pending": ["BP tablet"], "chart": null, "vitality": 100, "flags": [], "headline": "unknown"},
   {"said": ["forgot it", "took it"], "status": "partial", "pending": ["BP tablet"], "chart": 0.5, "vitality": 85, "flags": ["Missed some medicine"], "headline": "watch"}
  ],
  "merges": [
@@ -14,7 +14,21 @@
   {"calls": [[{"name": "BP tablet", "dose": "not said", "answer": "forgot it"}], [{"name": "bp tablet", "dose": "dinner", "answer": "took it"}]], "status": "taken", "taken": ["bp tablet"], "pending": []},
   {"calls": [[{"name": "BP tablet", "dose": "dinner", "answer": "forgot it"}], [{"name": "Metformin", "dose": "dinner", "answer": "took it"}]], "status": "partial", "taken": ["Metformin"], "pending": ["BP tablet"]},
   {"calls": [[{"name": "BP tablet", "dose": "dinner", "answer": "will take it later"}], []], "status": "pending", "taken": [], "pending": ["BP tablet"]},
-  {"calls": [[{"name": "BP tablet", "dose": "dinner", "answer": "refused it"}], [{"name": "BP tablet", "dose": "dinner", "answer": "will take it later"}]], "status": "pending", "taken": [], "pending": ["BP tablet"]}
+  {"calls": [[{"name": "BP tablet", "dose": "dinner", "answer": "refused it"}], [{"name": "BP tablet", "dose": "dinner", "answer": "will take it later"}]], "status": "pending", "taken": [], "pending": ["BP tablet"]},
+  {"calls": [[{"name": "BP tablet", "dose": "dinner", "answer": "forgot it", "day": "2027-01-03"}], [{"name": "BP tablet", "dose": "dinner", "answer": "took it", "day": "2027-01-04"}]], "status": "partial", "taken": [], "pending": ["BP tablet"]},
+  {"calls": [[{"name": "Metformin", "dose": "breakfast", "answer": "took it", "day": "2027-01-04"}, {"name": "Amlodipine", "dose": "breakfast", "answer": "no answer", "day": "2027-01-04"}]], "status": "unknown", "taken": ["Metformin"], "pending": []},
+  {"calls": [[{"name": "Metformin", "dose": "breakfast", "answer": "took it", "day": "2027-01-04"}, {"name": "Amlodipine", "dose": "breakfast", "answer": "no answer", "day": "2027-01-04"}], [{"name": "Amlodipine", "dose": "breakfast", "answer": "took it", "day": "2027-01-04"}]], "status": "taken", "taken": ["Metformin", "Amlodipine"], "pending": []},
+  {"calls": [[{"name": "Metformin", "dose": "breakfast", "answer": "took it", "day": "2027-01-04"}, {"name": "Amlodipine", "dose": "breakfast", "answer": "will take it later", "day": "2027-01-04"}]], "status": "pending", "taken": ["Metformin"], "pending": ["Amlodipine"]},
+  {"calls": [[{"name": "BP tablet", "dose": "dinner", "answer": "took it", "day": "2027-01-04"}], [{"name": "BP tablet", "dose": "dinner", "answer": "no answer", "day": "2027-01-04"}]], "status": "taken", "taken": ["BP tablet"], "pending": []},
+  {"calls": [[{"name": "BP tablet", "dose": "dinner", "answer": "no answer", "day": "2027-01-04"}], [{"name": "BP tablet", "dose": "dinner", "answer": "no answer", "day": "2027-01-04"}]], "status": "unknown", "taken": [], "pending": []}
+ ],
+ "by_day": [
+  {"name": "later at night, taken the next morning", "calls": [{"at": "2027-01-07T21:45:00+05:30", "answers": [{"name": "Metformin", "dose": "dinner", "answer": "will take it later", "day": "2027-01-07"}]}, {"at": "2027-01-08T09:00:00+05:30", "answers": [{"name": "Metformin", "dose": "dinner", "answer": "took it", "day": "2027-01-07"}]}], "days": {"2027-01-07": "taken", "2027-01-08": "unknown"}},
+  {"name": "Thursday night forgotten, said on Friday", "calls": [{"at": "2027-01-07T10:00:00+05:30", "answers": [{"name": "Metformin", "dose": "breakfast", "answer": "took it", "day": "2027-01-07"}]}, {"at": "2027-01-08T10:00:00+05:30", "answers": [{"name": "Metformin", "dose": "breakfast", "answer": "took it", "day": "2027-01-08"}, {"name": "Metformin", "dose": "dinner", "answer": "forgot it", "day": "2027-01-07"}]}], "days": {"2027-01-07": "partial", "2027-01-08": "taken"}},
+  {"name": "spoken of before its time", "calls": [{"at": "2027-01-08T09:00:00+05:30", "answers": [{"name": "Metformin", "dose": "breakfast", "answer": "no answer", "day": "2027-01-07"}, {"name": "Metformin", "dose": "breakfast", "answer": "due later", "day": "2027-01-08"}]}], "days": {"2027-01-07": "unknown", "2027-01-08": "unknown"}},
+  {"name": "a miss that names no dose stays with its call", "calls": [{"at": "2027-01-08T10:00:00+05:30", "answers": [{"name": "Metformin", "dose": "breakfast", "answer": "no answer", "day": "2027-01-07"}], "heard": "missed"}], "days": {"2027-01-07": "unknown", "2027-01-08": "missed"}},
+  {"name": "a miss on a day nobody was called", "calls": [{"at": "2027-01-08T10:00:00+05:30", "answers": [{"name": "Metformin", "dose": "dinner", "answer": "forgot it", "day": "2027-01-05"}]}], "days": {"2027-01-05": "missed", "2027-01-08": "unknown"}},
+  {"name": "forgotten, then taken after all, said a day later", "calls": [{"at": "2027-01-07T22:00:00+05:30", "answers": [{"name": "Metformin", "dose": "dinner", "answer": "forgot it", "day": "2027-01-07"}]}, {"at": "2027-01-08T10:00:00+05:30", "answers": [{"name": "Metformin", "dose": "dinner", "answer": "took it", "day": "2027-01-07"}]}], "days": {"2027-01-07": "taken", "2027-01-08": "unknown"}}
  ],
  "days": [
   ["2027-01-04T22:29:00Z", "Asia/Kolkata", "2027-01-04"],

@@ -53,7 +53,8 @@
        {
         "name": "blood pressure tablet",
         "dose": "dinner",
-        "answer": "forgot it"
+        "answer": "forgot it",
+        "days_before": 1
        }
       ],
       "mood_score": 3,
@@ -854,12 +855,14 @@
        {
         "name": "Metformin",
         "dose": "dinner",
-        "answer": "took it"
+        "answer": "took it",
+        "days_before": 1
        },
        {
         "name": "Amlodipine",
         "dose": "breakfast",
-        "answer": "forgot it"
+        "answer": "forgot it",
+        "days_before": 0
        }
       ],
       "mood_score": 4,

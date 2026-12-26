@@ -8,7 +8,7 @@ This repository is a fresh, sanitized port. It carries no git history from any e
 
 ## M4: The call you can make
 
-**Status: plan, waiting for approval.** Nothing below is built. It starts from `5384d74`, where M3 ended. Three PRs, in order, each one shippable without the next.
+**Status: approved on 26 December with all five defaults. PR 1 is built; PR 2 and PR 3 are not.** It starts from `5384d74`, where M3 ended. Three PRs, in order, each one shippable without the next.
 
 **Goal:** a judge presses one button, hears Basanti forget her tablet, and less than two minutes later can ask her about it **aloud, in Odia**. A family can do the same with their own parent.
 
@@ -85,7 +85,7 @@ One root cause behind #66, #71, #72 and #75: the app keeps *a status for the day
 1. **`refactor: a dose is a medicine, a meal and a day`**
    - A frozen `Dose(name, meal, day)` in a new `backend/app/services/doses.py`. The prompt, the scores, the merging of two calls and the card all use it. It takes in `medicine_answers.py` and the date sums in `reminders.py`.
    - After the call, code gives each answer its day, from the meal and the time of the call, and the confirmed name when exactly one is close. If two confirmed names are close, neither is matched, so #51 gets no worse.
-   - **"Taken" needs an answer for every dose that was due.** A dose nobody answered for is "not known": a gap in the week, no score, and the next call asks again. So does "I will take it later".
+   - **"Taken" needs an answer for every dose that was due.** A dose nobody answered for is "not known": a gap in the week, no score, and the next day's call asks once more. So does "I will take it later". (Changed by Review 9.)
    - Deleted: `last_taken_at`, `medicines_taken_at`, and the browser's own sum of which day a dose was due. The day arrives with the answer.
    - `already_known_today` names the doses answered. It can no longer say "Medicine taken" beside a request to ask.
    - *Guardrail:* the extraction request to Sarvam 105B stays the same, byte for byte (the test exists). Calls saved earlier get their day from the same function when read, so there is no migration.

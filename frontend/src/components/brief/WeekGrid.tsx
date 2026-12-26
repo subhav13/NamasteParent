@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { medicineSummary, weekOf, type CellState } from "@/lib/brief";
+import { askedAbout, medicineSummary, weekOf, type CellState } from "@/lib/brief";
 import { careDay } from "@/lib/doses";
 import { DEFAULT_TIME_ZONE } from "@/lib/schedule";
 import type { CallLog, Parent } from "@/lib/types";
@@ -30,7 +30,7 @@ export function WeekGrid({ parent, logs, now }: { parent: Parent; logs: CallLog[
   const week = useMemo(() => weekOf({ logs, timeZone: zone, now }), [logs, zone, now]);
   const today = careDay(new Date(now), zone);
   const medicines =
-    parent.takes_medications || parent.medicines_confirmed || week.some(({ medicines: cell }) => cell.state !== "gap");
+    parent.takes_medications || parent.medicines_confirmed || week.some(({ medicines: cell }) => askedAbout(cell));
   const rows = ROWS.filter(({ key }) => key !== "medicines" || medicines);
 
   return (

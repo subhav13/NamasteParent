@@ -8,8 +8,9 @@ from dataclasses import dataclass
 from datetime import datetime, time
 
 from app.schemas import HealthReport
-from app.services import reminders
-from app.utils.scheduling import DAY_STARTS_HOUR, parse_iso
+from app.services import doses, reminders
+from app.services.dose_times import POSSIBLE_FROM
+from app.utils.scheduling import DAY_STARTS_HOUR
 
 
 @dataclass(frozen=True)
@@ -21,9 +22,9 @@ class Meal:
 
 DAY_STARTS = time(DAY_STARTS_HOUR)
 MEALS = (
-    Meal("breakfast", DAY_STARTS, time(10)),
-    Meal("lunch", time(11), time(14, 30)),
-    Meal("dinner", time(18), time(21)),
+    Meal("breakfast", POSSIBLE_FROM["breakfast"], time(10)),
+    Meal("lunch", POSSIBLE_FROM["lunch"], time(14, 30)),
+    Meal("dinner", POSSIBLE_FROM["dinner"], time(21)),
 )
 # From when a day's medicines are expected to be known, in the trends.
 MEDICINES_DUE_FROM = time(10)
@@ -43,11 +44,16 @@ def not_yet_due(local: datetime) -> set[str]:
     return early | ({"medicines"} if _before(local, MEDICINES_DUE_FROM) else set())
 
 
-def settle(report: HealthReport, called_at: datetime) -> HealthReport:
-    """Take out what cannot have happened by the time of the call.
+def settle(
+    report: HealthReport, called_at: datetime, parent: dict | None = None, heard_out: bool = True
+) -> HealthReport:
+    """What the clock and the confirmed medicines allow the note of a call to say.
 
     The model fills in meals nobody mentioned: a lunch "skipped" at half past ten, or a morning
-    tablet listed as dinner. `called_at` is the time on the parent's clock.
+    tablet listed as dinner. Each answer about a medicine gets its day, and a dose the call had
+    to ask about is not known until it is answered. `called_at` is the time on the parent's
+    clock, `parent` what the call knew of them, and `heard_out` is false for a call that broke
+    off before it can be held to have asked anything.
     """
     early = not_yet_due(called_at)
     changes: dict = {
@@ -56,24 +62,19 @@ def settle(report: HealthReport, called_at: datetime) -> HealthReport:
     for meal in MEALS:
         if _before(called_at, meal.possible_from):
             changes[f"{meal.name}_items"] = []
-    return report.model_copy(update=changes)
+    parent = parent or {}
+    return doses.settle(
+        report.model_copy(update=changes),
+        called_at,
+        parent.get("reminders") or [],
+        parent.get("doses_asked") or [],
+        heard_out,
+    )
 
 
 def takes_medicines(parent: dict) -> bool:
     """The family ticked it, or confirmed a medicine that is running."""
     return bool(parent.get("takes_medications") or parent.get("medicines_confirmed"))
-
-
-def last_taken_at(calls: list[dict]) -> str | None:
-    """When the newest of these calls that found every dose taken was made."""
-    return max(
-        (
-            call["created_at"]
-            for call in calls
-            if (call.get("extracted_data") or {}).get("medicine_status") == "taken"
-        ),
-        default=None,
-    )
 
 
 @dataclass(frozen=True)
@@ -101,24 +102,27 @@ def plan_call(parent: dict, local: datetime) -> CallPlan:
     known = _known_today(parent)
     covered = " ".join(known).lower()
     open_meals = [meal for meal in MEALS if meal.name not in covered]
-    due = [meal.name for meal in open_meals if local.time() >= meal.due_from]
+    due_meals = [meal.name for meal in open_meals if local.time() >= meal.due_from]
     not_yet = [meal.name for meal in open_meals if local.time() < meal.due_from]
 
     # Only what the family confirmed is ever in here, never what was merely read.
     confirmed = parent.get("reminders") or []
-    # A "taken" answers for the doses that had come due when it was said, not for later ones.
-    answered_until = parse_iso(parent.get("medicines_taken_at"))
-    medicines = reminders.medicines_due(
-        confirmed,
-        local,
-        since=answered_until and answered_until.astimezone(local.tzinfo),
-    )
+    today = local.date()
+    answers = parent.get("doses_asked") or []
+    due, asked = doses.to_call(confirmed, local, answers)
+    medicines = doses.to_ask(asked, today)
     visit = reminders.upcoming_follow_up(confirmed, local)
     takes = takes_medicines(parent)
+    settled = "medicine taken" in covered
+    if due:
+        # With doses to go by, each is named: "Medicine taken" could contradict the ones asked.
+        known = [entry for entry in known if not entry.startswith("Medicine")]
+        known += doses.already_answered(due, answers, today)
+        settled = not asked
 
     topics = ["wellbeing", *([] if "sleep" in covered else ["sleep"])]
-    topics += [f"{meal} (due)" for meal in due]
-    if medicines or (takes and "medicine taken" not in covered):
+    topics += [f"{meal} (due)" for meal in due_meals]
+    if medicines or (takes and not settled):
         topics.append("medicines")
     if visit:
         topics.append("the coming visit")

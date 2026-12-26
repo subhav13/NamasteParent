@@ -114,7 +114,7 @@ async def test_the_clock_of_the_call_is_applied_to_the_saved_note(
 def test_a_forgotten_dose_is_drawn_not_left_blank(given, status, score):
     summary = "Asha was asked about the medicines."
     report = to_report(ExtractedReport(medicines=answers(*given), summary=summary))
-    assert [a.model_dump() for a in report.medicine_answers] == answers(*given)
+    assert [a.model_dump(exclude_none=True) for a in report.medicine_answers] == answers(*given)
     assert (report.medicine_status, medication_score(report)) == (status, score)
 
 
@@ -130,7 +130,7 @@ def test_two_calls_keep_one_answer_for_each_dose():
         medicine_answers=answers(("metformin", "breakfast", "took it")),
     )
     merged = merge_reports(morning.model_dump(mode="json"), evening)
-    assert [a.model_dump() for a in merged.medicine_answers] == answers(
+    assert [a.model_dump(exclude_none=True) for a in merged.medicine_answers] == answers(
         ("Calcium", "lunch", "forgot it"), ("metformin", "breakfast", "took it")
     )
     assert medication_score(merged) == 0.5
@@ -157,11 +157,16 @@ def test_two_calls_agree_about_the_status_and_the_chart(morning, evening, status
     assert (merged.medicine_status, medication_score(merged)) == (status, score)
 
 
-async def test_a_call_learns_when_the_medicines_were_last_taken(db, add_parent, add_log):
-    parent = add_parent()
+async def test_a_call_learns_which_doses_are_answered(db, add_parent, add_log):
+    parent = add_parent(timezone=INDIA)
     now = database.utc_now()
     ago = {hours: (now - timedelta(hours=hours)).isoformat() for hours in (1, 5, 30)}
-    for hours, status in ((30, "taken"), (5, "taken"), (1, "pending")):
-        add_log(parent, created_at=ago[hours], extracted_data={"medicine_status": status})
+    heard = {30: ("Iron", "took it"), 5: ("Calcium", "forgot it"), 1: ("Zinc", "will take it later")}
+    for hours, (name, answer) in heard.items():
+        add_log(parent, created_at=ago[hours], extracted_data={"medicine_answers": answers((name, "breakfast", answer))})
     context = await _load_parent_context(parent["id"])
-    assert context["medicines_taken_at"] == ago[5]
+    # Forgotten is an answer and later is not one. A call of the day before still counts, for the
+    # dose it may have left open.
+    assert sorted((a["name"], a["answer"]) for a in context["doses_asked"]) == [
+        ("Calcium", "forgot it"), ("Iron", "took it"), ("Zinc", "will take it later")
+    ]  # fmt: skip

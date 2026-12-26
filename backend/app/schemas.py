@@ -204,6 +204,19 @@ class MedicineAnswer(BaseModel):
     )
 
 
+class DoseAnswer(MedicineAnswer):
+    """An answer as it is kept. Code gives it its day: the model is never asked for one.
+
+    "no answer" is a dose a call had to ask about and did not hear of. "due later" is what was
+    said of a dose whose time had not come: it says nothing of the day yet.
+    """
+
+    answer: Literal[
+        "took it", "forgot it", "will take it later", "refused it", "no answer", "due later"
+    ]
+    day: str | None = None  # the day the dose was due, such as 2027-01-04
+
+
 class HealthReport(BaseModel):
     """What one check-in call found. Unmentioned topics keep their defaults."""
 
@@ -216,7 +229,7 @@ class HealthReport(BaseModel):
     medicine_status: str = Field("unknown", description="taken, missed, pending, partial or unknown")
     medicines_taken: list[str] = Field(default_factory=list)
     medicines_pending: list[str] = Field(default_factory=list)
-    medicine_answers: list[MedicineAnswer] = Field(default_factory=list)  # one per dose asked about
+    medicine_answers: list[DoseAnswer] = Field(default_factory=list)  # one per dose asked about
     breakfast_items: list[str] = Field(default_factory=list)
     lunch_items: list[str] = Field(default_factory=list)
     dinner_items: list[str] = Field(default_factory=list)
@@ -270,7 +283,7 @@ class CallLogResponse(BaseModel):
     medicine_status: str | None = None
     medicines_taken: list[str] = Field(default_factory=list)
     medicines_pending: list[str] = Field(default_factory=list)
-    medicine_answers: list[MedicineAnswer] = Field(default_factory=list)
+    medicine_answers: list[DoseAnswer] = Field(default_factory=list)
     breakfast_items: list[str] = Field(default_factory=list)
     lunch_items: list[str] = Field(default_factory=list)
     dinner_items: list[str] = Field(default_factory=list)

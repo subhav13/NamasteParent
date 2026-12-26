@@ -1442,3 +1442,210 @@ Fixed in `86f06eb` to `c34cb5a` by the thread that wrote and reviewed the code, 
 - **Proof, on `c34cb5a`:** 1048 backend tests on SQLite and the same 1048 through the D1 client, 209 frontend tests, lint, type check and build, the three `--check`
   scripts, the safety scan, 56 of 56 legs of `verify.py run` from a clean tree, and 64 of 64 negative controls, nine of them new.
 - **Still open:** #85 to #89. The connection is now tested for #88; the rest of it stands.
+
+---
+
+## Review 9: M4 PR 1
+
+- **Commits:** `59ac257` to `5b4a540`, three commits on PR #91.
+- **Result:** 5 to fix, 5 filed as issues, one older issue scored again, no public-safety problems.
+- **Do not merge before R9-1 to R9-4 are fixed.** The README now promises that the next call asks again. With one call a day, which is the only
+  schedule the app has, it never does. R9-3 is new in this PR: some days that were rightly "taken" are now "not known".
+- **What is strong:** one medicine's answer no longer stands for another's, tonight's tablet no longer erases last night's, and the server and the
+  browser agreed on every one of 20,000 random days.
+- **Product code:** unchanged in this commit.
+- **Independence: none.** This is the thread that wrote the code, now on another model. It relies on probes, not on re-reading, and does not replace
+  a fresh reviewer.
+
+The rule, the columns and the meaning of "probe" are the same as in Review 1. The scores are the reviewer's judgement.
+No Sarvam call was made. The answers in the probes are ours: they show what the app does with such an answer, not how often the model gives it.
+
+### Findings to fix
+
+| # | File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|---|
+| R9-1 | `backend/app/services/doses.py`, `LOOK_BACK`, `due`; `backend/app/voice/agent.py`, `_load_parent_context` | A dose left open is never asked about again on the daily schedule, though the README says it is | 4 | 4 | 16 | FIX |
+| R9-2 | `backend/app/services/doses.py`, `dated`, `tally` | "I'll take it after breakfast" is noted against yesterday's dose, and a dose not yet due keeps the day from being "taken" | 4 | 3 | 12 | FIX |
+| R9-3 | `backend/app/services/doses.py`, `confirmed_name` | "BP tablet", "Telma" for "Telma 40" and "Amlodipine tablet" match nothing, so a dose that was taken is "not known" | 3 | 3 | 9 | FIX |
+| R9-4 | `frontend/src/lib/brief.ts`, `brief` | The card is green, "Nothing worrying", over a dose nobody answered for | 3 | 3 | 9 | FIX |
+| R9-5 | `frontend/src/lib/brief.ts`, `byDay`; `backend/app/services/metrics_service.py`, `process_call_report` | An answer about yesterday's dose does not reach yesterday, which stays "not yet" | 2 | 3 | 6 | FIX |
+
+### Evidence and fixes
+
+R9-1 to R9-3 were seen in the server's functions, R9-4 and R9-5 in the browser's. None was looked at in a browser.
+
+**R9-1. "The next call asks again" is not true**
+
+- **Cause:** a call looks back 24 hours. Every dose it asks about was due before it, so by the same time tomorrow that dose is more than 24 hours old.
+- **Probe:** one call a day, tried at every fifth minute of the day, with every time of day a dose can have. At 0 of 288 call times was any dose asked about twice.
+
+| Amlodipine after breakfast, a call at 10:00 | Monday | Tuesday's call asks about |
+|---|---|---|
+| "I'll take it later" | pending | Tuesday's dose only |
+| No answer | not known | Tuesday's dose only |
+
+- **How common:** `call_frequency` can only be "daily". A second call within the day comes only from "call now", a retry or a callback.
+- **Why the tests passed:** each one, and the `api-dose-answers` leg, makes its second call later on the same day.
+- **Fix:** carry a dose that a call left open into the next day's call, once. Read earlier calls as far back as that needs. If this is not done, the README, the plan
+  and the feature page must say "a later call the same day".
+- **Test:** two daily calls at the same time, for "later" and for silence, and that the third day no longer asks. A control that goes back to 24 hours.
+
+**R9-2. "I'll take it after breakfast" is about today**
+
+- **Cause:** `dated` gives an answer to the newest dose asked about with that meal. It does not ask whether "later" can be said of that dose.
+- **Probe,** with the default call time of 09:00 and a medicine after breakfast, due at 09:30. The call asks about yesterday's. "I'll take it after breakfast" is stored as
+  yesterday's breakfast, "will take it later". Five such mornings read "not yet" five times, and "Taken on 0 of the 5 days we asked". Whether yesterday's was
+  taken is never learned.
+- **The same at 10:00,** for a medicine taken twice a day: "I had the morning one, the night one I'll have tonight" is noted against last night's.
+- **And a dose that is not due:** with everything taken by 10:00, "I'll have the evening one after dinner", said at 18:30, turns the day from "taken" to "pending".
+- **Fix:** "later" cannot be about a dose of an earlier day. Give it to that meal's next dose and leave the one asked about open. Leave a dose that had not come
+  round out of the day's status.
+- **Not solved by this:** at 09:00, "I took it" may also mean this morning's. The model is not asked for a day, and its request must stay as it is. A default call time
+  after 09:30 would avoid the question for most families. That is the maintainer's choice.
+- **Test:** the three probes, and a control.
+
+**R9-3. The dose was taken, under another name**
+
+- **Cause:** a name matches when it is the same, the same without a strength that has a unit, or one letter off.
+
+| Confirmed | In the note | Matched |
+|---|---|---|
+| Amlodipine | BP tablet | no |
+| Amlodipine | Amlodipine tablet | no |
+| Tab. Amlodipine | Amlodipine | no |
+| Telma 40 | Telma | no |
+| Metformin | Metphormin | no |
+| Thyronorm 50 mcg | Thyronorm | yes |
+
+- **Effect:** "took BP tablet, no answer about Amlodipine", the day is "not known" and has no score. On `main` this day is "taken".
+- **How common:** all four of the demo's notes about Sunita's tablet, from recorded calls, name it "blood pressure" or "blood pressure tablet". She has no confirmed
+  medicine, so the companion had no name to use. With one, it says the name, which makes this rarer. Document AI is asked to leave out the strength and "Tab",
+  but the family can type them.
+- **Fix:** leave out words for the form (tablet, tab, capsule, syrup). Let a missing number match when only one confirmed medicine has the rest of the name. Take a general
+  name ("BP tablet", "the tablet") for a confirmed medicine only when exactly one is open. Never guess between two: "Ecosprin" and "Ecosprin AV" must stay apart.
+- **Test:** the table, two confirmed medicines with a general name, and the look-alikes that are tested now.
+
+**R9-4. Green over a gap**
+
+- **Cause:** `brief` gives reasons for a dose that was forgotten or refused, not for one that is open.
+- **Probe:** Metformin taken, no answer about Amlodipine, breakfast eaten. The card says "Nothing worrying" in green and suggests asking about the poha. The week below it says
+  "not known". The five mornings of R9-2 give the same green card.
+- **Why it matters:** the card is what a family reads first, and the file's own rule is that a gap is never good news. Before this PR the app did not know about the gap.
+  Now it does, and does not say so.
+- **Fix:** name the dose: "We don't know if she took Amlodipine this morning", with its first sentence. Not as an alarm, and below anything that was really missed.
+- **Test:** one open dose, one that is "later", and a day with both an open and a forgotten one. A control.
+
+**R9-5. The answer has a day, but the week does not use it**
+
+- **Probe:** at 21:45, "I'll take it later". At 09:00 the next morning, "yes, I took it", stored with yesterday's date. Yesterday still reads "not yet", and the week says
+  "Taken on 1 of the 2 days we asked". Both doses it knows of were in fact one, and it was taken.
+- **The same the other way:** a tablet forgotten on Thursday night and spoken of on Friday makes Friday "partly" and leaves Thursday "taken".
+- **How common:** today it needs a call after 21:30. Once R9-1 is fixed, every "later" ends this way.
+- **Fix:** put each answer on the day of its dose, in the week and in the chart's stored row. At the least, let it close a dose left open on that day.
+- **Test:** both probes, on both sides. A control.
+
+### Filed as issues
+
+| File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|
+| `backend/app/services/doses.py`, `_dated_together` | One answer for a medicine taken twice a day leaves the other dose "not known" | 2 | 2 | 4 | FILE_ISSUE [#92](https://github.com/subhav13/NamasteParent/issues/92) |
+| `backend/app/services/doses.py`, `newer_wins` | A later "I took it" that names no meal removes a dose that was forgotten | 1 | 4 | 4 | FILE_ISSUE [#93](https://github.com/subhav13/NamasteParent/issues/93) |
+| `backend/tests/` | Four broken dose rules pass all 1093 tests | 2 | 2 | 4 | FILE_ISSUE [#96](https://github.com/subhav13/NamasteParent/issues/96) |
+| `backend/app/services/doses.py`, `MAX_MEDICINES` | With 9 medicines due together, no day is ever "taken" | 1 | 4 | 4 | Added to [#61](https://github.com/subhav13/NamasteParent/issues/61), was 3 |
+| `backend/app/services/doses.py`, `unexplained` | A miss that names no medicine is lost at the third call of a day | 1 | 3 | 3 | FILE_ISSUE [#94](https://github.com/subhav13/NamasteParent/issues/94) |
+| `frontend/src/components/brief/CallAboutThis.tsx` | A confirmed visit is left off the card while there is no history | 1 | 2 | 2 | FILE_ISSUE [#95](https://github.com/subhav13/NamasteParent/issues/95) |
+
+#95 comes from reading the code. The others were seen with a probe.
+
+The text of PR #91 says that an answer without a meal cannot take a named one's place. That holds within one call. Between two calls it does not: that is #93.
+
+### Checked and found sound
+
+- **Each dose once:** in three time zones, over a clock change, at every fifth minute of the day, a daily call asked about each dose exactly once. None was left out.
+- **The two sides agree:** 20,000 random days of two to four calls gave the same status, the same names and as many answers on the server and in the browser.
+- **Two medicines at one meal:** one answered leaves the day "not known", without a score, and a later call that day asks about the other only.
+- **Last night and tonight** are two doses. "Forgot" stays when tonight's is taken.
+- **Calls saved without a day** get one when they are read, from the medicines confirmed now. When those cannot be read, the history is still shown.
+- **Names that must stay apart** did: B6 and B12, vitamin B and D, Prednisone and Prednisolone, Ecosprin and Ecosprin AV. Two equally close names match neither.
+- **Early morning:** a call at 02:00 belongs to the day before, for the meal, the dose and the chart.
+- **The button:** the card is drawn with no history and after a failed request, and says which. Changing to another parent starts it afresh.
+- **The model's request** is unchanged. The test that compares it byte for byte passed.
+- **A parent with only the tick box** gets the same note as before.
+
+### The standard for M4
+
+1. **Where would a judge hesitate?** At the README's promise in R9-1, if they try two days in a row. In the demo only R9-5 shows: the card says that Sunita
+   forgot her tablet "last night", and the week has it under today.
+2. **Can a claim be traced?** All but that one.
+3. **Can the family now read something false?** "Nothing worrying" over a gap (R9-4), "not yet" on a day that was answered (R9-5), and "no answer" about a tablet that was
+   taken (R9-3). No case was found where silence becomes "taken". At 09:00, a "yes" meant for this
+   morning's tablet still can be noted for yesterday's (R9-2).
+4. **What can be deleted?** Nothing was found.
+
+The plan's fifth question, on what is remembered after two minutes, is about PR 3.
+
+### Proof of work
+
+- **CI on `5b4a540`:** 6 of 6 checks passed.
+- **Run again for this review:** 228 frontend tests, lint, type check, the three `--check` scripts and the safety scan.
+- **Read, not run again:** 1093 backend tests on SQLite and through the D1 client, `verify.py run` (58 of 58 legs, everything restored) and the negative controls (69 of 69). All
+  are from this commit.
+- **All of these passed with R9-1 to R9-5 in the code.** The tests make their second call on the same day, use the confirmed name or one a letter away, and never say "later" of
+  a dose from the day before.
+- **Are the tests real?** 15 further rules were broken in throwaway copies, against the five closest test files. 11 were caught. The other four were then broken together, and
+  the full suite passed: #96. An unbroken copy passed first.
+- **The controls can go stale.** One found nothing to break after a late edit, and reported it as a failure, as it should. It was fixed before this commit.
+
+### Public safety
+
+No problems found in the range.
+
+- The scan passed on 271 files. A separate search of every added line, the commit messages and the PR text found no keys, account or database IDs, deployed addresses,
+  home folder paths or personal contact details. The phone numbers in the harness are placeholders.
+- No billing, payment, WhatsApp or SMS wording, no employer or private project, and no claim about customers or revenue. Commits use GitHub noreply addresses.
+- A script compared the 19 longer values in the local settings files with the range. None is in it.
+- `.audit/` and `.env` are ignored by git and not in the range. No picture was added.
+- **Still narrow:** the private list has 6 terms ([#8](https://github.com/subhav13/NamasteParent/issues/8)).
+
+### Not covered
+
+- The real model: how often it writes "BP tablet", gives one answer for two doses, or says "later" of today's. R9-2 and R9-3 are scored without that.
+- Whether the companion, told which doses are answered, leaves them alone. The new lines in its prompt have not been tried live.
+- Real Piopiy, D1 and Pages, a real phone, a screen reader, and browsers other than Chrome.
+
+### Suggested order
+
+R9-2 first, since it decides which dose stays open. Then R9-1, which carries that dose over, and R9-5 with it, so that the answer lands on the right day. R9-3 stands alone. R9-4
+comes last: it shows what the others leave open. #96 is worth taking along, since the same tests are touched.
+
+### Resolution of R9-1 to R9-5
+
+Fixed by the thread that wrote and reviewed the code, so it is still not an independent check. No Sarvam call was made. The model's request is unchanged,
+and the test that compares it byte for byte passed.
+
+| Finding | What changed | Regression test |
+|---|---|---|
+| R9-1 | A call reads 48 hours back. A dose the day before's call asked about and left open is asked about once more, and never on a third day. | `test_doses.py`, shared cases in `next_call.json`, `api-dose-answers`, two controls |
+| R9-2 | "Later" said of an earlier day's dose goes to the next one, and the one asked about stays open. A dose not yet due is stored as "due later", which no status or score counts. | the three probes in `test_doses.py`, `api-dose-answers`, a control |
+| R9-3 | Form words are left out, and a number may be missing on one side. "BP tablet" or "the tablet" is the one medicine left to hear of, only where there is just one. | the table and the look-alikes in `test_doses.py`, `api-dose-answers`, a control |
+| R9-4 | The card names each open dose with what to ask, below anything missed. With nothing else to say it reads "Partial update", never "Nothing worrying". | `brief.test.ts`, `ui-care-brief`, a control |
+| R9-5 | Each answer goes to the day of its dose, in the week and in the chart's stored row. An earlier row changes in its medicine fields only. | the same cases for both sides in `medicine_agreement.json`, `test_doses.py`, `api-dose-answers`, `ui-care-brief`, two controls |
+
+- **Found while fixing:** carrying a dose over leaves one medicine with two doses open, and "BP tablet" then matched nothing. The name is now read by
+  medicine, not by dose. A test fails without that.
+- **Found by the new controls:** a separate limit of two asks could be taken out with no check failing. A dose of the last day can only have been asked
+  about on one day before, so the limit did nothing. It is gone on both sides, the control now breaks the rule that does the work, and a test over
+  random call times holds it.
+- **Harness:** `ui-care-truth` could count before the history had arrived, since the card draws first (#81). It now waits for the week. A lunch forgotten
+  before lunch time is now drawn on yesterday, and `voice-call-plan` looks there.
+- **Choices to know about:**
+  - The model is not asked for a day. Two answers about one medicine at one meal, with both days open, are given to the two doses, the older first. If the
+    model writes a correction as two entries, the first thought is kept for yesterday's dose.
+  - At 09:00, "I took it" may also mean this morning's tablet, and is still noted for yesterday's. A later default call time would avoid it. Not changed.
+  - A spelling two letters out ("Metphormin") is still not matched.
+  - "Sugar tablet" is taken for the one medicine left open, whatever that medicine is for.
+  - A dose first asked about today is not asked about again by a second call once it is more than 24 hours old.
+  - A day nobody was called can now have a chart row, with its medicines and nothing else.
+- **Proof, on `c2c55fa`:** 1142 backend tests on SQLite and the same 1142 through the D1 client, 247 frontend tests, lint, type check and build, the three `--check`
+  scripts, the safety scan, 58 of 58 legs of `verify.py run` with everything restored, and 76 of 76 negative controls, seven of them new.
+- **Still open:** #92 to #96 and #61, all below 5. The real model has not been tried on any of this.

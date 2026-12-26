@@ -53,7 +53,22 @@ def known(*entries: str, **scores: int) -> dict:
     return {"coverage_report": {"known_today": list(entries)}, "raw_report": scores}
 
 
+def answer(name: str, meal: str, said: str, offset: int = 0) -> dict:
+    """What an earlier call heard of the dose of `meal`, `offset` days from today."""
+    return {"name": name, "dose": meal, "answer": said, "day": day(offset)}
+
+
+def heard(*answers: dict) -> dict:
+    return {"doses_asked": list(answers)}
+
+
+def left(name: str, meal: str, said: str, offset: int, *asked: int) -> dict:
+    """A dose of the day `offset` that calls asked about `asked` days from today."""
+    return answer(name, meal, said, offset) | {"asked_on": [day(n) for n in asked]}
+
+
 BASANTI = [medicine("Metformin", "after_dinner", starts=-1), medicine("Amlodipine", "after_breakfast", starts=-1)]
+TWO_AFTER_BREAKFAST = [medicine("Metformin", "after_breakfast"), medicine("Amlodipine", "after_breakfast")]
 ALL_DAY = medicine(
     "Vitamin D", "before_breakfast", "before_lunch", "after_lunch", "before_dinner", "bedtime"
 )
@@ -93,17 +108,72 @@ def inputs() -> list[tuple[str, str, dict]]:
         (
             "all taken this morning",
             "22:00",
-            {**taking, "medicines_taken_at": f"{day()}T10:00:00+05:30"},
+            {
+                **taking,
+                **heard(
+                    answer("Metformin", "dinner", "took it", -1),
+                    answer("Amlodipine", "breakfast", "took it"),
+                ),
+            },
         ),
         (
             "all taken last night",
             "09:45",
-            {**taking, "medicines_taken_at": f"{day(-1)}T16:30:00+00:00"},
+            {**taking, **heard(answer("Metformin", "dinner", "took it", -1))},
         ),
         (
             "all taken, long ago",
             "09:45",
-            {**taking, "medicines_taken_at": f"{day(-3)}T10:00:00+05:30"},
+            {**taking, **heard(answer("Metformin", "dinner", "took it", -3))},
+        ),
+        (
+            "one of two at the same meal is answered",
+            "15:00",
+            {
+                "medicines_confirmed": True,
+                "reminders": TWO_AFTER_BREAKFAST,
+                **heard(answer("metformin", "breakfast", "took it")),
+                "today_metrics": known("Lunch confirmed"),
+            },
+        ),
+        (
+            "forgotten is an answer, later is not",
+            "15:00",
+            {
+                "medicines_confirmed": True,
+                "reminders": TWO_AFTER_BREAKFAST,
+                **heard(
+                    answer("Metformin", "breakfast", "forgot it"),
+                    answer("Amlodipine", "breakfast", "will take it later"),
+                ),
+            },
+        ),
+        (
+            "a refused dose is not asked again",
+            "10:00",
+            {
+                **taking,
+                **heard(
+                    answer("Metformin", "dinner", "refused it", -1),
+                    answer("Amlodipine", "breakfast", "refused it"),
+                ),
+            },
+        ),
+        (
+            "yesterday's answer does not cover today's dose",
+            "10:00",
+            {
+                "reminders": TWO_AFTER_BREAKFAST,
+                **heard(answer("Metformin", "breakfast", "took it", -1)),
+            },
+        ),
+        (
+            "an answer that fitted no dose settles none",
+            "15:00",
+            {
+                "reminders": TWO_AFTER_BREAKFAST,
+                **heard(answer("Amlodipine", "not said", "took it")),
+            },
         ),
         ("a visit today", "10:00", {"reminders": [visit(0)]}),
         ("a visit tomorrow", "10:00", {"reminders": [visit(1, "")]}),
@@ -122,7 +192,62 @@ def inputs() -> list[tuple[str, str, dict]]:
         (
             "known, and a new dose since",
             "21:45",
-            {**taking, "today_metrics": known("Medicine taken"), "medicines_taken_at": f"{day()}T10:00:00+05:30"},
+            {
+                **taking,
+                "today_metrics": known("Medicine taken"),
+                **heard(answer("Amlodipine", "breakfast", "took it")),
+            },
+        ),
+        (
+            "a dose line does not stand for its meal",
+            "10:30",
+            {**taking, **heard(answer("Amlodipine", "breakfast", "took it"))},
+        ),
+        *[
+            (
+                f"left open by yesterday's call: {said}",
+                "10:00",
+                {"reminders": TWO_AFTER_BREAKFAST, **heard(left("Metformin", "breakfast", said, -1, -1))},
+            )
+            for said in ("no answer", "will take it later", "took it")
+        ],
+        (
+            "asked on two days already, so left alone",
+            "10:00",
+            {
+                "reminders": [medicine("Metformin", "after_dinner")],
+                **heard(left("Metformin", "dinner", "no answer", -2, -2, -1)),
+            },
+        ),
+        (
+            "first asked this morning: not carried until tomorrow",
+            "18:00",
+            {
+                "reminders": TWO_AFTER_BREAKFAST,
+                **heard(left("Metformin", "breakfast", "no answer", -1, 0)),
+            },
+        ),
+        (
+            "a dose nobody asked about is not carried",
+            "10:00",
+            {"reminders": [medicine("Iron", "after_breakfast")]},
+        ),
+        (
+            "the night before last, left open by yesterday's call",
+            "10:00",
+            {
+                "reminders": [medicine("Metformin", "after_dinner")],
+                **heard(left("Metformin", "dinner", "no answer", -2, -1)),
+            },
+        ),
+        (
+            "medicine taken, and no dose has come round",
+            "09:00",
+            {
+                "medicines_confirmed": True,
+                "reminders": [medicine("Iron", "after_dinner", starts=0)],
+                "today_metrics": known("Medicine taken"),
+            },
         ),
     ]
     return cases

@@ -6,7 +6,7 @@ import pytest
 import pytz
 
 from app import database
-from app.services import post_call, prescriptions, reminders
+from app.services import doses, post_call, prescriptions, reminders
 from app.services.dose_times import SLOTS
 from app.voice import agent
 from app.voice.prompts import build_system_prompt
@@ -30,6 +30,11 @@ def visit(day, note=""):
 
 def at(text, zone=INDIA):
     return pytz.timezone(zone).localize(datetime.fromisoformat(text))
+
+
+def medicines_due(confirmed, local):
+    """What a call would ask about, with nothing answered yet."""
+    return doses.to_ask(doses.due(confirmed, local), local.date())
 
 
 THREE = [
@@ -57,7 +62,7 @@ THREE = [
     ],
 )  # fmt: skip
 def test_only_doses_whose_time_has_come(local, expected):
-    assert reminders.medicines_due(THREE, at(local)) == expected
+    assert medicines_due(THREE, at(local)) == expected
 
 
 @pytest.mark.parametrize(
@@ -65,7 +70,7 @@ def test_only_doses_whose_time_has_come(local, expected):
 )
 def test_one_call_a_day_asks_about_every_dose_once(call):
     every = [medicine(slot, (slot,)) for slot in SLOTS]
-    asked = reminders.medicines_due(every, at(f"2026-10-05T{call}"))
+    asked = medicines_due(every, at(f"2026-10-05T{call}"))
     assert [entry.count("(") + entry.count(", ") for entry in asked] == [1] * len(SLOTS)
 
 
@@ -73,27 +78,27 @@ def test_the_clock_is_the_parents_own():
     midday = [medicine("Atorvastatin", ("before_lunch",))]
     # The clocks went back an hour in New York that night.
     morning = at("2026-11-01T09:00", "America/New_York")
-    assert reminders.medicines_due(midday, morning) == ["Atorvastatin (yesterday before lunch)"]
+    assert medicines_due(midday, morning) == ["Atorvastatin (yesterday before lunch)"]
     same_moment = morning.astimezone(pytz.timezone(INDIA))  # half past seven in the evening
-    assert reminders.medicines_due(midday, same_moment) == [
+    assert medicines_due(midday, same_moment) == [
         "Atorvastatin (this afternoon before lunch)"
     ]
 
 
 def test_a_course_is_asked_about_from_its_first_day_to_its_last():
     course = [medicine(starts="2026-10-05", ends="2026-10-06")]
-    due = [bool(reminders.medicines_due(course, at(f"2026-10-0{day}T09:00"))) for day in range(5, 9)]
+    due = [bool(medicines_due(course, at(f"2026-10-0{day}T09:00"))) for day in range(5, 9)]
     # The last dose is on the evening of the 6th, so the call on the 7th still asks about it.
     assert due == [False, True, True, False]
 
 
 def test_a_medicine_on_two_prescriptions_is_asked_about_once():
     twice = [medicine("Metformin"), medicine("METFORMIN"), medicine("As needed", ())]
-    assert reminders.medicines_due(twice, at("2026-10-05T09:00")) == [
+    assert medicines_due(twice, at("2026-10-05T09:00")) == [
         "Metformin (last night after dinner)"
     ]
     many = [medicine(f"Medicine {n}") for n in range(12)]
-    assert len(reminders.medicines_due(many, at("2026-10-05T09:00"))) == reminders.MAX_MEDICINES
+    assert len(medicines_due(many, at("2026-10-05T09:00"))) == doses.MAX_MEDICINES
 
 
 @pytest.mark.parametrize(
@@ -146,15 +151,21 @@ def test_the_prompt_is_unchanged_without_reminders():
         assert "upcoming_visit" not in build_system_prompt(context, now)
 
 
-def test_a_taken_covers_only_the_doses_due_when_it_was_said():
+def test_a_taken_covers_only_the_dose_it_was_said_about():
     context = {
         "timezone": INDIA,
         "reminders": [medicine("Metformin", ("after_breakfast", "after_dinner"))],
         "today_metrics": {"coverage_report": {"known_today": ["Medicine taken"]}},
-        "medicines_taken_at": "2026-10-05T04:30:00+00:00",  # 10:00 on the parent's clock
+        # Heard at 10:00: last night's dose and this morning's.
+        "doses_asked": [
+            {"name": "Metformin", "dose": "dinner", "answer": "took it", "day": "2026-10-04"},
+            {"name": "Metformin", "dose": "breakfast", "answer": "took it", "day": "2026-10-05"},
+        ],
     }
     noon = build_system_prompt(context, at("2026-10-05T12:00"))
     assert "medicines_to_ask_about" not in noon
+    assert "Metformin (this morning after breakfast): took it" in noon
+    assert "Medicine taken" not in noon  # each dose is named instead
     night = build_system_prompt(context, at("2026-10-05T21:30"))
     assert "medicines_to_ask_about: Metformin (this evening after dinner)" in night
 
