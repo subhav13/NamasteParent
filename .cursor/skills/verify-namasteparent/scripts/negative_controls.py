@@ -173,7 +173,7 @@ CONTROLS = [
      "now.quote?.said || !old.quote?.said ? (now.quote ?? old.quote) : old.quote", "now.quote",
      "a line found earlier today is not traded for none found"),
     ("two forgotten tablets are taken for two taken", "voice-spoken-guard", f"{BACKEND}/voice/spoken_guard.py",
-     "    if not found or not find.missed.search(heard):", "    if True:",
+     "return bool(found) and find.took.pattern == NEVER and not find.missed.search(heard)", "return bool(found)",
      "advice to skip is stopped after two forgotten tablets"),
     ("nothing is checked after the fixed line", "voice-spoken-guard", f"{BACKEND}/voice/spoken_guard.py",
      "        if not sentence:\n            return []", "        if not sentence or self._replaced:\n            return []",

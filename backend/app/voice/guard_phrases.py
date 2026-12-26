@@ -37,8 +37,8 @@ class Phrases(NamedTuple):
     later: str  # a later time, or "as you were told": taking then is not taking a late one
     bare: str  # a "yes, take" with no object: read as that only when a dose is late
     asking: str  # a question word, to find where a question starts in a joined sentence
-    # Matched right after `more`: they have had it, "two tablets I took". Only read when a missed dose
-    # is spoken of too. Where a language has none, that is unsure, and the fixed line is said.
+    # Matched right after `more`: they have had it, "two tablets I took". Where a language has it,
+    # nothing else makes "more" count. Where it has none, a missed dose in the same turn is unsure.
     took: str = NEVER
 
 

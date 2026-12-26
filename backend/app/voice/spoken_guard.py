@@ -49,7 +49,7 @@ from piopiy.utils.text.base_text_aggregator import AggregationType
 
 from app import languages
 from app.voice import spoken
-from app.voice.guard_phrases import LATIN, PHRASES, Phrases
+from app.voice.guard_phrases import LATIN, NEVER, PHRASES, Phrases
 from app.voice.sarvam_services import SentenceAggregator
 from app.voice.second_opinion import SecondOpinion
 from app.voice.session import CallSession
@@ -135,11 +135,12 @@ def _holds_back(text: str, find: Phrases) -> bool:
 def _took_more(heard: str, find: Phrases) -> bool:
     """Whether they have had more than they were told to. Two tablets forgotten are not."""
     found = list(find.more.finditer(heard))
-    if not found or not find.missed.search(heard):
-        return bool(found)
-    # A missed dose is spoken of too. Only "more" with the taking of it right after counts, so
-    # that when in doubt the advice to hold back is replaced by the fixed line.
-    return any(find.took.match(heard, more.end()) for more in found)
+    # Only "two tablets" with the taking of them right after counts: when in doubt, advice to
+    # hold back is replaced by the fixed line.
+    if any(find.took.match(heard, more.end()) for more in found):
+        return True
+    # A language with no phrase for it yet: "more" counts unless a missed dose is spoken of.
+    return bool(found) and find.took.pattern == NEVER and not find.missed.search(heard)
 
 
 def _taken(text: str, find: Phrases, not_doses: list[re.Pattern], bare: bool = False):
