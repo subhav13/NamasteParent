@@ -267,3 +267,46 @@ def test_the_last_exchange_is_what_was_said_around_this_reply():
     assert last_exchange(lines) == ("नहीं भूल गई", "गोली ली?")
     assert last_exchange(["Assistant: नमस्ते"]) == (None, "")
     assert last_exchange([]) == (None, "")
+
+
+# Each language: advice to skip, turns that forgot more than one dose, and turns that took more.
+TOO_MUCH = {
+    "hi-IN": (
+        ["अगली गोली मत लीजिए।", "आज की गोली मत लीजिए।"],
+        ["मैं कल की दो गोली भूल गई", "सुबह की दो गोली नहीं ली", "दो गोली लेना भूल गई", "एक और गोली छूट गई",
+         "मैं दो गोली भूल गई खाना खा लिया", "दो गोली ली नहीं, भूल गई", "भूल से दो गोली ले नहीं पाई",
+         # Forgetting said in words the rules do not know, or not said at all: unsure.
+         "मैंने दो गोली मिस कर दी", "मेरी दो गोली बाकी हैं", "दो गोली ली या नहीं, याद नहीं", "क्या मैं दो गोली ले लूँ?"],
+        ["मैंने दो गोली ले ली", "भूल से दो गोली ले ली", "गलती से एक और गोली खा ली",
+         "भूल गई थी, फिर दो गोली एक साथ खा लीं", "भूल से दो गोली ले चुकी हूँ"],
+    ),
+    "ta-IN": (
+        ["அடுத்த மாத்திரையை எடுக்க வேண்டாம்.", "இன்னைக்கு மாத்திரை சாப்பிடாதீங்க."],
+        ["நேத்து ரெண்டு மாத்திரை மறந்துட்டேன்", "ரெண்டு மாத்திரை சாப்பிடலை",
+         "ரெண்டு மாத்திரையும் சாப்பிட மறந்துட்டேன்"],
+        ["மறந்து ரெண்டு மாத்திரை சாப்பிட்டுட்டேன்", "மறதியில ரெண்டு மாத்திரை எடுத்துக்கிட்டேன்",
+         "ரெண்டு மாத்திரை சாப்பிட்டேன்"],
+    ),
+    "od-IN": (
+        ["ପରବର୍ତ୍ତୀ ଔଷଧ ଖାଆନ୍ତୁ ନାହିଁ।", "ଆଜିର ଔଷଧ ଖାଆନ୍ତୁ ନାହିଁ।"],
+        ["ମୁଁ ଦୁଇଟା ଔଷଧ ଭୁଲିଗଲି", "ଦୁଇଟା ଔଷଧ ଖାଇନି", "ଦୁଇଟା ଔଷଧ ଖାଇଲି ନାହିଁ, ଭୁଲିଗଲି"],
+        ["ଭୁଲରେ ଦୁଇଟା ଔଷଧ ଖାଇଦେଲି", "ଭୁଲରେ ଦୁଇଟା ବଟିକା ନେଇଗଲି", "ଦୁଇଟା ଔଷଧ ଖାଇଛି"],
+    ),
+    # No phrase for "I had it" yet: a turn that speaks of forgetting is unsure, so the fixed line.
+    "bn-IN": (["পরের ওষুধটা খাবেন না।"], ["আমি দুটো ওষুধ খেতে ভুলে গেছি"], []),
+}
+
+
+@pytest.mark.parametrize(
+    ("language", "advice", "heard", "took"),
+    [
+        (language, advice, heard, heard in had)
+        for language, (holds, forgot, had) in TOO_MUCH.items()
+        for advice in holds
+        for heard in [*forgot, *had]
+    ],
+)
+def test_forgetting_two_is_not_taking_two(language, advice, heard, took):
+    """Holding a dose back is right only after too much. After two forgotten, it is replaced."""
+    expected = advice if took else spoken.SPOKEN[language].ask_about_missed
+    assert Turn(language, heard).take(advice) == expected

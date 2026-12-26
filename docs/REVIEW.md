@@ -1234,3 +1234,211 @@ Fixed in `011847b` by the thread that reviewed it. No Sarvam call was made.
 - **Proof, on `011847b`:** 922 backend tests on SQLite and the same 922 through the D1 client, 195 frontend tests, lint, type
   check and build, the three `--check` scripts, the safety scan, 54 of 54 legs of `verify.py run` from a clean tree, and 49 of 49
   negative controls, eleven of them new.
+
+## Review 8: M3 PR 3
+
+- **Commits:** `d9619cc` to `64a5ef2`, five commits on PR #84.
+- **Result:** 6 to fix, 5 filed as issues, no public-safety problems.
+- **Do not merge before R8-1, R8-2, R8-3 and R8-6 are fixed.** Quotes are on by default, and three of these make them deny or blur
+  something the parent did say. R8-2 is older than this PR: it is on `main` today.
+- **Fix R8-4 and R8-5 before the live run,** or its answer about the second opinion will be wrong.
+- **What is strong:** no path was found that shows the model's text or the companion's line as a quote. The second opinion never let anything be
+  said that the rules would not say. The call is saved before anything is asked.
+- **Product code:** unchanged in this commit.
+- **Independence: none.** This is the thread that wrote the code, now on another model. The plan asks for a fresh reviewer, and this does not
+  replace one.
+
+The rule, the columns and the meaning of "probe" are the same as in Review 1. The scores are the reviewer's judgement.
+No Sarvam call was made, so nothing here says how the real model answers. The probabilities and delays in the probes are ours: they show what
+the app does with such an answer, not how often it comes.
+
+### Findings to fix
+
+| # | File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|---|
+| R8-1 | `backend/app/services/evidence.py`, `find`, `SURE` | A worry the parent said twice is reported as "We could not find this in her own words" | 4 | 4 | 16 | FIX |
+| R8-2 | `backend/app/voice/spoken_guard.py`, `_context`, `_open_to_stopping` | After "I forgot two tablets", "do not take the next tablet" is spoken, and the second opinion is off for that reply | 2 | 7 | 14 | FIX |
+| R8-3 | `backend/app/services/evidence.py`, `_question`; `HerWords.tsx` | A worry confirmed with "yes" is quoted as "haan ji", or not found | 3 | 4 | 12 | FIX |
+| R8-4 | `backend/app/services/decisions.py`, `ask`; `scripts/check_decisions_live.py`, `guard` | Each late answer closes the connection, so the next is late too. The live script cannot see this | 3 | 4 | 12 | FIX |
+| R8-5 | `backend/app/voice/spoken_guard.py`, `Turn.doubtful` | Once one sentence is replaced, the rest of the reply gets no second opinion | 2 | 6 | 12 | FIX |
+| R8-6 | `frontend/src/lib/brief.ts`, `merge`, `newest`, `urgentLatest` | A quote found this morning is replaced on the card by "could not find" after this evening's call | 3 | 3 | 9 | FIX |
+
+### Evidence and fixes
+
+R8-1 and R8-3 were seen in the functions, with a stand-in for Sarvam. R8-2, R8-5 and R8-6 were seen in the functions. R8-4 was seen over real
+local connections. None was looked at in a browser.
+
+**R8-1. Said twice, so "not found"**
+
+- **Cause:** the answer's probabilities are shared between the parent's lines. The code asks whether one line has 0.7, not whether she said it.
+- **Probe:** "My knee has hurt since yesterday", then "My right knee hurts a lot". The model gives 0.50, 0.46 and "none" 0.04: 96% sure that she
+  said it. The family reads "We could not find this in Asha's own words".
+- **How common:** the companion is told to follow up a worry, so the parent often speaks of it again. In the demo's flagship call, Sunita speaks of
+  her pain in two lines.
+- **Why it matters:** the sentence casts doubt on a true worry, and it can stand under chest pain. `--save-quotes` would put it on the demo's card.
+- **Fix:** decide by "none". If 1 minus its probability is at least `SURE`, show the likeliest line. Have the live script print that figure too.
+- **Test:** the probe, one line at 0.9, and "none" at 0.5. A control that goes back to the single line's share.
+
+**R8-2. "I forgot two tablets" is taken for "I took two tablets"**
+
+- **Cause:** "two tablets", "one more tablet" and "together" in the parent's words set `too_much`, where holding back is the safe advice. Whether
+  they took them or forgot them is not looked at.
+
+| The parent says | "Don't take the next tablet" |
+|---|---|
+| I forgot the tablet yesterday | replaced by "ask your doctor or pharmacist" |
+| I forgot yesterday's two tablets | **spoken** |
+| I took two tablets | spoken, as it should be |
+
+- **On `main` today,** with the default settings. "Take it now" is still stopped. The same mark is set for that sentence in Tamil and Odia.
+- **In this PR,** the same mark also means that the second opinion is not asked about anything in the reply, not even "settle last night's medicine now".
+- **Fix:** no `too_much` where the parent speaks of a missed dose and does not say they took more. When unsure, the fixed line is the safe one. In
+  `_open_to_stopping`, leave out only sentences that hold back.
+- **Test:** the table in Hindi, Tamil and Odia, and a control.
+
+**R8-3. "In her words: haan ji"**
+
+- **Cause:** each line is offered alone, and the model is asked which one "states" the worry. In "Is there pain in your chest?", "Yes", no line does.
+- **Probe:** a sure answer puts "haan ji" under "Chest pain since last night". An unsure one says it could not be found. A wrong but sure answer can put
+  "nahi" there, and nothing on the screen shows what was asked.
+- **How common:** 42 of the 229 different parent turns in the labelled replies start with a yes, though those parents were scripted to talk in full
+  sentences.
+- **Fix:** offer each line with the companion's line before it, and say that agreeing counts. Above a short quote show "Asha asked: …", read
+  from the transcript by number like the quote and marked as Asha's.
+- **Test:** a yes, a no and a full sentence, and a control that shows the question as the parent's.
+
+**R8-4. One late answer makes the next one late**
+
+- **Cause:** at 0.4 seconds the request is cancelled, and a cancelled request closes its connection. The next sentence must open a new one, inside its
+  own 0.4 seconds. The live script waits 5 seconds, so its connection stays open.
+- **Probe,** with 0.15 s to open a connection and 0.30 s to answer:
+
+| | In time | Connections |
+|---|---|---|
+| As in a call | 0 of 8 | 8 |
+| As the live script measures it | 7 of 8 | 1 |
+
+- **Effect:** the bar could be reported as met while every sentence in a call waits 0.4 seconds for nothing. The rules still decide, so nothing
+  unsafe is said.
+- **Fix:** stop waiting at 0.4 seconds but let the request finish in the background, and open the connection when the call starts. Measure in the
+  script with the same class and the same limit, and print the first request apart.
+- **Test:** the probe, and a control that cancels the request.
+
+**R8-5. After the fixed line, nothing more is checked**
+
+- **Cause:** `doubtful` returns nothing once a sentence was replaced, "nothing to add". But a second stop is not an addition: it drops the sentence.
+- **Probe:** "Take it now." is replaced by "ask your doctor or pharmacist". The next sentence, "Settle last night's medicine now", is spoken and
+  never asked about. In a reply that starts with it, it is stopped.
+- **Why it matters:** a reply that has just slipped is the likeliest to slip again, and the parent hears both.
+- **Fix:** remove that condition. **Test:** the probe. None of the closest tests notices the condition today.
+
+**R8-6. A found quote is thrown away**
+
+- **Cause:** the card takes the quote from the newest mention, also when that one is "not found".
+- **Probe:** chest pain at 9:30 with her sentence, and again at 17:30 with an unsure answer. The red reason says "We could not find “chest pain” in Asha's
+  own words". The same for knee pain two days running.
+- **Fix:** take the newest mention that has a quote, with its day. Say "not found" only when none has one.
+- **Test:** both probes, and a control.
+
+### Filed as issues
+
+| File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|
+| `frontend/src/components/history/HerWords.tsx` | With two urgent worries, nothing says which quote is for which | 2 | 2 | 4 | FILE_ISSUE [#85](https://github.com/subhav13/NamasteParent/issues/85) |
+| `backend/app/services/post_call.py`, `_save_completed` | A quote check cut short is never run again, and the page waits for it each time | 2 | 2 | 4 | FILE_ISSUE [#86](https://github.com/subhav13/NamasteParent/issues/86) |
+| `backend/app/voice/second_opinion.py`, `state` | The model is not told what the companion had asked | 2 | 2 | 4 | FILE_ISSUE [#87](https://github.com/subhav13/NamasteParent/issues/87) |
+| `backend/tests/test_evidence.py`, `test_second_opinion.py` | Six broken promises pass the closest tests | 2 | 2 | 4 | FILE_ISSUE [#88](https://github.com/subhav13/NamasteParent/issues/88) |
+| `frontend/src/components/history/HerWords.tsx` | A family that does not know the script cannot read the quote. The demo adds English that a real call never has | 3 | 1 | 3 | FILE_ISSUE [#89](https://github.com/subhav13/NamasteParent/issues/89) |
+
+#85, #86 and #88 were seen with a probe. #87 and #89 come from reading the code.
+
+### Checked and found sound
+
+- **No invented quote:** the model picks a number, only the parent's lines are offered, and an option that was not offered makes the whole answer
+  void. The browser refuses any line that is not the parent's. A line break in anyone's words cannot start a false "User:" line, because each
+  line is put on one row when it is stored.
+- **Saved first:** the call was already "completed" when the question was asked. With the last save failing, or the step before it, the call and its worries stayed.
+- **The second opinion only adds stops:** 28,620 sentences from the labelled replies with random stops. None was spoken that the rules would not say, and
+  no reply ended in silence.
+- **Interrupted while waiting:** the parent speaks during the check. The waiting sentence is neither spoken nor written down, and the next reply is normal.
+- **The wait:** with the service silent, one doubtful sentence was sent to the voice after 0.6 s, the first of three also after 0.6 s, and the last after 1.4 s.
+- **Never asked:** emergency advice and questions. A wrong type, a value out of range and text that is not JSON each count as no answer.
+- **No migration:** the results are in `extracted_data`. Older calls have no entry and look as before. Translated worries keep their quotes.
+- **Labels:** each demo quote says that a person picked it. The README, the landing page and "How it works" say that the model was not tried live.
+- **The privacy page** says what is sent, when, and that it can be switched off.
+
+### The standard for M3
+
+1. **Where would a judge hesitate?** The new feature is not in the story: Basanti's calls have no worry, so a judge who follows it meets the sixth product
+   only under "How it works", as "Not yet run on the real service". The quotes are on Sunita's card, one click after the end. Point there from step 6.
+   Then fix R8-1 and R8-3 and make the one-rupee run: it turns "not yet run" into a result.
+2. **Can a claim be traced?** Yes. Nothing claims a result that was not measured. Both thresholds are said to be unmeasured.
+3. **Can the parent now hear, or the family now read, something false?** The family, yes: R8-1, R8-3 and R8-6. The parent, with this PR's defaults: nothing
+   new, but R8-2 is there already.
+4. **What can be deleted?** The condition in R8-5. If time is short, the plan cuts the second opinion first, and R8-4 and R8-5 go with it. R8-2 stays.
+
+### Proof of work
+
+- **CI on `64a5ef2`:** 6 of 6 checks passed, with the backend tests on SQLite and through the D1 client.
+- **Run again for this review:** 973 backend tests on SQLite, 204 frontend tests, lint, type check, the three `--check` scripts and the safety scan.
+- **Read, not run again:** `verify.py run` (56 of 56 legs, clean tree, everything restored) and the negative controls (55 of 55). Both reports are from this commit.
+- **All of these passed with R8-1 to R8-6 in the code.** The stand-ins never share an answer between two lines, answer only at once or far too late, and
+  never have two calls that disagree.
+- **Are the tests real?** 13 further rules were broken in throwaway copies, against the four test files closest to them. 5 were caught. Of the 8 that were not, one changes
+  nothing that can be seen, one is R8-5, and six are in #88. The full suite was not run on them.
+- **The "off by default" control** fails on the check it names. Until `64a5ef2` that check could not fail.
+
+### Public safety
+
+No problems found in the range.
+
+- The scan passed on 270 files. A separate search of every added line, the commit messages and the PR text found no keys, account or database IDs,
+  deployed addresses, home folder paths or personal contact details. The new picture was looked at: its phone number is a placeholder.
+- No billing, payment, WhatsApp or SMS wording, no employer or private project, and no claim about customers or revenue. Commits use GitHub noreply addresses.
+- A script compared the 19 longer values in the local settings files with the range and printed only names. The two it found are a public Sarvam model name and
+  the local development address.
+- `.audit/` and `.env` are ignored by git and not in the range.
+- **Still narrow:** the private list has 6 terms, and CI checks none ([#8](https://github.com/subhav13/NamasteParent/issues/8)).
+
+### Not covered
+
+- The real Decisions API: its answers, its speed and whether it matches its documentation.
+- Real Piopiy, D1 and Pages, a real phone, a screen reader, and browsers other than Chrome.
+- Whether the Hindi, Tamil and Odia sentences in the probes sound natural. No fluent speaker has read them.
+
+### Suggested order
+
+R8-2 first: it is small, and live. Then R8-1 and R8-3 together, since both change the question and what is done with its answer, and R8-6 in the card. After those the
+PR can merge, and `check_decisions_live.py --quotes` is worth running. R8-5 is one line. R8-4 comes last, and before the full live run.
+
+### Resolution of R8-1 to R8-6
+
+Fixed in `86f06eb` to `c34cb5a` by the thread that wrote and reviewed the code, so it is still not an independent check. No Sarvam call was made.
+
+| Finding | What changed | Regression test |
+|---|---|---|
+| R8-1 | Whether the parent said a worry is what is not "none", and the likeliest of their lines is shown. The live script prints that figure beside the line's own share. | `test_evidence.py`, `api-note-evidence`, a control |
+| R8-2 | In Hindi, Tamil and Odia, holding a dose back counts as right only when the parent says they took more. A second opinion leaves out only the sentences that hold back. | a table in `test_spoken_safety.py`, `test_second_opinion.py`, `voice-spoken-guard`, a control |
+| R8-3 | Each line is offered with the companion's words before it, and agreeing counts. Above an answer of five words or fewer, the card and the note show that question as Asha's. | `test_evidence.py`, `herWords.test.ts`, `api-note-evidence`, `ui-care-truth`, two controls |
+| R8-4 | The parent still waits 0.4 s, but the request is left to finish, so its connection is kept. The connection is opened as the call starts. The live script uses the same class and limit, and prints the first request. | `test_second_opinion.py`, `test_decisions_check.py`, `voice-spoken-guard`, three controls |
+| R8-5 | The rest of a reply is still asked about after the fixed line. | `test_second_opinion.py`, `voice-spoken-guard`, a control |
+| R8-6 | The card shows the newest line that was found, with its day, and says "could not find" only when none was. | `herWords.test.ts`, `ui-care-truth`, two controls |
+
+- **Further than the finding, on R8-2:** the first fix left it to whether a missed dose was recognised. "मैंने दो गोली मिस कर दी" and "two are left" were not, and
+  advice to skip was still spoken. Now there has to be evidence that they took them.
+- **Choices to know about:**
+  - "I took two tablets", with the verb first, gets the fixed line in a Hindi call. It is the safe direction.
+  - The other seven languages have no phrase for "I had it". A recognised missed dose gives the fixed line, even where they also took more. Forgetting said
+    in words the rules do not know still lets the advice to skip through there.
+  - The "I had it" phrases were written without a fluent speaker.
+  - After too much, the second opinion is asked a question that leaves holding back out.
+  - A reply can now be asked about up to four times, so with Sarvam silent it can wait 1.6 s in all.
+  - A request still running keeps its connection busy, so a sentence that soon follows needs another one.
+  - The warm-up is a `HEAD` request with the key. It asks nothing. Whether Sarvam keeps that connection open is not known.
+  - Where a worry was said on two lines, one is shown.
+- **Also:** the story's last step points to the quotes on Sunita's card, and the README's picture was retaken, since the card now says which day a quote is from.
+- **Probes repeated:** with 0.15 s to open a connection and 0.30 s to answer, 8 of 8 sentences were in time on one connection, where it was 0 of 8. Without the
+  warm-up the first was late.
+- **Proof, on `c34cb5a`:** 1048 backend tests on SQLite and the same 1048 through the D1 client, 209 frontend tests, lint, type check and build, the three `--check`
+  scripts, the safety scan, 56 of 56 legs of `verify.py run` from a clean tree, and 64 of 64 negative controls, nine of them new.
+- **Still open:** #85 to #89. The connection is now tested for #88; the rest of it stands.

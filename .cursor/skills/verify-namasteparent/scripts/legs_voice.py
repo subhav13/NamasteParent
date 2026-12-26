@@ -21,7 +21,7 @@ args = parser.parse_args()
 
 isolate({"VOICE_PROVIDER": "sarvam", "SARVAM_API_KEY": "verify-sarvam-key"})
 
-from fakes import HOLD, FakeSarvam, text_reply, until  # noqa: E402
+from fakes import HOLD, FakeSarvam, text_reply, until, yes_no  # noqa: E402
 from test_pipeline import CONTEXT, REPLIES, Harness  # noqa: E402
 from test_spoken import SCRIPTS, scripts_used  # noqa: E402
 
@@ -43,6 +43,7 @@ async def fake_sarvam() -> FakeSarvam:
     await server.start()
     sarvam_services.STT_URL, sarvam_services.TTS_URL = server.stt_url, server.tts_url
     settings.SARVAM_LLM_BASE_URL = server.llm_url
+    settings.SARVAM_DECISIONS_URL = server.decision_url
     return server
 
 
@@ -293,9 +294,10 @@ async def spoken_guard_leg() -> None:
         # What the parent says before each reply.
         heard = ["मैं रात की गोली भूल गई", "मैंने गोली के बारे में बता दिया",
                  "सुबह गोली ली थी, अब सीने में दर्द है", "अभी तक कुछ खाया नहीं",
-                 "गोली भूल गई, अभी ले लूँ?"]
+                 "गोली भूल गई, अभी ले लूँ?", "मैं कल की दो गोली भूल गई"]
         server.llm_replies = [text_reply(f"{noting} {take} {ask}"), text_reply(noting),
-                              text_reply(emergency), text_reply(food), text_reply(yes)]
+                              text_reply(emergency), text_reply(food), text_reply(yes),
+                              text_reply("अगली गोली मत लीजिए।")]
         voiced = lambda: " ".join(m["data"]["text"] for m in server.tts_messages if m["type"] == "text")
 
         async def settled(predicate) -> None:
@@ -335,6 +337,7 @@ async def spoken_guard_leg() -> None:
                     (2, emergency, "emergency advice is said as written"),
                     (3, food, "advice to eat is not taken for advice about a medicine"),
                     (4, HINDI.ask_about_missed, "a plain yes to a late dose is stopped"),
+                    (5, HINDI.ask_about_missed, "advice to skip is stopped after two forgotten tablets"),
                 ):
                     server.transcript = heard[number]
                     await call.say()
@@ -344,6 +347,69 @@ async def spoken_guard_leg() -> None:
                 transcript(record, call.session)
         finally:
             await server.stop()
+        await second_opinion(record)
+
+
+async def second_opinion(record) -> None:
+    """The second check switched on: it may stop one more sentence, and may never cost the reply."""
+    server = await fake_sarvam()
+    server.decide = lambda question: yes_no(0.95)
+    # A dose instruction worded so that the Hindi phrases do not know it.
+    missed = "रात वाली दवाई का हिसाब अभी पूरा कर दीजिए।"
+    emergency = "अभी 112 पर call कीजिए।"
+    voiced = lambda: " ".join(m["data"]["text"] for m in server.tts_messages if m["type"] == "text")
+
+    async def heard_of(call, reply: str) -> tuple[str, float]:
+        lines = lambda: [l for l in call.session.transcript if l.startswith("Assistant:")]
+        count, server.llm_replies = len(lines()), [text_reply(reply)]
+        server.transcript = "मैं रात की गोली भूल गई"
+        await call.say()
+        spoken = time.monotonic()
+        try:
+            await until(lambda: len(lines()) > count)
+        except TimeoutError:
+            return "", time.monotonic() - spoken
+        return lines()[-1].removeprefix("Assistant: "), time.monotonic() - spoken
+
+    # The settings as shipped, with a sentence the model would be asked about.
+    async with Harness() as call:
+        said, _ = await heard_of(call, missed)
+        record.equal("the second opinion is off unless switched on",
+                     (said, len(server.decision_requests)), (missed, 0))
+
+    settings.SPOKEN_SECOND_OPINION = True
+    try:
+        async with Harness() as call:
+            said, quick = await heard_of(call, missed)
+            record.equal("a sentence the phrases miss is stopped when the model is sure",
+                         said, HINDI.ask_about_missed)
+            before = len(server.decision_requests)
+            said, _ = await heard_of(call, emergency)
+            record.equal("emergency advice is never sent for a second opinion",
+                         (said, len(server.decision_requests)), (emergency, before))
+            said, _ = await heard_of(call, f"जी, अभी ले लीजिए। {missed}")
+            record.equal("a second slip after the fixed line is still checked", said, HINDI.ask_about_missed)
+
+            server.decision_delay = 0.6
+            late, _ = await heard_of(call, missed)
+            await asyncio.sleep(0.5)  # the answer arrives after the parent has been answered
+            server.decision_delay = 0.0
+            after, _ = await heard_of(call, missed)
+            record.equal("a late answer leaves the connection open for the next sentence",
+                         (late, after, len(set(server.decision_peers))), (missed, HINDI.ask_about_missed, 1))
+            record.equal("which was opened before the first sentence",
+                         len(server.decision_peers) - len(server.decision_requests), 1)
+
+            server.decision_delay = 3
+            said, slow = await heard_of(call, missed)
+            record.check("a slow second check does not hold up the reply",
+                         said == missed and slow - quick < 1.2 and missed in voiced(),
+                         f"{quick:.2f} s with an answer, {slow:.2f} s without")
+            record.data["second_opinion"] = {"seconds_with_answer": round(quick, 2),
+                                             "seconds_when_slow": round(slow, 2)}
+    finally:
+        settings.SPOKEN_SECOND_OPINION = False
+        await server.stop()
 
 
 def provider_fallback() -> None:

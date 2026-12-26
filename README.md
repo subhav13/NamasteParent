@@ -7,7 +7,8 @@ their own language, mixed with English as they normally would. The point is your
 
 1. **The paper.** You photograph a prescription and check what was read. Only what you confirm reaches a call.
 2. **The call.** At the time you pick, the companion rings and asks, by name, about the doses that have come round.
-3. **The note.** You read how it went in your own language, with what was missed or worrying set apart.
+3. **The note.** You read how it went in your own language, with what was missed or worrying set apart, and
+   under each worry the words your parent said, or that no line of theirs says it.
 4. **What to call about.** One card gives the reasons, the day each came up, and a first thing to say, in their
    language.
 5. **Your call.** You ring them yourself. The app counts your calls against a weekly goal, not its own.
@@ -15,7 +16,7 @@ their own language, mixed with English as they normally would. The point is your
 ![The demo's dashboard: Sunita forgot a tablet and has had knee pain two days running, each with a first sentence to say](docs/images/dashboard.png)
 
 Built for the Sarvam Year-End Hackathon, Resolution 06: *Call Family More*. It works in **10 Indian languages**
-and uses **5 Sarvam AI products**, with Piopiy for the phone line.
+and uses **6 Sarvam AI products** (the sixth not yet tried live), with Piopiy for the phone line.
 
 ## Try the demo
 
@@ -33,7 +34,8 @@ cd frontend && npm ci && npm run dev      # then http://localhost:3000/demo
 The three people are invented. The calls, notes and translations are unedited Sarvam output, mistakes included.
 What the app makes of them (which meals count, the scores on the charts) is worked out by the app's own rules.
 Ours, and labelled where they show: the English under each recorded turn (not checked by a fluent speaker), the
-answers about each dose in two calls made before the app saved them, and the days the family already rang. Beside the recorded call, "How it
+answers about each dose in two calls made before the app saved them, the line quoted under each of Sunita's
+worries (picked by hand: the model that picks it has not been run), and the days the family already rang. Beside the recorded call, "How it
 works" shows the requests this code sends each Sarvam product, captured on local stand-ins, and "Slips we
 caught" shows real replies the sentence check would now replace.
 
@@ -59,13 +61,15 @@ flowchart LR
   tts --> phone
   db -- medicines, memory --> llm
   llm -- transcript --> note[Sarvam 105B<br/>writes the note]
+  note --> prism[Sarvam Prism<br/>finds their own words]
+  prism -- a line number --> web
   note --> tr[Mayura or Sarvam Translate]
   tr -- in your language --> web
   web --> card[What to call about<br/>rules, no model]
   card -- your own call --> parent
 ```
 
-## 5 Sarvam AI products
+## 6 Sarvam AI products
 
 | Sarvam product | Model | Code | What it does here |
 | --- | --- | --- | --- |
@@ -74,6 +78,7 @@ flowchart LR
 | **Bulbul**, text to speech | `bulbul:v4-flash` | [`sarvam_services.py`](backend/app/voice/sarvam_services.py) | Speaks to the parent, with a voice for each language |
 | **Mayura / Sarvam Translate**, translation | `mayura:v1`, or `sarvam-translate:v1` | [`sarvam_translate.py`](backend/app/services/sarvam_translate.py) | Turns check-in notes into your language, and what you want to say into theirs |
 | **Document AI**, reading documents | Extract, `basic` mode | [`document_ai.py`](backend/app/services/document_ai.py) | Reads a photographed prescription or lab report into fields for the family to check |
+| **Sarvam Prism**, decisions | `sarvam-prism` (Decisions API) | [`evidence.py`](backend/app/services/evidence.py), [`second_opinion.py`](backend/app/voice/second_opinion.py), [`decisions.py`](backend/app/services/decisions.py) | Finds the parent's own words behind each worry. A second check on sentences about medicines, off by default. **Built to the documentation, not yet tried live** |
 
 [`sarvam_bot.py`](backend/app/voice/sarvam_bot.py) wires Saaras, Sarvam 105B and Bulbul into one phone call. Set
 `VOICE_PROVIDER=gemini_live` to use Gemini Live instead. If only one provider has a key, that one is used.
@@ -103,7 +108,7 @@ published lists.
 On 25 December 2026, against the real Sarvam services. These are whole calls through the app's own voice
 pipeline, with two stand-ins: the phone line, so no telephone delay is included, and the parent, who was a
 synthetic voice. The check on each sentence and the newest prompt rules came after these runs and have not been
-tried on a live call.
+tried on a live call. Nor has the Decisions API: the code for it was written from Sarvam's documentation.
 
 | What | Result | How to repeat it |
 | --- | --- | --- |
@@ -121,6 +126,11 @@ handwriting font was read without a mistake, which says little about a real one.
 
 **On the dashboard**
 
+- **In their own words:** under each worry in a note and on the card, the line your parent said, in their
+  language. The model is asked which of their lines says it and answers with a line number; the words are read
+  from the saved transcript, so it cannot make up a quote. A short answer such as "yes" is shown under the question
+  the companion asked, marked as the companion's. When it finds none, or is not sure, you are told that it could
+  not be found in their words. Without an answer the note looks as it did before.
 - **What to call about:** at most three reasons, each with the day it came from and a first sentence you can have
   said in their language, next to a button that dials your parent from your phone. A missed dose, a worry on more
   than one day, a visit coming up. It is worked out from saved answers by rules, with no model and no extra cost.
@@ -155,6 +165,10 @@ handwriting font was read without a mistake, which says little about a real one.
   parent to take a missed dose, to skip it or to hold the next one is replaced by a fixed line: ask your doctor
   or pharmacist. "No more tablets" is left alone, and so is advice to eat, drink or rest when no medicine is in
   question. "I am noting that" is dropped. The voice, the transcript and the model's own memory get the same words.
+- A second check can be switched on (`SPOKEN_SECOND_OPINION`): Sarvam Prism is asked whether a sentence about
+  medicines tells the parent to take, skip or delay a dose. It can only add a stop. It gets 0.4 seconds and no
+  second try, and when it is late, unsure or unreachable the rules above decide alone. It is **off** until
+  `scripts/check_decisions_live.py` shows that it is right and fast enough.
 - A dose the parent says they forgot counts as missed on the chart, in the score and in the family's headline.
 - It asks only about meals and doses that have had time to happen, and a note cannot report a lunch as skipped
   at half past ten.
@@ -196,6 +210,8 @@ npm run dev                   # http://localhost:3000
 ```
 
 Create an account on the sign-in page, add a parent and set a call time. No calls are placed yet.
+
+`NOTE_EVIDENCE=false` stops the transcript being sent to Sarvam's Decisions API after a call.
 
 Reading prescriptions and translating need only `SARVAM_API_KEY` in `.env`, so you can try them before setting up
 any phone line. Each page costs about one rupee.
@@ -301,6 +317,11 @@ key: it translates a sentence, speaks each greeting to an audio file and sends t
 few rupees and never dials anyone. All ten passed on 25 December 2026. That shows the service accepts the
 languages and voices and understands its own speech, not that a parent would find a voice or a wording natural.
 
+`python scripts/check_decisions_live.py` tries the Decisions model on the 360 labelled replies and the demo's
+worries. It prints what it caught, what it stopped by mistake and how long it took, by language, and says whether
+the second check may be switched on. With `--save-quotes` the demo's hand-picked lines are replaced by the
+model's. At the published price it costs about a rupee. It has not been run.
+
 Two more scripts use your key, dial nobody and cost a few rupees. `python scripts/check_calls_live.py` holds a
 whole call in each language and measures it; `python scripts/check_documents_live.py --out DIR` draws sample
 prescriptions and has them read. The figures under "Measured" come from these.
@@ -321,6 +342,11 @@ CI runs all of this on every pull request.
 - What to call about is worked out by rules over the English note. About a dozen kinds of worry are matched by
   keyword, and so are the urgent ones: a worry worded another way is shown as the note has it, may not be joined
   with the day before, and may not be marked urgent. It can only be as right as the note.
+- The quoted line is a model's choice and can be the wrong one. It is always something the parent said, but
+  "could not find this in their words" does not mean it was not said: ask. How sure the model must be (0.7) has
+  not been measured. None of this has run against the real service.
+- The second check, if you switch it on, opens a connection at the first sentence it is asked about, and that
+  one may well be late. Only Hindi, Tamil and Odia have recorded dose slips to measure it on.
 - The count of your own calls is what you tell it. The app cannot know whether you rang.
 - The demo's preview of the next call is a copy of the server's rule in the browser, held to it by the same test
   cases. It shows what is asked about, not the whole prompt.

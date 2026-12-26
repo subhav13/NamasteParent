@@ -54,6 +54,7 @@ isolate(
         "SARVAM_API_KEY": "verify-sarvam-key",
         "SARVAM_TRANSLATE_URL": f"http://127.0.0.1:{args.port}/__verify__/sarvam/translate",
         "SARVAM_DOCUMENT_URL": f"http://127.0.0.1:{args.port}/__verify__/sarvam/document",
+        "SARVAM_DECISIONS_URL": f"http://127.0.0.1:{args.port}/__verify__/sarvam/decisions",
         "VOICE_AGENT_ENABLED": "false",
         "SCHEDULER_BACKEND": "local",
         "CORS_ORIGINS": f"http://127.0.0.1:{args.web_port}",
@@ -75,14 +76,16 @@ sys.modules["app.voice.agent"] = agent
 import piopiy.voice.client  # noqa: E402
 import uvicorn  # noqa: E402
 from d1_server import D1StandIn  # noqa: E402
+from fakes import chosen, refusal_of  # noqa: E402
 from fastapi import Body, HTTPException, Request  # noqa: E402
-from fastapi.responses import JSONResponse  # noqa: E402
+from fastapi.responses import JSONResponse, Response  # noqa: E402
 
 from app import database, languages  # noqa: E402
 from app.db import backends  # noqa: E402
 from app.db.query import COLUMNS, DatabaseError, Query, Statement, decode  # noqa: E402
 from app.security import passwords  # noqa: E402
 from app.services import auth_service, call_manager, local_scheduler, post_call  # noqa: E402
+from app.services import summarize  # noqa: E402
 from app.services.sarvam_translate import MODES  # noqa: E402
 from config import settings  # noqa: E402
 from main import app  # noqa: E402
@@ -92,7 +95,7 @@ FINISHING: set[asyncio.Task] = set()
 KEYS = {"user_credentials": "user_id", "parent_dynamic_memory": "parent_id"}
 TOGGLES = (
     "APP_ENV", "ALLOW_REGISTRATION", "SARVAM_API_KEY", "MAX_DAILY_TRANSLATED_CHARS_PER_USER",
-    "MAX_DAILY_DOCUMENT_PAGES_PER_USER",
+    "MAX_DAILY_DOCUMENT_PAGES_PER_USER", "SARVAM_LLM_BASE_URL", "NOTE_EVIDENCE",
 )
 # What Sarvam's translate endpoint was asked, and the status it answers with.
 TRANSLATIONS: list[dict] = []
@@ -100,6 +103,10 @@ TRANSLATE_STATUS = [200]
 # The documents Sarvam was sent, and how it answers: a refusal, or how each job ends.
 DOCUMENTS: list[dict] = []
 DOCUMENT_ANSWER = {"status": 200, "job": "completed"}
+# What the Decisions model was asked, how it answers each worry, and how it fails.
+DECISIONS: list[dict] = []
+DECIDING = {"answers": {}, "status": 200, "raw": None}
+NOTE = {"concerns": []}  # what the stand-in for Sarvam 105B writes of a call
 READ = json.loads((Path(__file__).parent / "read_document.json").read_text())
 LISTS = json.loads(
     (Path(__file__).parents[4] / "backend/tests/fixtures/sarvam_lists.json").read_text()
@@ -214,6 +221,9 @@ def reset() -> None:
     TRANSLATIONS.clear()
     TRANSLATE_STATUS[0] = 200
     DOCUMENTS.clear()
+    DECISIONS.clear()
+    DECIDING.update(answers={}, status=200, raw=None)
+    NOTE.update(concerns=[])
     DOCUMENT_ANSWER.update(status=200, job="completed")
 
 
@@ -243,6 +253,7 @@ async def state() -> dict:
         "dials": DIALS,
         "translations": TRANSLATIONS,
         "documents": DOCUMENTS,
+        "decisions": DECISIONS,
         "timers": sorted(local_scheduler._timers),
     }
 
@@ -352,6 +363,51 @@ async def sarvam_document_job(job_id: str, what: str) -> dict:
 async def document_answer(changes: dict = Body(...)) -> dict:
     DOCUMENT_ANSWER.update(changes)
     return DOCUMENT_ANSWER
+
+
+@app.post("/__verify__/sarvam/llm/chat/completions")
+async def sarvam_llm(body: dict = Body(...)) -> dict:
+    """Stands where Sarvam 105B does after a call: the note a leg asked for, or a memory."""
+    if body["response_format"]["json_schema"]["name"] == summarize.ExtractedReport.__name__:
+        written = summarize.ExtractedReport(
+            medicines=[], summary="Asha has said what she feels today.", concerns=NOTE["concerns"]
+        ).model_dump_json()
+    else:
+        written = json.dumps({"context": "Asha had a call."})
+    return {"choices": [{"message": {"content": written}}]}
+
+
+@app.post("/__verify__/note")
+async def note(changes: dict = Body(...)) -> dict:
+    NOTE.update(changes)
+    return NOTE
+
+
+@app.post("/__verify__/sarvam/decisions")
+async def sarvam_decisions(request: Request) -> JSONResponse:
+    """Stands where Sarvam's Decisions API does: it refuses what the documentation says the real
+    one would, and picks for each worry the option a leg has set."""
+    body = await request.json()
+    DECISIONS.append(body)
+    wrong = refusal_of(body, request.headers)
+    if status := 422 if wrong else (DECIDING["status"] if DECIDING["status"] != 200 else None):
+        return JSONResponse({"error": {"message": wrong or "refused"}}, status_code=status)
+    if DECIDING["raw"] is not None:
+        return Response(DECIDING["raw"], media_type="application/json")
+    answers = {}
+    for key, question in body["questions"].items():
+        picked = next(
+            (pick for worry, pick in DECIDING["answers"].items() if f'"{worry}"' in question["instructions"]),
+            ["none", 0.99],
+        )
+        answers[key] = chosen(question, *picked)
+    return JSONResponse({"model": body["model"], "answers": answers})
+
+
+@app.post("/__verify__/decisions")
+async def decisions_answer(changes: dict = Body(...)) -> dict:
+    DECIDING.update(changes)
+    return DECIDING
 
 
 @app.post("/__verify__/older-database")

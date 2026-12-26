@@ -24,6 +24,8 @@ def sarvam(monkeypatch):
     real = httpx.AsyncClient
 
     def handler(request):
+        if not request.url.path.endswith("/translate"):
+            return httpx.Response(503, json={})  # the note's other request has its own tests
         body = json.loads(request.content)
         server.requests.append(body)
         if server.status != 200:

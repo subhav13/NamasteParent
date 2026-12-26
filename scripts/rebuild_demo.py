@@ -13,6 +13,10 @@ The captions of a recording (where each turn starts and ends, and our own Englis
 typed into the data, not made by any step here. The check is that they still fit the transcript
 and the sound file.
 
+The parent's words behind each worry are line numbers: `evidence` in a call's note, with
+`evidence_by` saying who chose them, "hand" or the model that was asked. The check is that every
+worry has one and that each is a line the parent said.
+
 A recording made before the app kept the answer about each dose can have it added by hand:
 `medicine_answers` with `marked_by_hand` saying why. The dashboard labels such a call.
 """
@@ -27,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
 from app.schemas import HealthReport  # noqa: E402
-from app.services import call_plan, medicine_answers, reminders  # noqa: E402
+from app.services import call_plan, evidence, medicine_answers, reminders  # noqa: E402
 from app.services.metrics_service import (  # noqa: E402
     medication_score,
     nutrition_score,
@@ -149,6 +153,26 @@ def caption_problems(person: dict) -> list[str]:
     return problems
 
 
+def quote_problems(person: dict) -> list[str]:
+    """A quote is a line the parent said, for a worry the note has, and says who chose it."""
+    problems = []
+    for call in person["calls"]:
+        key, quoted = call["key"], call["log"].get("evidence", [])
+        worries = evidence.worries(call["log"])
+        if [entry["concern"] for entry in quoted] != worries:
+            problems.append(f"{key}: each worry needs one entry in evidence, in order")
+        said = evidence.parent_lines(call["transcript"]).values()
+        problems += [
+            f"{key}: line {entry['line']} is not one the parent said"
+            for entry in quoted
+            if entry["line"] is not None and entry["line"] not in said
+        ]
+        chooser = call.get("evidence_by")
+        if quoted and chooser not in ("hand", "sarvam-prism", "clef"):
+            problems.append(f"{key}: evidence_by must say who chose the quotes, not {chooser!r}")
+    return problems
+
+
 def main(check: bool) -> int:
     recorded = DATA.read_text(encoding="utf-8")
     data = json.loads(recorded)
@@ -159,7 +183,7 @@ def main(check: bool) -> int:
     problems = [
         problem
         for person in data["people"]
-        for find in (story_problems, caption_problems)
+        for find in (story_problems, caption_problems, quote_problems)
         for problem in find(person)
     ]
 

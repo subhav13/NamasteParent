@@ -54,6 +54,7 @@ class Api:
         self.client = httpx.Client(base_url=base, timeout=30)
         self.transcript = transcript
         self.db = db
+        self.base = base
         self.record = None
 
     def leg(self, run: Path, name: str, feature: str, live: list[str], mocked: list[str]):
@@ -656,12 +657,72 @@ def family_calls(run, api):
 
 
 CALL_112 = "If this is happening now, call 112."
+KNEE, CHEST = "knee pain since yesterday", "chest pain"
+SAID = "\n".join([
+    "Assistant: Seene mein dard to nahi?",
+    "User: ghutne mein kal se dard hai",
+    "Assistant: Aur neend kaisi rahi?",
+    "User: neend theek thi",
+])
+
+
+def note_evidence(run, api):
+    """After a call, the parent's line behind each worry, and nothing that is not theirs."""
+    with api.leg(run, "api-note-evidence", "dashboard-family-status",
+                 [*BACKEND_LIVE, "saving after a call", "the Decisions client over a real socket"],
+                 [*BACKEND_MOCKED, "Sarvam 105B's note (a fixed answer)",
+                  "Sarvam's Decisions API (a stand-in built to its documentation)",
+                  "the end of the voice session is started by the harness"]) as record:
+        _start(api, record)
+        auth = api.signed_in()
+        api.control("settings", {"SARVAM_LLM_BASE_URL": f"{api.base}/__verify__/sarvam/llm"})
+        parent = api.parent()
+
+        def finished(picks=None, worries=(KNEE, CHEST), **fault) -> dict:
+            """A call ended as the agent ends it, as the family then reads it."""
+            api.control("note", {"concerns": list(worries)})
+            api.control("decisions", {"answers": picks or {}, "status": 200, "raw": None, **fault})
+            log = api.seed("call_logs", parent_id=parent["id"], status="in-progress")
+            api.control("finalize", {"call_id": log["id"], "parent": parent, "transcript": SAID})
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline:
+                listed = api.call("GET", f"/api/parents/{parent['id']}/logs", headers=auth).json()
+                found = next(call for call in listed if call["id"] == log["id"])
+                if found["status"] == "completed" and not found["evidence_pending"]:
+                    return found
+                time.sleep(0.2)
+            raise TimeoutError("the call was not finished")
+
+        asked = lambda: api.state()["decisions"]
+        log = finished({KNEE: ["line_1", 0.93]})
+        record.equal("the worry that was said has its line, the other is not found", log["evidence"],
+                     [{"concern": KNEE, "line": 1}, {"concern": CHEST, "line": None}])
+        first = list(asked()[-1]["questions"].values())[0]["criteria"] if asked() else {}
+        record.equal("each line is offered with what it answered", first.get("line_1"),
+                     'Asked "Seene mein dard to nahi?", the parent said: "ghutne mein kal se dard hai"')
+        offered = [list(q["criteria"]) for q in asked()[-1]["questions"].values()] if asked() else []
+        record.equal("only the parent's lines are offered", offered, [["line_1", "line_3", "none"]] * 2)
+        record.equal("an unsure answer is not shown as their words",
+                     finished({KNEE: ["none", 0.5]})["evidence"][0], {"concern": KNEE, "line": None})
+        # Half on one line, a quarter on another: no line has most of it, and they surely said it.
+        record.equal("a worry shared between two lines is still theirs",
+                     finished({KNEE: ["line_1", 0.5]})["evidence"][0], {"concern": KNEE, "line": 1})
+        for label, fault in (("refused", {"status": 500}), ("malformed", {"raw": "not json"})):
+            log = finished(**fault)
+            record.equal(f"a {label} answer leaves the note as it was",
+                         (log["status"], log["concerns"], log["evidence"]), ("completed", [KNEE, CHEST], []))
+        before = len(asked())
+        api.control("settings", {"NOTE_EVIDENCE": False})
+        log = finished()
+        record.equal("switched off, nothing is sent", (len(asked()), log["evidence"]), (before, []))
+        record.data["db_after"] = api.snapshot()
 
 
 def care_truth(run, api, ui):
     """What the card and the week must never get wrong, one scene each."""
     with leg(run, "ui-care-truth", "dashboard-family-status", UI_LIVE, UI_MOCKED) as record:
-        def scene(*calls, talked_first: bool = False, clock: bool = False, **values):
+        def scene(*calls, talked_first: bool = False, clock: bool = False, transcript: str | None = None,
+                  **values):
             """A parent with these calls, their card open. Each call is (when, what the note says)."""
             _start(api, record)
             ui.fresh()
@@ -671,8 +732,10 @@ def care_truth(run, api, ui):
                 api.call("PUT", f"/api/parents/{parent['id']}/family-calls/{today}", headers=api.signed_in())
                 time.sleep(1)  # the check-in below is later than the talk
             for when, said in calls:
+                said = dict(said)
+                summary = said.pop("summary", None)
                 api.seed("call_logs", parent_id=parent["id"], status="completed", created_at=when or ago(),
-                         extracted_data={"vitality_score": 100, **said})
+                         summary=summary, transcript=transcript, extracted_data={"vitality_score": 100, **said})
             if clock:
                 ui.page.clock.install()
             ui.dashboard()
@@ -754,6 +817,37 @@ def care_truth(run, api, ui):
             record.check("a medicine without a name is shown", True)
         except Exception as error:  # the fault this guards against takes the whole page down
             record.check("a medicine without a name is shown", False, type(error).__name__)
+
+        _, region, card = scene((None, {
+            "summary": "Asha spoke of her knee.", "concerns": ["knee pain", "cough", "back pain"],
+            "evidence": [{"concern": "knee pain", "line": 1}, {"concern": "cough", "line": None},
+                         {"concern": "back pain", "line": 0}]}), transcript=SAID)
+        ui.sees(record, "the card quotes the parent's own line",
+                card.get_by_text("“ghutne mein kal se dard hai”"))
+        record.check("a worry not found in their words is said so",
+                     card.get_by_text("We could not find “cough” in Asha's own words.").count() == 1,
+                     card.inner_text()[:600])
+        region.get_by_text("Please check:").wait_for()  # the call history, open at first
+        record.check("the call's note quotes it too",
+                     region.get_by_text("“ghutne mein kal se dard hai”").count() == 2)
+        record.equal("the companion's line is never quoted as theirs",
+                     region.get_by_role("blockquote").filter(has_text="dard to nahi").count(), 0)
+
+        _, _, card = scene((None, {"concerns": ["chest pain"], "evidence": [{"concern": "chest pain", "line": 1}]}),
+                           transcript="Assistant: Seene mein dard hai?\nUser: haan ji")
+        card.get_by_role("blockquote").first.wait_for()
+        record.equal("a bare yes is shown with what was asked, and the question is not put in their mouth",
+                     (card.get_by_text("Asha, our caller, asked: Seene mein dard hai?").count(),
+                      card.get_by_role("blockquote").all_inner_texts()), (1, ["“haan ji”"]))
+
+        found = {"concerns": ["knee pain"], "evidence": [{"concern": "knee pain", "line": 1}]}
+        missed = {"concerns": ["knee pain"], "evidence": [{"concern": "knee pain", "line": None}]}
+        for label, earlier in (("earlier today", ago(minutes=2)), ("the day before", ago(days=1))):
+            _, _, card = scene((earlier, found), (ago(minutes=1), missed), transcript=SAID)
+            card.get_by_text("From the check-in:").first.wait_for()
+            record.check(f"a line found {label} is not traded for none found",
+                         card.get_by_text("“ghutne mein kal se dard hai”").count() == 1
+                         and card.get_by_text("We could not find").count() == 0, card.inner_text()[:600])
 
         _, _, card = scene((None, {"social_isolation_check": "No visitors today", "mood_score": 4}))
         record.equal("being alone is not offered as something nice",
@@ -1559,6 +1653,6 @@ def judge_demo(run, api, ui):
 
 
 API_LEGS += [older_database_upgrade, choose_languages, translate, prescriptions]
-API_LEGS += [family_calls]
+API_LEGS += [family_calls, note_evidence]
 UI_LEGS = [status_today, status_stale, care_brief, care_truth, add_parent, change_schedule, check_in_now,
            register_and_sign_in, languages_in_the_browser, prescription_in_the_browser, judge_demo]

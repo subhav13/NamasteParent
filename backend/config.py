@@ -45,6 +45,14 @@ class Settings(BaseSettings):
     SARVAM_TRANSLATE_URL: str = "https://api.sarvam.ai/translate"
     # Characters each account may have translated on request in a day: each one is billed.
     MAX_DAILY_TRANSLATED_CHARS_PER_USER: int = 20000
+    # Sarvam's Decisions API: built to its documentation, not yet tried live.
+    SARVAM_DECISIONS_URL: str = "https://api.sarvam.ai/v2/systemone"
+    SARVAM_DECISION_MODEL: str = "sarvam-prism"
+    # After a call, find the parent's own words behind each worry in its note.
+    NOTE_EVIDENCE: bool = True
+    # During a call, ask a second model about each sentence on medicines. Off until
+    # scripts/check_decisions_live.py shows it is right and fast enough.
+    SPOKEN_SECOND_OPINION: bool = False
     SARVAM_DOCUMENT_URL: str = "https://api.sarvam.ai/doc-ai/v1"
     SARVAM_DOCUMENT_MODE: Literal["basic", "advanced"] = "basic"
     # Pages each account may have read in a day: each one is billed.

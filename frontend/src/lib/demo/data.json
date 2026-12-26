@@ -57,7 +57,17 @@
        }
       ],
       "mood_score": 3,
-      "sleep_score": 2
+      "sleep_score": 2,
+      "evidence": [
+       {
+        "concern": "right knee pain since yesterday",
+        "line": 1
+       },
+       {
+        "concern": "difficulty climbing stairs",
+        "line": 1
+       }
+      ]
      },
      "trend": {
       "mood_score": 3,
@@ -204,7 +214,8 @@
        "Yes, I will tell Ravi about it. I have to go now, Kamala is at the door. Goodbye.",
        "All right, Sunita ji, Kamala ji is here, so do go. Take care of yourself, and say namaste to Ravi from me. Goodbye!"
       ]
-     }
+     },
+     "evidence_by": "hand"
     },
     {
      "key": "sunita-2",
@@ -245,7 +256,13 @@
       "dynamic_reschedule": null,
       "invalid_conversation_retry_scheduled": null,
       "mood_score": 4,
-      "sleep_score": 4
+      "sleep_score": 4,
+      "evidence": [
+       {
+        "concern": "knee pain",
+        "line": 1
+       }
+      ]
      },
      "trend": {
       "mood_score": 4,
@@ -321,7 +338,8 @@
         "knee pain"
        ]
       }
-     }
+     },
+     "evidence_by": "hand"
     },
     {
      "key": "sunita-3",
@@ -452,7 +470,13 @@
       "dynamic_reschedule": null,
       "invalid_conversation_retry_scheduled": null,
       "mood_score": 4,
-      "sleep_score": 2
+      "sleep_score": 2,
+      "evidence": [
+       {
+        "concern": "fatigue",
+        "line": 1
+       }
+      ]
      },
      "trend": {
       "mood_score": 4,
@@ -528,7 +552,8 @@
         "fatigue"
        ]
       }
-     }
+     },
+     "evidence_by": "hand"
     }
    ]
   },

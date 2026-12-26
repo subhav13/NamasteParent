@@ -5,7 +5,7 @@ import asyncio
 from app import database
 from app.logger import logger
 from app.schemas import HealthReport
-from app.services import call_notes, call_plan, reminders
+from app.services import call_notes, call_plan, evidence, reminders
 from app.services.call_manager import (
     ACTIVE_STATUSES,
     CALL_DROPPED,
@@ -160,11 +160,14 @@ async def _save_completed(
     report.vitality_score = vitality_score(report) if summarised else None
     refused = getattr(report, "explicit_recording_refusal", False)
 
+    note = report.model_dump(mode="json")
+    if evidence.wanted(transcript, note):
+        note["evidence_pending"] = True
     result = {
         "status": "completed",
         "transcript": transcript,
         "summary": report.summary,
-        "extracted_data": report.model_dump(mode="json"),
+        "extracted_data": note,
     }
     # "completed" is matched too, so a repeat of a write that already landed carries on.
     saved = await database.with_retries(
@@ -192,7 +195,11 @@ async def _save_completed(
         await process_call_report(parent, report, called_at)
     if summarised:
         await condense_memory(parent, report.summary)
-    await call_notes.after_call(parent["user_id"], saved.data[0])
+    # Neither holds up the other, and neither can fail the call.
+    await asyncio.gather(
+        evidence.after_call(saved.data[0]),
+        call_notes.after_call(parent["user_id"], saved.data[0]),
+    )
 
 
 async def finalize_call(

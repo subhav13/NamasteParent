@@ -1,13 +1,13 @@
 "use client";
 
 import { RefreshCw } from "lucide-react";
-import type { CallLog, NoteTranslation } from "@/lib/types";
+import type { CallLog, NoteTranslation, Parent } from "@/lib/types";
 import { ErrorNote, Loading } from "../ui/Feedback";
 import { styles } from "../ui/styles";
 import { CallItem } from "./CallItem";
 
 interface Props {
-  parentId: string;
+  parent: Pick<Parent, "id" | "name" | "language">;
   timeZone: string;
   readingLanguage: string;
   logs: CallLog[] | null;
@@ -16,7 +16,7 @@ interface Props {
   onTranslated: (logId: string, translation: NoteTranslation) => void;
 }
 
-export function CallHistory({ parentId, timeZone, readingLanguage, logs, error, reload, onTranslated }: Props) {
+export function CallHistory({ parent, timeZone, readingLanguage, logs, error, reload, onTranslated }: Props) {
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
@@ -37,7 +37,7 @@ export function CallHistory({ parentId, timeZone, readingLanguage, logs, error, 
           {logs.map((log) => (
             <li key={log.id}>
               <CallItem
-                parentId={parentId}
+                parent={parent}
                 log={log}
                 timeZone={timeZone}
                 readingLanguage={readingLanguage}

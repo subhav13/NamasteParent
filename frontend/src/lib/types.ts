@@ -82,12 +82,27 @@ export interface CallLog {
   sleep?: string | null;
   concerns?: string[];
   mobility_issues?: string[];
+  /** A worry with no entry was not checked. */
+  evidence?: NoteEvidence[];
+  /** The check is still running. */
+  evidence_pending?: boolean;
+  /** Only the demo sends this: "hand", or the model that chose the lines. */
+  evidence_by?: string | null;
   social_isolation_check?: string | null;
   vitality_score?: number | null;
   dynamic_reschedule?: DynamicReschedule | null;
   translation?: NoteTranslation | null;
   /** Only the demo sends this: why an answer in the recording was added by hand. */
   marked_by_hand?: string | null;
+}
+
+/** Where in the call's transcript the parent said a worry of the note. */
+export interface NoteEvidence {
+  concern: string;
+  /** Counted from 0, always a line of the parent's. Null: not found in their words. */
+  line: number | null;
+  /** Only the demo sends this: our own English for that line. */
+  english?: string;
 }
 
 /** A day the family talked with a parent, and when they last said so. */

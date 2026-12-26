@@ -38,6 +38,7 @@ from app.voice.sarvam_services import (
     SarvamLLMService,
 )
 from app.voice.session import BotSpeechTap, CallSession, UserTranscriptTap
+from app.voice.second_opinion import second_opinion
 from app.voice.spoken_guard import SpokenGuard
 from app.voice.tools import TOOLS, register_tools
 from config import settings
@@ -113,7 +114,8 @@ def build_sarvam_pipeline(session: CallSession, transport: BaseTransport) -> Voi
             UserTranscriptTap(session),
             aggregators.user(),
             llm,
-            SpokenGuard(session),  # what it passes on is what is said, stored and remembered
+            # what it passes on is what is said, stored and remembered
+            SpokenGuard(session, second_opinion()),
             tts,
             transport.output(),
             BotSpeechTap(session),

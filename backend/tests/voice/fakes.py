@@ -24,6 +24,48 @@ async def until(predicate, timeout: float = 10.0):
             await asyncio.sleep(0.01)
 
 
+def yes_no(probability: float) -> dict:
+    return {"type": "noul", "noul": probability}
+
+
+def chosen(question: dict, option: str, probability: float = 0.95) -> dict:
+    """A `choice` answer, with the rest of the probability shared among the other options."""
+    others = [key for key in question["criteria"] if key != option]
+    shares = {key: (1 - probability) / len(others) for key in others}
+    return {
+        "type": "choice",
+        "choice": option,
+        "confidence": probability,
+        "probabilities": shares | {option: probability},
+    }
+
+
+def unsure(question: dict) -> dict:
+    if question["type"] == "noul":
+        return yes_no(0.5)
+    return chosen(question, next(iter(question["criteria"])), 0.4)
+
+
+def refusal_of(body: dict, headers) -> str | None:
+    """Why the real service would refuse this request, going by its documentation."""
+    if not headers.get("api-subscription-key"):
+        return "no key"
+    if body.get("model") not in ("sarvam-prism", "clef"):
+        return "unknown model"
+    if set(body) != {"model", "state", "questions"} or body["state"] is None or not body["questions"]:
+        return "state and questions are required, and nothing else is taken"
+    for question in body["questions"].values():
+        if set(question) - {"type", "instructions", "criteria"}:
+            return "unknown key in a question"
+        if question["type"] == "choice" and not 2 <= len(question.get("criteria", {})) <= 255:
+            return "a choice takes 2 to 255 options"
+        if question["type"] == "noul" and not question.get("instructions"):
+            return "a noul needs instructions"
+        if question["type"] not in ("noul", "choice", "score"):
+            return "unknown type"
+    return None
+
+
 def text_reply(text: str) -> list[dict]:
     return [{"content": text[:4]}, {"content": text[4:]}]
 
@@ -55,6 +97,14 @@ class FakeSarvam:
         self.tts_first_reply = None  # one raw message in place of the first audio
         self.refused: list[tuple[str, str]] = []
         self.released = asyncio.Event()
+        # The Decisions API. `decide` answers one question; `decision_delay`, `decision_status`
+        # and `decision_raw` make it slow, refused or malformed.
+        self.decision_requests = []
+        self.decision_peers = []  # the client port of each request, warm-up included
+        self.decide = unsure
+        self.decision_delay = 0.0
+        self.decision_status = 200
+        self.decision_raw: str | None = None
         self._runner = None
 
     async def start(self):
@@ -62,6 +112,8 @@ class FakeSarvam:
         app.router.add_get("/speech-to-text-realtime/ws", self._stt)
         app.router.add_get("/text-to-speech/ws", self._tts)
         app.router.add_post("/v2/chat/completions", self._chat)
+        app.router.add_post("/v2/systemone", self._decisions)
+        app.router.add_route("HEAD", "/v2/systemone", self._warm)
         self._runner = web.AppRunner(app, shutdown_timeout=0.2)
         await self._runner.setup()
         site = web.TCPSite(self._runner, "127.0.0.1", 0)
@@ -70,6 +122,7 @@ class FakeSarvam:
         self.stt_url = f"ws://127.0.0.1:{port}/speech-to-text-realtime/ws"
         self.tts_url = f"ws://127.0.0.1:{port}/text-to-speech/ws"
         self.llm_url = f"http://127.0.0.1:{port}/v2"
+        self.decision_url = f"{self.llm_url}/systemone"
 
     async def stop(self):
         await self._runner.cleanup()
@@ -142,6 +195,26 @@ class FakeSarvam:
             for key, allowed in (("language_code", "tts_language_code"), ("speaker", "tts_speaker"))
             if config[key] not in LISTS[allowed]
         ]
+
+    async def _warm(self, request):
+        self.decision_peers.append(request.transport.get_extra_info("peername")[1])
+        return web.Response(status=405)
+
+    async def _decisions(self, request):
+        self.decision_peers.append(request.transport.get_extra_info("peername")[1])
+        body = await request.json()
+        self.decision_requests.append({"headers": dict(request.headers), "body": body})
+        await asyncio.sleep(self.decision_delay)
+        if problem := refusal_of(body, request.headers):
+            self.refused.append(("decisions", problem))
+            return web.json_response({"error": {"message": problem}}, status=422)
+        if self.decision_status != 200:
+            return web.json_response({"error": {"message": "no"}}, status=self.decision_status)
+        if self.decision_raw is not None:
+            return web.Response(text=self.decision_raw, content_type="application/json")
+        answers = {key: self.decide(question) for key, question in body["questions"].items()}
+        usage = {"input_tokens": 100, "output_tokens": 0}
+        return web.json_response({"model": body["model"], "answers": answers, "usage": usage})
 
     async def _chat(self, request):
         self.llm_requests.append({"headers": request.headers, "body": await request.json()})

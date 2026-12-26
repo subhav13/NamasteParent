@@ -20,6 +20,10 @@ A sentence is said, dropped, or replaced. The rules are tried in this order:
 With no medicine named by the sentence, the reply so far or the parent, "eat something now" is
 about food and is said.
 
+A second opinion (`second_opinion.py`, off by default) may be asked about a sentence these rules
+would say while a medicine is in the air. It can only turn such a sentence into the fixed line: it
+is never asked about one that calls for help, a question, or holding back after too much.
+
 The guard sits in the Sarvam pipeline only. A Gemini Live call produces audio directly and cannot
 be checked this way.
 """
@@ -27,6 +31,7 @@ be checked this way.
 import asyncio
 import re
 import unicodedata
+from collections.abc import Collection
 from enum import Enum, auto
 from typing import NamedTuple
 
@@ -37,14 +42,16 @@ from piopiy.frames.frames import (
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
     LLMTextFrame,
+    StartFrame,
 )
 from piopiy.processors.frame_processor import FrameDirection, FrameProcessor
 from piopiy.utils.text.base_text_aggregator import AggregationType
 
 from app import languages
 from app.voice import spoken
-from app.voice.guard_phrases import LATIN, PHRASES, Phrases
+from app.voice.guard_phrases import LATIN, NEVER, PHRASES, Phrases
 from app.voice.sarvam_services import SentenceAggregator
+from app.voice.second_opinion import SecondOpinion
 from app.voice.session import CallSession
 
 # "..., ok?" asks nothing: the sentence before it is still an instruction.
@@ -123,6 +130,17 @@ def _holds_back(text: str, find: Phrases) -> bool:
     if not find.skip.search(text):
         return False
     return not (find.not_yet.search(text) or find.ask_first.search(text))
+
+
+def _took_more(heard: str, find: Phrases) -> bool:
+    """Whether they have had more than they were told to. Two tablets forgotten are not."""
+    found = list(find.more.finditer(heard))
+    # Only "two tablets" with the taking of them right after counts: when in doubt, advice to
+    # hold back is replaced by the fixed line.
+    if any(find.took.match(heard, more.end()) for more in found):
+        return True
+    # A language with no phrase for it yet: "more" counts unless a missed dose is spoken of.
+    return bool(found) and find.took.pattern == NEVER and not find.missed.search(heard)
 
 
 def _taken(text: str, find: Phrases, not_doses: list[re.Pattern], bare: bool = False):
@@ -229,17 +247,52 @@ class Turn:
         return Context(
             medicine=theirs or bool(find.medicine.search(written)),
             late=theirs and bool(find.missed.search(heard)),
-            too_much=bool(find.more.search(heard)),
+            too_much=_took_more(heard, find),
             help_sent=self._help_sent,
         )
 
-    def _decide(self, sentence: str) -> tuple[str | None, bool, str]:
+    def _open_to_stopping(self, part: str, context: Context) -> bool:
+        """Whether a second opinion may stop a part the rules would say."""
+        find, text = self._find, _spoken_part(part)
+        if not context.medicine or judge(part, self._language, context) is not Verdict.SAY:
+            return False
+        if _emergency(text, find) or text.endswith(("?", "？")):
+            return False
+        if find.unasked.search(text):
+            return False
+        # Holding back is the safe advice after too much, or beside a call for help. Only a
+        # sentence that holds back is left to the rules: the rest of the reply is still checked.
+        if (context.too_much or find.more.search(text)) and _holds_back(text, find):
+            return False
+        return not (context.help_sent and find.blanket.search(text))
+
+    @property
+    def heard(self) -> str | None:
+        return self._heard
+
+    @property
+    def took_more(self) -> bool:
+        return self._heard is not None and _took_more(self._heard, self._find)
+
+    def doubtful(self, sentence: str) -> list[str]:
+        """The parts of a finished sentence that are worth a second opinion."""
+        sentence = sentence.strip()
+        # Asked about after the fixed line too: a second stop drops the sentence.
+        if not sentence:
+            return []
+        context = self._context(f"{self.written} {_plain(sentence)}".strip())
+        parts = _utterances(sentence, self._find)
+        return [part for part in parts if self._open_to_stopping(part, context)]
+
+    def _decide(self, sentence: str, stopped: Collection[str] = ()) -> tuple[str | None, bool, str]:
         written = f"{self.written} {_plain(sentence)}".strip()
         context = self._context(written)
         lines, replaced = [], False
         parts = _utterances(sentence, self._find)
         for part in parts:
             verdict = judge(part, self._language, context)
+            if part in stopped and self._open_to_stopping(part, context):
+                verdict = Verdict.REPLACE
             if verdict is Verdict.SAY:
                 lines.append(part)
             elif verdict is Verdict.REPLACE and not (self._replaced or replaced):
@@ -249,12 +302,15 @@ class Turn:
             return sentence, False, written
         return " ".join(lines) or None, replaced, written
 
-    def take(self, sentence: str) -> str | None:
-        """What is spoken for a sentence the model has finished, if anything."""
+    def take(self, sentence: str, stopped: Collection[str] = ()) -> str | None:
+        """What is spoken for a sentence the model has finished, if anything.
+
+        `stopped` holds the parts a second opinion would stop.
+        """
         sentence = sentence.strip()
         if not sentence:
             return None
-        line, replaced, self.written = self._decide(sentence)
+        line, replaced, self.written = self._decide(sentence, stopped)
         self._replaced = self._replaced or replaced
         self._help_sent |= _emergency(_spoken_part(sentence), self._find)
         if line:
@@ -295,9 +351,10 @@ class SpokenGuard(FrameProcessor):
     spoken by the time a tool call of the same reply reads it.
     """
 
-    def __init__(self, session: CallSession, **kwargs):
+    def __init__(self, session: CallSession, second_opinion: SecondOpinion | None = None, **kwargs):
         super().__init__(enable_direct_mode=True, **kwargs)
         self._session = session
+        self._second_opinion = second_opinion
         self._splitter = SentenceAggregator()
         self._turn = self._new_turn()
 
@@ -307,6 +364,8 @@ class SpokenGuard(FrameProcessor):
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
+        if isinstance(frame, StartFrame) and self._second_opinion:
+            self._second_opinion.warm()
         if direction is FrameDirection.DOWNSTREAM:
             if isinstance(frame, LLMFullResponseStartFrame):
                 self._turn = self._new_turn()
@@ -323,7 +382,7 @@ class SpokenGuard(FrameProcessor):
 
     async def _write(self, text: str) -> None:
         async for sentence in self._splitter.aggregate(text):
-            await self._say(self._turn.take(sentence.text))
+            await self._say(await self._checked(sentence.text))
         unfinished = self._splitter.text.text
         heard = self._turn.heard_so_far(unfinished)
         written = bool(self._turn.written or unfinished.strip())
@@ -337,12 +396,24 @@ class SpokenGuard(FrameProcessor):
         if asyncio.current_task().cancelling():
             return
         if rest:
-            await self._say(self._turn.take(rest.text))
+            await self._say(await self._checked(rest.text))
         closing = self._turn.closing()
         self._session.reply_emptied = closing is not None
         await self._say(closing)
         if self._turn.said:
             self._session.last_assistant_text = " ".join(self._turn.said)
+
+    async def _checked(self, sentence: str) -> str | None:
+        """What the rules, and the second opinion where there is one, let be spoken."""
+        turn, stopped = self._turn, set()
+        if self._second_opinion and (doubtful := turn.doubtful(sentence)):
+            stopped = await self._second_opinion.would_stop(doubtful, turn.heard, turn.took_more)
+        return turn.take(sentence, stopped)
+
+    async def cleanup(self):
+        await super().cleanup()
+        if self._second_opinion:
+            await self._second_opinion.close()
 
     async def _say(self, line: str | None) -> None:
         if line:

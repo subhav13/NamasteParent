@@ -246,6 +246,13 @@ class NoteTranslationRequest(BaseModel):
     language: ReadingLanguage
 
 
+class NoteEvidence(BaseModel):
+    """Where in the parent's own words a worry of the note was said."""
+
+    concern: str
+    line: int | None  # of the transcript, counted from 0, always the parent's; None: not found
+
+
 class CallLogResponse(BaseModel):
     id: str
     created_at: datetime
@@ -272,6 +279,8 @@ class CallLogResponse(BaseModel):
     sleep: str | None = None
     hydration_activity: str | None = None
     concerns: list[str] = Field(default_factory=list)
+    evidence: list[NoteEvidence] = Field(default_factory=list)  # no entry: not checked
+    evidence_pending: bool = False  # the check is still running
     vitality_score: int | None = None
     mobility_issues: list[str] = Field(default_factory=list)
     fluid_intake_mentioned: str | None = None

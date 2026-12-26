@@ -33,7 +33,7 @@ import pytz  # noqa: E402
 from fakes import FakeSarvam, text_reply, until  # noqa: E402
 from test_pipeline import Harness  # noqa: E402
 
-from app.services import document_ai, reminders, sarvam_translate, summarize  # noqa: E402
+from app.services import document_ai, evidence, reminders, sarvam_translate, summarize  # noqa: E402
 from app.voice import prompts, sarvam_bot, sarvam_services, spoken  # noqa: E402
 from app.voice.spoken_guard import Turn, last_exchange  # noqa: E402
 from config import settings  # noqa: E402
@@ -42,6 +42,8 @@ DATA = ROOT / "frontend" / "src" / "lib" / "demo" / "data.json"
 TRACE = ROOT / "frontend" / "src" / "lib" / "demo" / "trace.json"
 REPLIES = ROOT / "backend" / "tests" / "fixtures" / "spoken_replies.json"
 CALL = "basanti-1"
+# Her note has no worry, so her words are never looked up. Sunita's first call has two.
+WORRIES_CALL = "sunita-1"
 # The call's time, on a fixed day, so that the trace is the same whenever it is made.
 CALLED = pytz.timezone("Asia/Kolkata").localize(datetime(2027, 1, 4, 9, 45))
 # Replies from test calls with invented parents, one each in two more languages.
@@ -60,13 +62,13 @@ ASK_ABOUT_MISSED = "Please ask your doctor or pharmacist about the one you misse
 _SENTENCES = re.compile(r"(?<=[।॥.?!？])\s+")
 
 
-def _recorded() -> tuple[dict, dict, dict]:
+def _recorded(key: str = CALL) -> tuple[dict, dict, dict]:
     data = json.loads(DATA.read_text(encoding="utf-8"))
     for person in data["people"]:
         for call in person["calls"]:
-            if call["key"] == CALL:
+            if call["key"] == key:
                 return data, person, call
-    raise SystemExit(f"{CALL} is not in the demo.")
+    raise SystemExit(f"{key} is not in the demo.")
 
 
 def _context(person: dict) -> dict:
@@ -152,6 +154,13 @@ async def _services(person: dict, call: dict) -> dict:
 
     def answer(request: httpx.Request) -> httpx.Response:
         path = request.url.path
+        if path.endswith("/systemone"):
+            sent["quotes"] = json.loads(request.read())
+            none = {
+                key: {"type": "choice", "choice": "none", "probabilities": {"none": 1.0}}
+                for key in sent["quotes"]["questions"]
+            }
+            return httpx.Response(200, json={"answers": none})
         if path.endswith("/chat/completions"):
             sent["notes"] = json.loads(request.read())
             content = summarize.ExtractedReport(**note).model_dump_json()
@@ -180,6 +189,8 @@ async def _services(person: dict, call: dict) -> dict:
         )
         await sarvam_translate.translate(log["summary"], "en-IN", person["language"])
         await document_ai.submit(b"page", "image/png", "prescription", "en-IN", "stand-in")
+        _, _, worried = _recorded(WORRIES_CALL)
+        await evidence.find(worried["transcript"], worried["log"])
     finally:
         httpx.AsyncClient = client
     return sent

@@ -38,6 +38,19 @@ describe("the note for the family", () => {
     assert.match(text, /She takes Metformin\./);
   });
 
+  it("holds no words of the parent's, quoted or not", () => {
+    const quoted: CallLog = {
+      ...log,
+      transcript: "User: seene mein dard hai",
+      concerns: ["chest pain"],
+      evidence: [{ concern: "chest pain", line: 0 }],
+    };
+    const input = { logs: [quoted], timeZone: "Asia/Kolkata", now: NOW };
+    const text = note({ brief: brief(input), week: weekOf(input) });
+    assert.match(text, /Chest pain/);
+    assert.ok(!text.includes("seene"));
+  });
+
   it("leaves ordinary numbers alone", () => {
     assert.equal(scrub("2 parathas, 3 of 4 days, 9:45, on 12 Jan"), "2 parathas, 3 of 4 days, 9:45, on 12 Jan");
     assert.equal(scrub("Calpol 650mg and Dolo (500 mg), 10 ml syrup, 1.5 g"), "Calpol and Dolo, syrup,");
