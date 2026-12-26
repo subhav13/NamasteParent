@@ -2193,3 +2193,29 @@ No problems found in the range.
 
 R12-1, R12-2, R12-4 and R12-6 are one piece of work on the gate, so do them together, with one table of sentences that is not written by whoever writes the patterns. R12-5 uses the same folding. R12-3 and R12-7 share the
 settling code. R12-8 to R12-10 are in one file. Then the demo's missing half.
+
+### Resolution of R12-1 to R12-10
+
+Fixed in `0ad68d5` by the session that wrote the code, so it is not an independent check. No Sarvam call was made.
+
+| Finding | What changed | Proof that the fix holds |
+|---|---|---|
+| R12-1 | Words are compared by sound (`services/sounds.py`): each Indian script is written in plain Latin letters by one table, the spellings people mix up are folded together (v and w, aa and a, dh and d, sh and s), and the question and the confirmed names are matched on that. Names of fewer than three consonants are compared whole. No request is made. | `test_questions.py` types the common words several ways in ten languages and English, and a confirmed name in each script. `api-questions` types "Aushadh ghetla ka?" and "क्या कार्डेस ली?". Controls take the folding out, and take out names by sound. |
+| R12-2 | An instruction to take, skip or stop is refused when it gives a count ("take two tomorrow"), says which ones ("the white ones", "tonight's") or puts a pronoun and a time for the tablet ("skip it tonight"). So is "what the doctor gave". The Indian languages have their own forms. The prompt tells Asha to leave such a question out. | The review's sentences are tests, beside "Did you take a walk?", "Did you skip lunch?" and "Did you take two photos?". A control saves an instruction. |
+| R12-3 | The same Decisions request asks which of Asha's lines put the question. No line: the call does not count. After three such calls it comes back as "Asha did not get to it in three calls." (`unreached`). "Has not answered" is gone: it says "Asha asked twice and got no answer." | The review's cut-short call is a test and a leg. A control counts a question nobody put. |
+| R12-4 | OTP, PIN, CVV, password, and bank, card, Aadhaar and PAN numbers are refused in all the languages, with their own reason. The prompt says never to ask for them and to stop a parent who starts to tell one. | 29 sentences in the languages are tests, beside "Did the bank call back?". A control lets a code through. |
+| R12-5 | The spoken guard hears confirmed names and medicine words by sound, in any script, and has the missing "should be stopped", "no need" and "no more of it" wordings. It also stopped reading the end of "lena band" as "do not stop". | 79 stop sentences written for the fix are tests, and none is spoken. 40 sentences near them are still spoken. A control stops the guard hearing names in their script. |
+| R12-6 | In Hindi, Bengali, Marathi, Gujarati, Punjabi and Odia a word must start where the word starts, and the words for dose, herbal drink and ointment have rules for where they end. | The five sentences are tests, in a list of food, worship, money and photos that must be asked. |
+| R12-7 | Without a check the question is kept for one more call. After two it says "Asha had this on two calls. Read them to see if it came up." | Tests with the service down once and with it switched off. |
+| R12-8 | A note with nothing in it says "Nothing was heard. Try again nearer the microphone, or type it." | `ui-ask-her` sends a silent note. |
+| R12-9 | Both of a note's questions stay on the screen until each is saved, and "Ask both" saves them in turn. | `ui-ask-her` saves one and finds the other, then fills the list and finds the unsaved one. |
+| R12-10 | A third waiting question says "Saved. Two are ahead of it, so it goes with a later call." | The same leg. |
+
+- **Choices to know about:**
+  - The gate leans to refusing. "Did you take it today?" is refused, because it names nothing and most likely means a tablet. A bare "stop it" is not.
+  - If the check is unsure whether Asha put a question, it counts as not put. The words then say less, not more.
+  - Two new columns, `unchecked` and `unreached`. `app.migrate` adds them to an existing database.
+  - The box now says "Not for medicine questions" where it said "Nothing about medicines", and says the lists are not complete.
+- **Not covered:** no native speaker has checked the words or sentences. The new question to Decisions, and Dictate, have never been run live.
+- **Proof, on `0ad68d5`:** 1650 backend tests on SQLite and the same on the D1 client, 280 frontend tests, lint and build, 66 of 66 legs of `verify.py run` with everything restored, 113 of 113 negative controls, and the public safety scan.
+- **Still open:** #108 to #111, all below 5.
