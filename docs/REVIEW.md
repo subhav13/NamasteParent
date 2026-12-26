@@ -1410,3 +1410,35 @@ No problems found in the range.
 
 R8-2 first: it is small, and live. Then R8-1 and R8-3 together, since both change the question and what is done with its answer, and R8-6 in the card. After those the
 PR can merge, and `check_decisions_live.py --quotes` is worth running. R8-5 is one line. R8-4 comes last, and before the full live run.
+
+### Resolution of R8-1 to R8-6
+
+Fixed in `86f06eb` to `c34cb5a` by the thread that wrote and reviewed the code, so it is still not an independent check. No Sarvam call was made.
+
+| Finding | What changed | Regression test |
+|---|---|---|
+| R8-1 | Whether the parent said a worry is what is not "none", and the likeliest of their lines is shown. The live script prints that figure beside the line's own share. | `test_evidence.py`, `api-note-evidence`, a control |
+| R8-2 | In Hindi, Tamil and Odia, holding a dose back counts as right only when the parent says they took more. A second opinion leaves out only the sentences that hold back. | a table in `test_spoken_safety.py`, `test_second_opinion.py`, `voice-spoken-guard`, a control |
+| R8-3 | Each line is offered with the companion's words before it, and agreeing counts. Above an answer of five words or fewer, the card and the note show that question as Asha's. | `test_evidence.py`, `herWords.test.ts`, `api-note-evidence`, `ui-care-truth`, two controls |
+| R8-4 | The parent still waits 0.4 s, but the request is left to finish, so its connection is kept. The connection is opened as the call starts. The live script uses the same class and limit, and prints the first request. | `test_second_opinion.py`, `test_decisions_check.py`, `voice-spoken-guard`, three controls |
+| R8-5 | The rest of a reply is still asked about after the fixed line. | `test_second_opinion.py`, `voice-spoken-guard`, a control |
+| R8-6 | The card shows the newest line that was found, with its day, and says "could not find" only when none was. | `herWords.test.ts`, `ui-care-truth`, two controls |
+
+- **Further than the finding, on R8-2:** the first fix left it to whether a missed dose was recognised. "मैंने दो गोली मिस कर दी" and "two are left" were not, and
+  advice to skip was still spoken. Now there has to be evidence that they took them.
+- **Choices to know about:**
+  - "I took two tablets", with the verb first, gets the fixed line in a Hindi call. It is the safe direction.
+  - The other seven languages have no phrase for "I had it". A recognised missed dose gives the fixed line, even where they also took more. Forgetting said
+    in words the rules do not know still lets the advice to skip through there.
+  - The "I had it" phrases were written without a fluent speaker.
+  - After too much, the second opinion is asked a question that leaves holding back out.
+  - A reply can now be asked about up to four times, so with Sarvam silent it can wait 1.6 s in all.
+  - A request still running keeps its connection busy, so a sentence that soon follows needs another one.
+  - The warm-up is a `HEAD` request with the key. It asks nothing. Whether Sarvam keeps that connection open is not known.
+  - Where a worry was said on two lines, one is shown.
+- **Also:** the story's last step points to the quotes on Sunita's card, and the README's picture was retaken, since the card now says which day a quote is from.
+- **Probes repeated:** with 0.15 s to open a connection and 0.30 s to answer, 8 of 8 sentences were in time on one connection, where it was 0 of 8. Without the
+  warm-up the first was late.
+- **Proof, on `c34cb5a`:** 1048 backend tests on SQLite and the same 1048 through the D1 client, 209 frontend tests, lint, type check and build, the three `--check`
+  scripts, the safety scan, 56 of 56 legs of `verify.py run` from a clean tree, and 64 of 64 negative controls, nine of them new.
+- **Still open:** #85 to #89. The connection is now tested for #88; the rest of it stands.
