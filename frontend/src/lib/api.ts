@@ -80,6 +80,12 @@ export const api = {
   deleteRecording: (parentId: string, logId: string) =>
     client.request<unknown>(recordingPath(parentId, logId), { method: "DELETE" }),
 
+  /** A sentence of yours, spoken by Bulbul. Never a parent's words. */
+  speak: (text: string, language: string) =>
+    client.requestBlob("/api/speech", { method: "POST", body: { text, language } }),
+  transliterate: (text: string, language: string) =>
+    client.request<{ text: string }>("/api/transliterate", { method: "POST", body: { text, language } }),
+
   translate: (text: string, from: string, to: string) =>
     client.request<{ translated_text: string }>("/api/translate", {
       method: "POST",

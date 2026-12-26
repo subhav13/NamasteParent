@@ -16,7 +16,7 @@ their own language, mixed with English as they normally would. The point is your
 ![The demo's dashboard: Sunita forgot a tablet and has had knee pain two days running, each with a first sentence to say](docs/images/dashboard.png)
 
 Built for the Sarvam Year-End Hackathon, Resolution 06: *Call Family More*. It works in **10 Indian languages**
-and uses **6 Sarvam AI products** (the sixth not yet tried live), with Piopiy for the phone line.
+and uses **7 Sarvam AI products** (two of them not yet tried live), with Piopiy for the phone line.
 
 ## Try the demo
 
@@ -35,7 +35,8 @@ The three people are invented. The calls, notes and translations are unedited Sa
 What the app makes of them (which meals count, the scores on the charts) is worked out by the app's own rules.
 Ours, and labelled where they show: the English under each recorded turn (not checked by a fluent speaker), the
 answers about each dose in two calls made before the app saved them, the line quoted under each of Sunita's
-worries (picked by hand: the model that picks it has not been run), and the days the family already rang. Beside the recorded call, "How it
+worries and her line for the family (picked by hand: the model that picks them has not been run), and the days
+the family already rang. Beside the recorded call, "How it
 works" shows the requests this code sends each Sarvam product, captured on local stand-ins, and "Slips we
 caught" shows real replies the sentence check would now replace.
 
@@ -67,18 +68,21 @@ flowchart LR
   tr -- in your language --> web
   web --> card[What to call about<br/>rules, no model]
   card -- your own call --> parent
+  card -- the first sentence --> say[Transliterate and Bulbul<br/>read it, hear it]
+  say --> family
 ```
 
-## 6 Sarvam AI products
+## 7 Sarvam AI products
 
 | Sarvam product | Model | Code | What it does here |
 | --- | --- | --- | --- |
 | **Saaras**, speech to text | `saaras:v4` | [`sarvam_services.py`](backend/app/voice/sarvam_services.py) | Hears the parent, in their language mixed with English |
 | **Sarvam 105B**, language model | `sarvam-105b-conversations`, `sarvam-105b` | [`sarvam_services.py`](backend/app/voice/sarvam_services.py), [`llm_json.py`](backend/app/services/llm_json.py) | Holds the conversation and records answers; writes the check-in note and memory |
-| **Bulbul**, text to speech | `bulbul:v4-flash` | [`sarvam_services.py`](backend/app/voice/sarvam_services.py) | Speaks to the parent, with a voice for each language |
+| **Bulbul**, text to speech | `bulbul:v4-flash` | [`sarvam_services.py`](backend/app/voice/sarvam_services.py) | Speaks to the parent, with a voice for each language, and says your first sentence to you in that voice |
 | **Mayura / Sarvam Translate**, translation | `mayura:v1`, or `sarvam-translate:v1` | [`sarvam_translate.py`](backend/app/services/sarvam_translate.py) | Turns check-in notes into your language, and what you want to say into theirs |
 | **Document AI**, reading documents | Extract, `basic` mode | [`document_ai.py`](backend/app/services/document_ai.py) | Reads a photographed prescription or lab report into fields for the family to check |
-| **Sarvam Prism**, decisions | `sarvam-prism` (Decisions API) | [`evidence.py`](backend/app/services/evidence.py), [`second_opinion.py`](backend/app/voice/second_opinion.py), [`decisions.py`](backend/app/services/decisions.py) | Finds the parent's own words behind each worry. A second check on sentences about medicines, off by default. **Built to the documentation, not yet tried live** |
+| **Sarvam Prism**, decisions | `sarvam-prism` (Decisions API) | [`evidence.py`](backend/app/services/evidence.py), [`second_opinion.py`](backend/app/voice/second_opinion.py), [`decisions.py`](backend/app/services/decisions.py) | Finds the parent's own words behind each worry, and the one line their family would want to hear. A second check on sentences about medicines, off by default. **Built to the documentation, not yet tried live** |
+| **Transliterate**, script conversion | Transliterate API | [`sarvam_transliterate.py`](backend/app/services/sarvam_transliterate.py) | Writes their language in English letters, for those who speak it and do not read it. Where it fails, that line is left out. **Built to the documentation, not yet tried live** |
 
 [`sarvam_bot.py`](backend/app/voice/sarvam_bot.py) wires Saaras, Sarvam 105B and Bulbul into one phone call. Set
 `VOICE_PROVIDER=gemini_live` to use Gemini Live instead. If only one provider has a key, that one is used.
@@ -108,7 +112,8 @@ published lists.
 On 25 December 2026, against the real Sarvam services. These are whole calls through the app's own voice
 pipeline, with two stand-ins: the phone line, so no telephone delay is included, and the parent, who was a
 synthetic voice. The check on each sentence and the newest prompt rules came after these runs and have not been
-tried on a live call. Nor has the Decisions API: the code for it was written from Sarvam's documentation.
+tried on a live call. Nor have the Decisions and Transliterate APIs: the code for them was written from Sarvam's
+documentation.
 
 | What | Result | How to repeat it |
 | --- | --- | --- |
@@ -130,9 +135,14 @@ handwriting font was read without a mistake, which says little about a real one.
   language. The model is asked which of their lines says it and answers with a line number; the words are read
   from the saved transcript, so it cannot make up a quote. A short answer such as "yes" is shown under the question
   the companion asked, marked as the companion's. When it finds none, or is not sure, you are told that it could
-  not be found in their words. Without an answer the note looks as it did before.
-- **What to call about:** at most three reasons, each with the day it came from and a first sentence you can have
-  said in their language, next to a button that dials your parent from your phone. A missed dose, a worry on more
+  not be found in their words. Without an answer the note looks as it did before. The letters can be asked for
+  in English, and their words are never given an AI voice.
+- **What the call meant to them:** under your own calls, one line of theirs from the week: that someone rang or
+  came, that they miss someone, or something they want you to know. Picked and read the same way, with its day and
+  nothing about why.
+- **What to call about:** at most three reasons, each with the day it came from and a first sentence in their
+  language that you can read, see in English letters and hear in the voice they know, next to a button that dials
+  your parent from your phone. A missed dose, a worry on more
   than one day, a visit coming up. It is worked out from saved answers by rules, with no model and no extra cost.
   An urgent worry, such as chest pain or a fall, stays on the card for a week, until you say you have talked
   since it was heard.
@@ -142,8 +152,8 @@ handwriting font was read without a mistake, which says little about a real one.
   the aim you set. One count a day.
 - **A note for the family:** a short summary to share or copy, shown in full first, with no phone number, medicine
   strength or transcript in it.
-- **Say it in their language:** type what you want to ask and read it back in theirs. It needs only a Sarvam
-  key, so you can try it before setting up any phone line.
+- **Say it in their language:** type what you want to ask, then read it in theirs, in their script and in English
+  letters, and hear it. It needs only a Sarvam key, so you can try it before setting up any phone line.
 - Check-in summaries and worries appear in your reading language (Settings), marked as machine translated, with
   the English one click away. Any call can be read in another language.
 - **Medicines:** photograph a prescription. You check what was read, and the calls ask about those medicines by
@@ -216,7 +226,7 @@ Create an account on the sign-in page, add a parent and set a call time. No call
 
 `NOTE_EVIDENCE=false` stops the transcript being sent to Sarvam's Decisions API after a call.
 
-Reading prescriptions and translating need only `SARVAM_API_KEY` in `.env`, so you can try them before setting up
+Reading prescriptions, translating and hearing a sentence need only `SARVAM_API_KEY` in `.env`, so you can try them before setting up
 any phone line. Each page costs about one rupee.
 
 **4. Phone calls.** In `.env`, set `SARVAM_API_KEY`, `AGENT_ID`, `AGENT_TOKEN`, `PIOPIY_API_TOKEN` and
@@ -242,8 +252,8 @@ fresh clone works at once. Before anyone else can reach your server:
   new password and signs out the old sessions.
 - Only numbers starting with `ALLOWED_PHONE_PREFIXES` (default `+91`) are called.
 - Each account is limited to `MAX_DAILY_CALLS_PER_USER` calls (default 30) in any 24 hours.
-- Each account may have `MAX_DAILY_TRANSLATED_CHARS_PER_USER` characters (default 20,000) translated on request
-  per day (UTC). Translating each new check-in note for its family is not counted.
+- Each account may have `MAX_DAILY_TRANSLATED_CHARS_PER_USER` characters (default 20,000) translated, spoken or
+  written in English letters on request per day (UTC). Translating each new check-in note for its family is not counted.
 - Each account may have `MAX_DAILY_DOCUMENT_PAGES_PER_USER` pages (default 10) read per day (UTC).
 
 The limits reduce the damage from a misused account. They do not replace controlling who can sign up.
@@ -325,6 +335,12 @@ worries. It prints what it caught, what it stopped by mistake and how long it to
 the second check may be switched on. With `--save-quotes` the demo's hand-picked lines are replaced by the
 model's. At the published price it costs about a rupee. It has not been run.
 
+The first sentences on the card are a closed set of 25, in
+[`first_sentences.json`](frontend/src/lib/first_sentences.json), each with its source. Two of them are filled, from
+what was recorded for the demo; the app translates the others when asked. `python scripts/build_first_sentences.py`
+adds the missing translations and English letters with your key, and `--demo` only what the demo shows. Neither has
+been run. `--dry-run` says what would be sent.
+
 Two more scripts use your key, dial nobody and cost a few rupees. `python scripts/check_calls_live.py` holds a
 whole call in each language and measures it; `python scripts/check_documents_live.py --out DIR` draws sample
 prescriptions and has them read. The figures under "Measured" come from these.
@@ -341,7 +357,10 @@ CI runs all of this on every pull request.
 - Translation is by machine and can be wrong, including names. The English note is one click away. In live tries
   English into the other languages mostly worked, though short worries were sometimes garbled. Out of an Indian
   language it was uneven, and sometimes came back as Hindi in Latin letters.
-- The dashboard's own labels, suggested questions and status messages are in English.
+- The dashboard's own labels and status messages are in English.
+- The first sentences held in a parent's language are machine translated and no fluent speaker has checked them.
+  The demo has no server, so it shows only English where a visitor's own changes to the sample prescription call
+  for a sentence it does not hold. English letters have not been tried on the real service.
 - What to call about is worked out by rules over the English note. About a dozen kinds of worry are matched by
   keyword, and so are the urgent ones: a worry worded another way is shown as the note has it, may not be joined
   with the day before, and may not be marked urgent. It can only be as right as the note.

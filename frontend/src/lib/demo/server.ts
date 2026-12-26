@@ -9,7 +9,9 @@
 
 import { medicineDays } from "../doses";
 import { DEFAULT_TIME_ZONE, zonedDay, zonedParts, zonedTimeToUtc } from "../schedule";
+import type { SentenceId } from "../sentences";
 import type {
+  AskedAloud,
   CallLog,
   CareDocument,
   DocumentConfirmation,
@@ -42,7 +44,10 @@ interface RecordedCall {
   marked_by_hand?: string;
   /** Who chose the lines quoted under the note's worries. */
   evidence_by?: string;
-  captions?: { english: string[] };
+  family_line_by?: string;
+  captions?: { english: string[]; spans: number[][] };
+  /** A turn of the companion's that is one of the card's first sentences, naming this tablet. */
+  asked?: { say: SentenceId; tablet: string; turn: number; latin?: string };
 }
 
 interface RecordedPerson extends Partial<Parent> {
@@ -57,11 +62,11 @@ interface RecordedPerson extends Partial<Parent> {
 
 export const PEOPLE = recorded.people as unknown as RecordedPerson[];
 /** Until the model is run on them, a person chose the lines quoted in the demo, and it says so. */
-export const QUOTES_BY_HAND = PEOPLE.some(({ calls }) => calls.some(({ evidence_by }) => evidence_by === "hand"));
-const PHRASES = recorded.phrases as Record<string, Record<string, string>>;
+export const QUOTES_BY_HAND = PEOPLE.some(({ calls }) =>
+  calls.some(({ evidence_by, family_line_by }) => evidence_by === "hand" || family_line_by === "hand"),
+);
 
 export const NOT_IN_DEMO = "This is a demo, so nobody is called and nothing is changed. Run your own copy to do this.";
-export const ONLY_READY_SENTENCES = "The demo can only say the three ready sentences. Pick one of them, written in English.";
 
 const profile: Profile = {
   id: "demo",
@@ -122,7 +127,24 @@ function toLog(person: RecordedPerson, call: RecordedCall, now: Date): CallLog {
       english: entry.line === null ? undefined : call.captions?.english[entry.line],
     })),
     evidence_by: call.evidence_by,
+    family_line: call.log.family_line && {
+      ...call.log.family_line,
+      english: call.captions?.english[call.log.family_line.line] ?? call.log.family_line.english,
+    },
+    family_line_by: call.family_line_by,
+    asked: askedAloud(call),
   };
+}
+
+const SPOKE = "Assistant: ";
+
+/** The stretch of the recording where the companion says it, read from the transcript and its captions. */
+function askedAloud({ asked, captions, transcript, key }: RecordedCall): AskedAloud | undefined {
+  if (!asked || !captions) return undefined;
+  const { say, tablet, turn, latin } = asked;
+  const [from, to] = captions.spans[turn];
+  const text = transcript.split("\n")[turn].slice(SPOKE.length);
+  return { say, tablet, text, english: captions.english[turn], src: `/demo/${key}.m4a`, from, to, ...(latin && { latin }) };
 }
 
 /** As the server works it out: a confirmed medicine that is running today. */
@@ -289,14 +311,10 @@ const ROUTES: [method: string, path: RegExp, handler: Handler][] = [
   // The one real request: a sound file that is served with the dashboard itself.
   ["GET", /^\/parents\/([^/]+)\/recordings\/([^/]+)$/, ([, key]) => fetch(`/demo/${key}.m4a`)],
   ["DELETE", /^\/parents\/([^/]+)\/recordings\/([^/]+)$/, notInDemo],
-  [
-    "POST",
-    /^\/translate$/,
-    (_, { text, source_language, target_language }) => {
-      const ready = source_language === "en-IN" ? PHRASES[text]?.[target_language] : undefined;
-      return ready ? json({ translated_text: ready }) : refuse(ONLY_READY_SENTENCES);
-    },
-  ],
+  // The demo's sentences are already in the table it shares with the app, so it asks for none.
+  ["POST", /^\/translate$/, notInDemo],
+  ["POST", /^\/speech$/, notInDemo],
+  ["POST", /^\/transliterate$/, notInDemo],
   ["GET", /^\/parents\/([^/]+)\/prescriptions$/, ([id]) => json(documents.get(id) ?? [])],
   ["POST", /^\/parents\/([^/]+)\/prescriptions$/, notInDemo],
   ["GET", /^\/parents\/([^/]+)\/prescriptions\/([^/]+)$/, withDocument((document) => json(document))],

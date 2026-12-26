@@ -86,13 +86,13 @@ const STEPS: Step[] = [
   {
     product: "Sarvam Prism",
     job: "finds their own words",
-    went: "Each worry in a note, and the parent's lines to choose from. Basanti's note has no worry, so her call asks nothing: the request shown is for Sunita's first call.",
+    went: "The parent's lines to choose from, a question for each worry in the note, and one for what is meant for the family. Basanti's note has no worry, so the request shown is for Sunita's first call.",
     came: QUOTES_BY_HAND
       ? {
           text: "Not yet run on the real service: built to Sarvam's documentation. The quotes on Sunita's card were picked by hand.",
           unrecorded: true,
         }
-      : { text: "The number of a line of hers for each worry. Sunita's card quotes those lines." },
+      : { text: "The number of a line of hers for each question. Sunita's card quotes those lines." },
     fails: "The note stays as it was, with no quote. Prism writes no text: it picks a line number, and the quote is read from the transcript, so it cannot be invented.",
     file: "services/evidence.py",
     sent: trace.sent.quotes,

@@ -3,14 +3,13 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { api } from "./api";
-import recorded from "./demo/data.json";
 import { createDemoMode, demo } from "./demo/mode";
-import { DEMO_PHRASES } from "./demo/phrases";
-import { quoteFor } from "./herWords";
-import { callTime, demoFetch, NOT_IN_DEMO, ONLY_READY_SENTENCES, PEOPLE } from "./demo/server";
+import { familyLine, quoteFor } from "./herWords";
+import { callTime, demoFetch, NOT_IN_DEMO, PEOPLE } from "./demo/server";
 import { CALL_LANGUAGES, READING_LANGUAGES } from "./languages";
 import { confirmation, reviewForm } from "./prescriptions";
 import { DEFAULT_TIME_ZONE, zonedDay } from "./schedule";
+import { ready, SENTENCE_IDS } from "./sentences";
 import { session } from "./session";
 import type { ParentPayload } from "./types";
 
@@ -59,7 +58,6 @@ describe("the demo", () => {
     assert.ok((await api.getTrends(person.id)).length > 0);
     assert.equal(await (await api.getRecording(person.id, log.id)).text(), "sound");
     assert.ok((await api.translateNote(person.id, log.id, "ta-IN")).summary);
-    assert.ok((await api.translate(DEMO_PHRASES[0], "en-IN", "od-IN")).translated_text);
     const day = zonedDay(new Date(), DEFAULT_TIME_ZONE);
     const before = await api.familyCalls(person.id);
     assert.equal(before.days.length, 1, "one earlier call is part of the story");
@@ -67,7 +65,9 @@ describe("the demo", () => {
     const days = async () => (await api.familyCalls(person.id)).days.map((talk) => talk.day);
     assert.deepEqual(await days(), [before.days[0].day, day], "pressing again counts nothing");
     assert.deepEqual((await api.removeFamilyCall(person.id, day)).days, before.days);
-    await assert.rejects(api.translate("My own words", "en-IN", "od-IN"), { message: ONLY_READY_SENTENCES });
+    await assert.rejects(api.translate("My own words", "en-IN", "od-IN"), refused);
+    await assert.rejects(api.speak("आप कैसे हैं?", "hi-IN"), refused);
+    await assert.rejects(api.transliterate("आप कैसे हैं?", "hi-IN"), refused);
     await assert.rejects(api.callNow(person.id), refused);
     await assert.rejects(api.createParent({} as ParentPayload), refused);
     await assert.rejects(api.updateParent(person.id, { language: "ta-IN" }), refused);
@@ -83,7 +83,7 @@ describe("the demo", () => {
     const tried = [
       "listParents", "getCallLogs", "getTrends", "getRecording", "translateNote", "translate", "callNow",
       "createParent", "updateParent", "deleteParent", "pauseParent", "resumeParent", "deleteRecording",
-      "deleteAccount", "getProfile", "updateProfile", "readDocument",
+      "deleteAccount", "getProfile", "updateProfile", "readDocument", "speak", "transliterate",
       "familyCalls", "recordFamilyCall", "removeFamilyCall",
       // These have a test of their own, below.
       "listDocuments", "getDocument", "confirmDocument", "deleteDocument",
@@ -131,6 +131,19 @@ describe("the demo", () => {
     for (const name of ["Metformin", "Amlodipine"]) {
       assert.match(after.calls[0].transcript ?? "", new RegExp(`Assistant: [^\\n]*${name}`), name);
     }
+    // Asha's own question about the tablet is a stretch of the recording that call plays.
+    // Its English letters appear after a live run of the build script.
+    const asked = { ...after.calls[0].asked };
+    delete asked.latin;
+    assert.deepEqual(asked, {
+      say: "breakfast-after",
+      tablet: "Amlodipine",
+      text: "ଠିକ୍ ଅଛି। ଆଉ ଆଜି ସକାଳେ breakfast ପରେ Amlodipine ନେଇଥିଲେ କି?",
+      english: "All right. And did you take your Amlodipine after breakfast this morning?",
+      src: after.calls[0].recording_url,
+      from: 29.9,
+      to: 34.36,
+    });
     // Dated to the day of the call before, so that last night's dose was already running.
     const yesterday = zonedDay(new Date(before.calls[0].created_at), DEFAULT_TIME_ZONE);
     assert.equal(saved.reminders[0].starts_on, yesterday);
@@ -170,6 +183,16 @@ describe("the demo", () => {
     }
   });
 
+  it("shows the line Sunita had for her family, picked by hand, with its day", async () => {
+    const [sunita] = await api.listParents();
+    const today = zonedDay(new Date(), DEFAULT_TIME_ZONE);
+    const line = familyLine(await api.getCallLogs(sunita.id), DEFAULT_TIME_ZONE, today);
+    assert.ok(line && line.said !== null);
+    assert.equal(line.said, "आज मैं बहुत खुश हूँ। सुबह मेरी पोती का phone आया था।");
+    assert.equal(line.english, "I am very happy today. My granddaughter phoned this morning.");
+    assert.ok(line.byHand && line.day < today);
+  });
+
   it("holds a recording, notes and sentences in every language it offers", () => {
     const codes = READING_LANGUAGES.map(({ code }) => code).sort();
     const sounds = PEOPLE.map((person) => `${person.calls[0].key}.m4a`);
@@ -178,11 +201,15 @@ describe("the demo", () => {
       for (const call of person.calls) assert.deepEqual(Object.keys(call.translations).sort(), codes);
     }
     for (const sound of sounds) assert.ok(existsSync(path.join(PUBLIC, sound)), sound);
-    assert.deepEqual(readdirSync(PUBLIC).sort(), [...sounds, "prescription.png"].sort());
+    // And any sentence the build script has had spoken.
+    const spoken = SENTENCE_IDS.flatMap((id) => CALL_LANGUAGES.flatMap(({ code }) => ready(id, code)?.sound ?? []));
+    assert.deepEqual(readdirSync(PUBLIC).sort(), [...sounds, ...spoken, "prescription.png"].sort());
     assert.ok(sounds.reduce((size, sound) => size + statSync(path.join(PUBLIC, sound)).size, 0) < 2_000_000);
-    assert.deepEqual(Object.keys(recorded.phrases), DEMO_PHRASES);
-    for (const spoken of Object.values(recorded.phrases)) {
-      assert.deepEqual(Object.keys(spoken).sort(), CALL_LANGUAGES.map(({ code }) => code).sort());
+    // The card's sentences for Sunita and Basanti are in every language, but for one left to a live run.
+    for (const id of ["dinner-after", "knee-stairs"] as const) {
+      const missing = CALL_LANGUAGES.filter(({ code }) => !ready(id, code)).map(({ code }) => code);
+      // A live run of the build script fills it.
+      assert.ok(missing.every((code) => id === "knee-stairs" && code === "bn-IN"), `${id}: ${missing}`);
     }
   });
 });

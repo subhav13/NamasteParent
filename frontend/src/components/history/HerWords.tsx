@@ -1,5 +1,10 @@
+"use client";
+
+import { useDemo } from "@/lib/demo/useDemo";
 import type { Quote } from "@/lib/herWords";
+import { latinOf } from "@/lib/latin";
 import { htmlLang } from "@/lib/translation";
+import { Spoken } from "../speech/Spoken";
 
 interface Props {
   quote: Quote;
@@ -14,6 +19,7 @@ interface Props {
 
 /** What the parent said, under a worry the note has; or that no line of theirs says it. */
 export function HerWords({ quote, name, language, named = false, day }: Props) {
+  const inDemo = useDemo();
   if (quote.said === null) {
     return (
       <p className="break-words text-xs font-medium text-slate-600">
@@ -22,6 +28,7 @@ export function HerWords({ quote, name, language, named = false, day }: Props) {
       </p>
     );
   }
+  const { said } = quote;
   return (
     <div className="space-y-1 border-l-4 border-brand-amber pl-3">
       {quote.asked && (
@@ -33,9 +40,15 @@ export function HerWords({ quote, name, language, named = false, day }: Props) {
         <figcaption className="text-xs font-bold text-slate-600">
           In {name}&apos;s words{day && `, ${day}`}
         </figcaption>
-        <blockquote lang={htmlLang(language)} className="break-words text-sm font-semibold text-slate-900">
-          “{quote.said}”
-        </blockquote>
+        {/* Theirs: it can be read, and never played. The letters are fetched only when asked for. */}
+        <Spoken
+          whose="theirs"
+          text={said}
+          language={language}
+          latin={quote.latin}
+          fetchLatin={inDemo ? undefined : () => latinOf(said, language)}
+          className="text-sm font-semibold text-slate-900"
+        />
         {quote.english && <p className="break-words text-xs text-slate-600">Our English, not checked: {quote.english}</p>}
         {quote.byHand && <p className="text-xs text-slate-500">Line picked by hand for the demo.</p>}
       </figure>

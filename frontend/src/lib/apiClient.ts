@@ -80,8 +80,8 @@ export function createApiClient(options: ApiClientOptions) {
       if (response.status === 204) return undefined as T;
       return (await response.json()) as T;
     },
-    async requestBlob(path: string): Promise<Blob> {
-      return (await send(path, {})).blob();
+    async requestBlob(path: string, requestOptions: RequestOptions = {}): Promise<Blob> {
+      return (await send(path, requestOptions)).blob();
     },
   };
 }

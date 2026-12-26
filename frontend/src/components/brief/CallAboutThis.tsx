@@ -4,15 +4,17 @@ import { AlertCircle, CheckCircle2, Clock, PhoneCall, ShieldAlert } from "lucide
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import { brief, dayName, talkedSince, weekOf, weeklyCount, type Level, type Reason } from "@/lib/brief";
-import { DEMO_PHRASES } from "@/lib/demo/phrases";
 import { useDemo } from "@/lib/demo/useDemo";
 import { careDay, daysBetween } from "@/lib/doses";
+import { familyLine } from "@/lib/herWords";
 import { languageName } from "@/lib/languages";
+import { latinOf } from "@/lib/latin";
 import { DEFAULT_TIME_ZONE } from "@/lib/schedule";
-import { htmlLang } from "@/lib/translation";
-import type { CallLog, FamilyCalls, Parent, Reminder } from "@/lib/types";
+import { english, ready } from "@/lib/sentences";
+import type { AskedAloud, CallLog, FamilyCalls, Parent, Reminder } from "@/lib/types";
 import { useAttempt } from "@/lib/useAttempt";
 import { HerWords } from "../history/HerWords";
+import { Spoken } from "../speech/Spoken";
 import { ErrorNote } from "../ui/Feedback";
 import { styles } from "../ui/styles";
 import { CareNote } from "./CareNote";
@@ -54,6 +56,17 @@ interface Props {
   onGoalChanged: () => void;
 }
 
+const THEM: Record<string, string> = { female: "her", male: "him" };
+
+interface ReasonProps {
+  reason: Reason;
+  parent: Parent;
+  today: string;
+  talked: boolean;
+  /** Where the recording has this very question in the companion's voice. Only the demo has it. */
+  asked?: AskedAloud | null;
+}
+
 /** One card: what to ring about, the first thing to say, and whether you have rung. */
 export function CallAboutThis({ parent, logs, historyFailed, reminders, now, readClock, onGoalChanged }: Props) {
   const inDemo = useDemo();
@@ -68,6 +81,7 @@ export function CallAboutThis({ parent, logs, historyFailed, reminders, now, rea
   // Without the history nothing is known of them, which is not the same as no check-in.
   const card = logs ? drawn : { ...drawn, reasons: [], nice: null, notes: [NO_HISTORY[historyFailed ? "failed" : "loading"]] };
   const week = useMemo(() => weekOf(input), [input]);
+  const theirLine = familyLine(input.logs, zone, today);
 
   const [failure, setFailure] = useState("");
   const [saving, setSaving] = useState(false);
@@ -141,16 +155,17 @@ export function CallAboutThis({ parent, logs, historyFailed, reminders, now, rea
               parent={parent}
               today={today}
               talked={talkedSince(reason, talks)}
+              asked={logs?.find(({ asked }) => asked?.say === reason.say && asked.tablet === reason.tablet)?.asked}
             />
           ))}
         </ol>
       )}
 
       {inDemo ? (
-        // An invented number may still be somebody's.
-        <button type="button" disabled className={`${styles.primary} w-full`}>
-          {call} (not in the demo)
-        </button>
+        // An invented number may still be somebody's, so there is nothing here to dial.
+        <p className="flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-brand-navy/30 px-4 py-3 text-sm font-extrabold text-brand-navy">
+          <PhoneCall size={16} aria-hidden="true" /> This is where you ring {THEM[parent.gender ?? ""] ?? "them"}.
+        </p>
       ) : (
         <a href={`tel:${parent.phone_number}`} onClick={() => setRang(true)} className={`${styles.primary} w-full hover:bg-[#0a3266]`}>
           {call}
@@ -214,6 +229,10 @@ export function CallAboutThis({ parent, logs, historyFailed, reminders, now, rea
         <p className="text-xs text-slate-500">
           Only your own calls count, once a day. {inDemo && talks.some(({ day }) => day < today) && "The earlier one is part of the demo's story."}
         </p>
+        {theirLine && (
+          // Their sentence and its day, and nothing about why they said it.
+          <HerWords quote={theirLine} name={parent.name} language={parent.language} day={dayName(theirLine.day, today)} />
+        )}
         {failure && <ErrorNote message={failure} />}
       </div>
 
@@ -224,12 +243,7 @@ export function CallAboutThis({ parent, logs, historyFailed, reminders, now, rea
   );
 }
 
-function ReasonItem({ reason, parent, today, talked }: { reason: Reason; parent: Parent; today: string; talked: boolean }) {
-  const inDemo = useDemo();
-  const { state, run } = useAttempt<{ translated_text: string }>();
-  const language = parent.language;
-  // The demo has no server: it holds these sentences translated, and no others.
-  const canTranslate = !inDemo || DEMO_PHRASES.includes(reason.say);
+function ReasonItem({ reason, parent, today, talked, asked }: ReasonProps) {
   const urgent = reason.kind === "urgent";
 
   return (
@@ -248,7 +262,7 @@ function ReasonItem({ reason, parent, today, talked }: { reason: Reason; parent:
           key={`${quote.worry} ${quote.said}`}
           quote={quote}
           name={parent.name}
-          language={language}
+          language={parent.language}
           named
           day={reason.days.length > 1 && quote.day ? dayName(quote.day, today) : undefined}
         />
@@ -256,29 +270,67 @@ function ReasonItem({ reason, parent, today, talked }: { reason: Reason; parent:
       {reason.kind === "missed-dose" && (
         <p className="text-xs font-medium text-slate-600">What to do about a missed dose is for their doctor or pharmacist to say.</p>
       )}
-      <div className="rounded-xl bg-brand-cream p-3">
+      <div className="space-y-1 rounded-xl bg-brand-cream p-3">
         <p className="text-xs font-bold uppercase tracking-wide text-brand-amber">Say first</p>
-        <p className="break-words text-sm font-semibold text-slate-900">{reason.say}</p>
-        {state.status === "done" && (
-          <p lang={htmlLang(language)} className="mt-1 break-words text-base font-semibold text-brand-navy">
-            {state.result.translated_text}
-          </p>
-        )}
-        {state.status !== "done" && language !== "en-IN" && canTranslate && (
-          <button
-            type="button"
-            className={`${styles.secondary} mt-2`}
-            disabled={state.status === "loading"}
-            onClick={() => void run(() => api.translate(reason.say, "en-IN", language))}
-          >
-            {state.status === "loading" ? "Translating…" : `Say it in ${languageName(language)}`}
-          </button>
-        )}
-        {!canTranslate && (
-          <p className="mt-1 text-xs text-slate-600">The demo holds only three sentences in {languageName(language)}. Your own copy translates this one too.</p>
-        )}
-        {state.status === "failed" && <ErrorNote message={state.message} />}
+        <SayFirst reason={reason} language={parent.language} asked={asked} />
       </div>
     </li>
+  );
+}
+
+const THEIR_SENTENCE = "text-base font-semibold text-brand-navy";
+
+/** The one thing to say, in English and in their language. */
+function SayFirst({ reason, language, asked }: { reason: Reason; language: string; asked?: AskedAloud | null }) {
+  const inDemo = useDemo();
+  const { state, run } = useAttempt<{ text: string; latin: string | null }>();
+  const entry = ready(reason.say, language);
+  const ours = english(reason.say);
+
+  // The companion's own question names the tablet, so it stands in for the general sentence.
+  if (asked) {
+    const { text, latin, src, from, to } = asked;
+    return (
+      <>
+        <p className="break-words text-sm font-semibold text-slate-900">{asked.english}</p>
+        <Spoken whose="yours" text={text} language={language} latin={latin} voice={{ kind: "clip", src, from, to }} className={THEIR_SENTENCE} />
+        <p className="text-xs text-slate-600">Asha&apos;s own question, from this call. The English is ours.</p>
+      </>
+    );
+  }
+
+  const translate = () =>
+    run(async () => {
+      const { translated_text } = await api.translate(ours, "en-IN", language);
+      return { text: translated_text, latin: await latinOf(translated_text, language) };
+    });
+  return (
+    <>
+      <p className="break-words text-sm font-semibold text-slate-900">{ours}</p>
+      {entry && (
+        <Spoken
+          whose="yours"
+          text={entry.text}
+          language={language}
+          latin={entry.latin}
+          // The demo has no server: what the table lacks is left out.
+          fetchLatin={inDemo ? undefined : () => latinOf(entry.text, language)}
+          voice={entry.sound ? { kind: "clip", src: `/demo/${entry.sound}` } : inDemo ? undefined : { kind: "bulbul" }}
+          className={THEIR_SENTENCE}
+        />
+      )}
+      {!entry && !inDemo && language !== "en-IN" && (
+        <>
+          {state.status === "done" ? (
+            <Spoken whose="yours" {...state.result} language={language} voice={{ kind: "bulbul" }} className={THEIR_SENTENCE} />
+          ) : (
+            <button type="button" className={styles.secondary} disabled={state.status === "loading"} onClick={() => void translate()}>
+              {state.status === "loading" ? "Translating…" : `Say it in ${languageName(language)}`}
+            </button>
+          )}
+          {state.status === "failed" && <ErrorNote message={state.message} />}
+        </>
+      )}
+    </>
   );
 }

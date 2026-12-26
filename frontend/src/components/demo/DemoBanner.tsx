@@ -51,7 +51,7 @@ export function DemoBanner({ inStory = false }: { inStory?: boolean }) {
             <p>
               Ours, and labelled where they appear: the English under each recorded turn (no Sarvam model wrote it,
               and no fluent speaker has checked it), the answers about each dose in two calls made before the app
-              saved them,{QUOTES_BY_HAND && " the line quoted under each worry (the model that picks it has not been run),"}{" "}
+              saved them,{QUOTES_BY_HAND && " the lines quoted from the calls (the model that picks them has not been run),"}{" "}
               and the days the family already rang. The requests under &quot;How it works&quot; were captured from the
               code with stand-ins for Sarvam.
             </p>

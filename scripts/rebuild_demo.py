@@ -163,6 +163,24 @@ def caption_problems(person: dict) -> list[str]:
     return problems
 
 
+def asked_problems(person: dict) -> list[str]:
+    """A first sentence said in the companion's own voice is a captioned turn of hers that names it."""
+    problems = []
+    for call in person["calls"]:
+        if not (asked := call.get("asked")):
+            continue
+        turns, turn = call["transcript"].split("\n"), asked["turn"]
+        spans = call.get("captions", {}).get("spans", [])
+        if call["days_ago"] or not 0 <= turn < min(len(turns), len(spans)):
+            problems.append(f"{call['key']}: the question asked is not a turn of a recording")
+        elif not (turns[turn].startswith("Assistant: ") and asked["tablet"] in turns[turn]):
+            problems.append(f"{call['key']}: turn {turn} is not the companion asking about {asked['tablet']}")
+    return problems
+
+
+CHOOSERS = ("hand", "sarvam-prism", "clef")
+
+
 def quote_problems(person: dict) -> list[str]:
     """A quote is a line the parent said, for a worry the note has, and says who chose it."""
     problems = []
@@ -178,8 +196,13 @@ def quote_problems(person: dict) -> list[str]:
             if entry["line"] is not None and entry["line"] not in said
         ]
         chooser = call.get("evidence_by")
-        if quoted and chooser not in ("hand", "sarvam-prism", "clef"):
+        if quoted and chooser not in CHOOSERS:
             problems.append(f"{key}: evidence_by must say who chose the quotes, not {chooser!r}")
+        if family := call["log"].get("family_line"):
+            if family["line"] not in said:
+                problems.append(f"{key}: the line for the family is not one the parent said")
+            if call.get("family_line_by") not in CHOOSERS:
+                problems.append(f"{key}: family_line_by must say who chose the line")
     return problems
 
 
@@ -193,7 +216,7 @@ def main(check: bool) -> int:
     problems = [
         problem
         for person in data["people"]
-        for find in (story_problems, caption_problems, quote_problems)
+        for find in (story_problems, caption_problems, asked_problems, quote_problems)
         for problem in find(person)
     ]
 
