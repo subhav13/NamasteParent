@@ -1,14 +1,18 @@
 import { AudioLines, Brain, Ear, FileText, Languages, PhoneCall, Play } from "lucide-react";
 import Link from "next/link";
 import { Brand } from "@/components/BrandLogo";
+import { CaptionedCall } from "@/components/demo/CaptionedCall";
 import { styles } from "@/components/ui/styles";
 
 const REPOSITORY_URL = "https://github.com/subhav13/NamasteParent";
 
-const STEPS = [
-  { title: "Add a parent", text: "Ask them first. Then add their name, number, language and what the companion should know." },
-  { title: "Pick a time", text: "Choose a daily time in their time zone. Pause or change it when plans change." },
-  { title: "Read the check-in", text: "See how they sounded and what they mentioned, then call them yourself." },
+// One trip round: what each step leaves for the next.
+const LOOP = [
+  { title: "The paper", text: "Photograph a prescription and check what was read. Only what you confirm reaches a call." },
+  { title: "The call", text: "At the time you pick, Asha rings in their language and asks, by name, about the doses that have come round." },
+  { title: "The note", text: "You read how it went in your own language, with what was missed or worrying set apart." },
+  { title: "What to call about", text: "One card gives the reasons, the day each came up, and a first thing to say, in their language." },
+  { title: "Your call", text: "You ring them yourself. The app counts your calls, not its own." },
 ];
 
 const STACK = [
@@ -50,19 +54,33 @@ export default function LandingPage() {
               View the code on GitHub
             </a>
           </div>
-          <p className="mt-3 text-sm text-slate-600">No account needed. Hear a call in Hindi, Tamil or Odia.</p>
+          <p className="mt-3 text-sm text-slate-600">No account needed. The demo is a two-minute story, then the whole dashboard.</p>
+        </section>
+
+        <section aria-labelledby="hear" className={`${styles.card} mx-auto max-w-xl space-y-3`}>
+          <h2 id="hear" className="text-2xl font-extrabold text-brand-navy">Hear a call</h2>
+          <p className="text-sm text-slate-700">
+            Asha rings Basanti in Odia and asks about the two medicines her daughter confirmed from the doctor&apos;s
+            paper. One was missed.
+          </p>
+          <CaptionedCall callKey="basanti-1" label="Play the call, with captions" />
         </section>
 
         <section aria-labelledby="how">
-          <h2 id="how" className="text-2xl font-extrabold text-brand-navy">How it works</h2>
-          <ol className="mt-4 grid gap-4 sm:grid-cols-3">
-            {STEPS.map((step, index) => (
-              <li key={step.title} className={styles.card}>
-                <span aria-hidden="true" className="flex size-9 items-center justify-center rounded-full bg-brand-navy font-extrabold text-white">
+          <h2 id="how" className="text-2xl font-extrabold text-brand-navy">From a doctor&apos;s paper to your phone call</h2>
+          <p className="mt-1 text-sm text-slate-700">
+            To start, ask your parent if they would like a short daily call. Then add their name, number and language.
+          </p>
+          <ol className="mt-4 space-y-3">
+            {LOOP.map((step, index) => (
+              <li key={step.title} className={`${styles.card} flex items-start gap-4`}>
+                <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-navy font-extrabold text-white">
                   {index + 1}
                 </span>
-                <h3 className="mt-3 font-extrabold text-brand-navy">{step.title}</h3>
-                <p className="mt-1 text-sm text-slate-600">{step.text}</p>
+                <div>
+                  <h3 className="font-extrabold text-brand-navy">{step.title}</h3>
+                  <p className="mt-1 text-sm text-slate-600">{step.text}</p>
+                </div>
               </li>
             ))}
           </ol>

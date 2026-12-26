@@ -187,7 +187,7 @@ export function CallAboutThis({ parent, logs, reminders, onGoalChanged }: Props)
           </div>
         )}
         <p className="text-xs text-slate-500">
-          Only your own calls count, once a day. {inDemo && "The earlier one is part of the demo's story."}
+          Only your own calls count, once a day. {inDemo && family?.days.some((day) => day < today) && "The earlier one is part of the demo's story."}
         </p>
         {failure && <ErrorNote message={failure} />}
       </div>

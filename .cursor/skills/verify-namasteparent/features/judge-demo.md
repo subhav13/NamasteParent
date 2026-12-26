@@ -4,7 +4,8 @@ The shipped dashboard with three invented people, answered from recorded data in
 
 ## Sub-features
 
-- "Try the live demo" on the landing and sign-in pages; `/demo` opens it directly.
+- The landing page plays a captioned call in one click, and downloads no sound or words before that.
+- "Try the live demo" on the landing and sign-in pages; `/demo` opens a story in six steps (`lib/demo/story.ts`): yesterday's note, the prescription, the visitor's own confirmation, what Asha will then be told (`lib/nextCall.ts`, checked against the server's `CallPlan`), the recorded call with how it works and the slips caught, and the card to ring about.
 - Every request of the dashboard is answered by `demoFetch`; one it does not know fails instead of reaching a server.
 - Whole calls to listen to, notes in 11 languages, a sample prescription, three ready sentences.
 - What it cannot do (calling, adding, uploading) says so.
@@ -20,13 +21,14 @@ python $V drive judge-demo
 
 | Leg | Path |
 | --- | --- |
-| `ui-judge-demo` | Landing page to family, a call played, a note in Bengali, no medicine named until the prescription is confirmed, then the call that asks, a sentence in Odia, a phone, exit |
+| `ui-judge-demo` | On a 360 px phone: a call played on the landing page, the six steps by keyboard, a medicine switched off and on again, the note in Hindi. Then the dashboard from a fresh load: a call played, a note in Bengali, no medicine named until the prescription is confirmed, then the call that asks, a sentence in Odia, exit |
 
 ## Gotchas
 
 - The browser refuses every request to the API and records it, so "nothing was asked" is observed, not assumed.
 - `data.json` and the sounds come from `scripts/check_calls_live.py --people scripts/demo_people.json --save DIR` and the page
   from `scripts/check_documents_live.py --out DIR demo`. What was said is never edited by hand: the demo says nobody did.
+- `trace.json` (what the code sends each Sarvam product, and the slips) is written by `scripts/build_demo_trace.py`; the English under each turn of a recording is written by hand in `data.json`. `pytest` checks both.
 - What the app makes of each call is rewritten by `scripts/rebuild_demo.py`, and `pytest` fails if it is out of
   date. An answer added by hand carries `marked_by_hand`, which the dashboard shows.
 - Nothing here shows that the recorded words still match what the current prompts would produce. They do not in
