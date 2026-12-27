@@ -8,6 +8,7 @@ import { createDemoMode, demo } from "./demo/mode";
 import { familyLine, quoteFor } from "./herWords";
 import exhibit from "./demo/dictate.json";
 import moment from "./demo/moment.json";
+import dubList from "../../public/demo/dubs.json";
 import { callTime, demoFetch, NOT_IN_DEMO, PEOPLE } from "./demo/server";
 import { CALL_LANGUAGES, READING_LANGUAGES } from "./languages";
 import { confirmation, reviewForm } from "./prescriptions";
@@ -228,7 +229,10 @@ describe("the demo", () => {
     // And any sentence the build script has had spoken.
     const spoken = SENTENCE_IDS.flatMap((id) => CALL_LANGUAGES.flatMap(({ code }) => ready(id, code)?.sound ?? []));
     // The first step's stretch of Basanti's call is a file of its own, cut by scripts/cut_moment.py.
-    assert.deepEqual(readdirSync(PUBLIC).sort(), [...sounds, ...spoken, `${moment.call}-moment.m4a`, "prescription.png"].sort());
+    // Its dubs are listed by scripts/dub_demo.py: no file is there that the list does not name.
+    const dubbed = Object.values(dubList.dubs as Record<string, { file: string }>).map(({ file }) => file);
+    const files = [...sounds, ...spoken, `${moment.call}-moment.m4a`, "prescription.png", "dubs.json", ...dubbed];
+    assert.deepEqual(readdirSync(PUBLIC).sort(), files.sort());
     assert.ok(sounds.reduce((size, sound) => size + statSync(path.join(PUBLIC, sound)).size, 0) < 2_000_000);
     // Sunita's two sentences are in every language but the ones held back: Bengali waits for a run of
     // the build script, and Kannada for a speaker.

@@ -1,10 +1,11 @@
-import { AudioLines, Brain, Ear, FileText, Languages, Mic, PhoneCall, Quote } from "lucide-react";
+import { AudioLines, Brain, Clapperboard, Ear, FileText, Languages, Mic, PhoneCall, Quote, ScanEye, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { Brand } from "@/components/BrandLogo";
 import { Moment } from "@/components/demo/Moment";
 import { StoryActions } from "@/components/demo/StoryActions";
 import { styles } from "@/components/ui/styles";
 import { HAS_SERVER, REPOSITORY_URL, RUN_YOUR_OWN } from "@/lib/hosting";
+import products from "@/lib/products.json";
 
 // One trip round: what each step leaves for the next.
 const LOOP = [
@@ -15,14 +16,25 @@ const LOOP = [
   { title: "Your call", text: "You ring them yourself. The app counts your calls, not its own." },
 ];
 
+/** An icon for each product of `lib/products.json`, which is the one list of them. */
+const ICONS: Record<string, LucideIcon> = {
+  Saaras: Ear,
+  "Sarvam 105B": Brain,
+  Bulbul: AudioLines,
+  "Mayura / Sarvam Translate": Languages,
+  "Document AI": FileText,
+  "Sarvam Prism": Quote,
+  Dictate: Mic,
+  "Token Factory": ScanEye,
+  "Content Studio": Clapperboard,
+};
+
 const STACK = [
-  { Icon: Ear, name: "Saaras v4", text: "Understands 10 Indian languages, mixed with English." },
-  { Icon: Brain, name: "Sarvam 105B", text: "Holds the conversation." },
-  { Icon: AudioLines, name: "Bulbul v4 Flash", text: "Speaks to them in their language." },
-  { Icon: Languages, name: "Mayura", text: "Translates notes for you, and your words for them." },
-  { Icon: FileText, name: "Document AI", text: "Reads a prescription, so calls can ask about each medicine by name." },
-  { Icon: Quote, name: "Sarvam Prism", text: "Finds their own words behind each worry in a note. Built to Sarvam's documentation, not yet tried live." },
-  { Icon: Mic, name: "Dictate", text: "Writes down your voice note, so Asha can ask your question. Built to Sarvam's documentation, not yet tried live." },
+  ...products.products.map(({ name, shown, card, tried }: { name: string; shown?: string; card: string; tried: string | null }) => ({
+    Icon: ICONS[name],
+    name: shown ?? name,
+    text: tried ? card : `${card} Built to Sarvam's documentation, not yet tried live.`,
+  })),
   { Icon: PhoneCall, name: "Piopiy", text: "Places the phone call." },
 ];
 

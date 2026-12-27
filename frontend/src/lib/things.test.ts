@@ -8,8 +8,15 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import dubList from "../../public/demo/dubs.json";
+import LandingPage from "../app/page";
+import { DubExample } from "../components/demo/DubExample";
+import { Dubs } from "../components/demo/Dubs";
 import { THINGS } from "../components/demo/MoreThings";
 import { readings, TwoReadersExample, type Second } from "../components/demo/TwoReadersExample";
+import { offers, type DubList } from "./demo/dubs";
+import moment from "./demo/moment.json";
+import products from "./products.json";
 
 /** The pace the story's two minutes are counted at. */
 const WORDS_A_MINUTE = 238;
@@ -67,4 +74,60 @@ describe("the two readers' exhibit, whatever a model reads", () => {
       assert.ok(seconds("Two readers check a prescription", markup, 0) <= 20);
     });
   }
+});
+
+const made = (...codes: string[]): DubList => ({
+  ...(dubList as unknown as DubList),
+  dubs: Object.fromEntries(
+    codes.map((code) => [code, { file: `moment.${code}.m4a`, on: "2027-01-04", lines: [{ asha: true, start: 0.2, end: 4.6, text: `${code} line` }] }]),
+  ),
+});
+
+describe("the dubbed moment", () => {
+  it("offers nothing until a run has made something", () => {
+    assert.deepEqual(offers(dubList as unknown as DubList, moment.sha256), []);
+    assert.equal(renderToStaticMarkup(createElement(Dubs, { offers: [] })), "");
+    const example = renderToStaticMarkup(createElement(DubExample));
+    assert.match(example, /Not tried live yet/);
+    assert.doesNotMatch(example, /coming soon|Play the moment/i);
+    assert.match(example, /Her 1\.4 second pause before answering stays/);
+  });
+
+  it("offers Hindi and English first, and says whose voices they are not", () => {
+    const list = made("ta-IN", "en-IN", "hi-IN");
+    const found = offers(list, moment.sha256);
+    assert.deepEqual(found.map(({ language }) => language), ["Hindi", "English", "Tamil"]);
+    const markup = renderToStaticMarkup(createElement(Dubs, { offers: found }));
+    assert.deepEqual([...markup.matchAll(/aria-label="(Hear it in [^"]+)"/g)].map((m) => m[1]).slice(1), ["Hear it in Hindi", "Hear it in English", "Hear it in Tamil"]);
+    assert.match(markup, /Dubbed by Content Studio in ready-made voices\. Not Basanti&#x27;s voice\./);
+    assert.match(markup, /Recorded from Content Studio on 2027-01-04/);
+    assert.equal(markup.match(/preload="none"/g)?.length, 3);
+  });
+
+  it("offers no dub of another cut of the clip", () => {
+    assert.deepEqual(offers(made("hi-IN"), "another-clip"), []);
+  });
+
+  it("takes twenty seconds with every language made", () => {
+    const list = made("hi-IN", "en-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN", "mr-IN", "pa-IN", "ta-IN", "te-IN");
+    const markup = renderToStaticMarkup(createElement(DubExample, { list }));
+    assert.match(markup, /then hear it in Hindi, English/);
+    assert.ok(seconds("Hear her in your language", markup, 0) <= 20);
+  });
+});
+
+describe("the landing page's list of what it is built with", () => {
+  const page = renderToStaticMarkup(createElement(LandingPage)).replaceAll("&#x27;", "'");
+  const list = page.split("Built with Sarvam")[1];
+
+  it("has a card for every product in the one list, and says which have not been tried live", () => {
+    const cards = list.split("<li").slice(1);
+    for (const { name, shown, card, tried } of products.products as { name: string; shown?: string; card: string; tried: string | null }[]) {
+      const found = cards.find((html) => html.includes(`>${shown ?? name}</h3>`));
+      assert.ok(found, `${name} has no card`);
+      assert.ok(found.includes("<svg"), `${name} has no icon`);
+      assert.ok(found.includes(card), name);
+      assert.equal(found.includes("not yet tried live"), !tried, name);
+    }
+  });
 });

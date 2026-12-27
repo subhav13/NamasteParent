@@ -2,10 +2,12 @@
 
 import { Pause, Play } from "lucide-react";
 import Link from "next/link";
-import { useRef, useState, type ComponentType } from "react";
+import { useEffect, useRef, useState, type ComponentType } from "react";
+import { offers, type DubList } from "@/lib/demo/dubs";
 import moment from "@/lib/demo/moment.json";
 import { ErrorNote } from "../ui/Feedback";
 import { styles } from "../ui/styles";
+import { Dubs } from "./Dubs";
 
 const SECONDS = Math.round(moment.to - moment.from);
 const NEXT = "How did she know?";
@@ -27,6 +29,18 @@ export function Moment({ intro, onward }: Props) {
   const [at, setAt] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState("");
+  const [heard, setHeard] = useState(false);
+  const [dubs, setDubs] = useState<DubList | null>(null);
+
+  // The original is always first: the other languages are not even asked for until it has been heard to
+  // its end. This line is the only gate.
+  useEffect(() => {
+    if (!heard) return;
+    fetch("/demo/dubs.json")
+      .then((answer) => (answer.ok ? answer.json() : null))
+      .then(setDubs)
+      .catch(() => {}); // the moment is whole without them
+  }, [heard]);
 
   const started = at !== null;
   const over = started && at >= moment.to;
@@ -77,10 +91,12 @@ export function Moment({ intro, onward }: Props) {
         onEnded={() => {
           setPlaying(false);
           setAt(moment.to);
+          setHeard(true);
         }}
         onError={() => without("The recording could not be loaded. The words are below.")}
       />
       {error && <ErrorNote message={error} />}
+      <Dubs offers={offers(dubs, moment.sha256)} />
       {started && Inside && <Inside at={at} follow={!error} />}
       <div data-onward="" className="flex justify-center">
         {typeof onward === "string" ? (
