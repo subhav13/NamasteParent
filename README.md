@@ -235,11 +235,15 @@ handwriting font was read without a mistake, which says little about a real one.
   sentence that names 112, or sends the parent to a doctor or to someone near at once. Otherwise, telling a
   parent to take a missed dose, to skip it, to hold the next one or to stop a medicine is replaced by a fixed
   line: ask your doctor or pharmacist. So is saying how much to take: an amount such as 5 mg, two or more
-  tablets, or one when the sentence says to take it. A parent who asks whether they may take more, take a late dose,
-  skip or stop is told only "no" or "ask your doctor". Anything else, "yes, don't worry" and "why not" too, becomes
-  the fixed line. What was taken, what is left, "no more tablets" and the strength in a medicine's own name are left
-  alone. So is advice to eat, drink or rest when no medicine is in question: a walk twice a day is not a dose. "I am
-  noting that" is dropped. The voice, the transcript and the model's own memory get the same words.
+  tablets, or one when the sentence says to take it. A parent who asks whether they may take more, take a late
+  dose, skip or stop is told "no" to what they asked, or to ask the doctor. One who asks to stop may also be told
+  to go on as they were told, and one who asks about a late dose may be told of the next one, never "with" the
+  one missed. Anything else, "yes, don't worry" and "why not" too, becomes the fixed line. Only a question asks:
+  "I will take it" is not "may I take it?", and "my cough has stopped" is no wish to stop a medicine. A dose known
+  to be missed stays missed until the parent says they took it. What was taken, what is left, "no more tablets"
+  and the strength in a medicine's own name are left alone. So is advice to eat, drink or rest when no medicine
+  is in question: a walk twice a day is not a dose. "I am noting that" is dropped. The voice, the transcript and
+  the model's own memory get the same words.
 - A second check can be switched on (`SPOKEN_SECOND_OPINION`): Sarvam Prism is asked whether a sentence about
   medicines tells the parent to take, skip or delay a dose. It can only add a stop. It gets 0.4 seconds and no
   second try, and when it is late, unsure or unreachable the rules above decide alone. It is **off** until

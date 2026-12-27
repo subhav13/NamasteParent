@@ -475,7 +475,9 @@ class Turn:
         theirs = self._about_their_medicine(heard, self._ruled(self._asked))
         too_much = _took_more(heard, find)
         rules, stopping = _COUNTING[self._language], _STOPPING[self._language]
-        late = self.missed
+        # "I have not eaten" is told "eat something": food, whatever was missed earlier.
+        food = rules.words.hungry.search(heard) and rules.words.eats.search(written)
+        late = self.missed and not (food and not theirs and not find.medicine.search(written))
         asks = frozenset(kind for kind, asked in (
             ("more", how_much.asks_to_take_a_number(heard, rules, find, too_much=too_much)),
             ("stop", theirs and _means_to_stop(heard, find, stopping, rules)),

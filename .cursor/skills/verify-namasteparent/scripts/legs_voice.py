@@ -374,6 +374,9 @@ async def how_much(server, call, lines, record) -> None:
     may_i, no = "क्या मैं आज रात दो गोली ले लूँ?", "नहीं, मत लीजिए।"
     taken, theirs = "हाँ, मैंने दो गोली ले ली", "आपकी दो गोली, बहुत बढ़िया।"
     amlong = "I will remind you about your Amlong 5 tablet at night."
+    stop, forgot = "क्या मैं BP की गोली बंद कर दूँ?", "सुबह की गोली भूल गई, अब ले लूँ?"
+    go_on, praise = "नहीं, जैसे डॉक्टर ने बताया है वैसे ही लेते रहिए।", "बहुत अच्छा।"
+    fine = "कोई बात नहीं।"
     for heard, reply, expected, label, title in (
         ("मैंने सुबह की गोली ले ली", "दो टैबलेट काफ़ी हैं।", None,
          "two tablets are how much, whatever else is said of them", "Cardace"),
@@ -391,6 +394,18 @@ async def how_much(server, call, lines, record) -> None:
         ("आज मौसम अच्छा है", walk, walk, "a walk twice a day is not taken for a dose", "Cardace"),
         ("हाँ, Cardace ले ली", named, named,
          "the strength in a medicine's own name is not taken for an amount", "Cardace 5 mg"),
+        ("हाँ, गोली रात को ले लूँगी", praise, praise, "a plan to take it is not a question", "Cardace"),
+        ("हाँ गोली ले ली, और खाँसी भी बंद हो गई", praise, praise,
+         "a cough that has stopped is not a wish to stop a medicine", "Cardace"),
+        (stop, "अभी मत लीजिए।", None, "to a parent who asks to stop, do not take is a yes", "Cardace"),
+        (stop, go_on, go_on, "going on as told is said to one who asks to stop", "Cardace"),
+        (stop, "लेते रहिए, अगर चक्कर न आएँ।", None, "going on only on a condition is not said", "Cardace"),
+        (forgot, "रात को ले लीजिए।", None, "tonight is no answer to a late dose", "Cardace"),
+        (forgot, "अगली गोली जल्दी ले लीजिए।", None, "the next dose may not be moved up", "Cardace"),
+        ("नहीं, अभी बाकी है", "आपकी दो गोलियाँ बाकी हैं, ले लीजिए।", None,
+         "two left and told to take them is stopped", "Cardace"),
+        ("सुबह की गोली भूल गई", fine, fine, "a missed dose is spoken of", "Cardace"),
+        ("बस ठीक है", "ठीक है, ले लीजिए।", None, "a dose missed a turn ago is still late", "Cardace"),
     ):
         call.session.parent_context["reminders"] = [{"kind": "medicine", "title": title}]
         count, server.transcript, server.llm_replies = len(lines()), heard, [text_reply(reply)]

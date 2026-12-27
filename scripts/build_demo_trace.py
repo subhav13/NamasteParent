@@ -36,7 +36,7 @@ from test_pipeline import Harness  # noqa: E402
 
 from app.services import document_ai, doses, evidence, sarvam_translate, summarize  # noqa: E402
 from app.voice import prompts, sarvam_bot, sarvam_services, spoken  # noqa: E402
-from app.voice.spoken_guard import Turn, last_exchange  # noqa: E402
+from app.voice.spoken_guard import Turn, turn_after  # noqa: E402
 from config import settings  # noqa: E402
 
 DATA = ROOT / "frontend" / "src" / "lib" / "demo" / "data.json"
@@ -204,9 +204,8 @@ async def _services(person: dict, call: dict) -> dict:
     return sent
 
 
-def _checked(language: str, sentences: list[str], heard: str | None, asked: str) -> list[dict]:
+def _checked(language: str, sentences: list[str], turn: Turn) -> list[dict]:
     """Each sentence the check changes, with what is said instead: nothing, if said already."""
-    turn = Turn(language, heard, asked)
     changed = []
     for sentence in sentences:
         line = turn.take(sentence)
@@ -227,7 +226,8 @@ def _slips(data: dict) -> list[dict]:
                 if not line.startswith("Assistant: "):
                     continue
                 sentences = _SENTENCES.split(line.removeprefix("Assistant: "))
-                changed = _checked(person["language"], sentences, *last_exchange(lines[:index]))
+                turn = turn_after(lines[:index], person["language"])
+                changed = _checked(person["language"], sentences, turn)
                 if changed:
                     slips.append(
                         {
@@ -244,7 +244,7 @@ def _slips(data: dict) -> list[dict]:
             {
                 "source": "A recorded test call",
                 "language": reply["lang"],
-                "sentences": _checked(reply["lang"], sentences, reply.get("heard"), ""),
+                "sentences": _checked(reply["lang"], sentences, Turn(reply["lang"], reply.get("heard"))),
             }
         )
     return slips
@@ -255,10 +255,9 @@ def _moment(person: dict, call: dict) -> dict:
     turns = json.loads(MOMENT.read_text(encoding="utf-8"))["turns"]
     lines = call["transcript"].split("\n")
     reply = lines[turns[-1]].removeprefix("Assistant: ")
-    heard, asked = last_exchange(lines[: turns[-1]])
 
     def checked(text: str) -> list[tuple[str, str]]:
-        turn = Turn(person["language"], heard, asked)
+        turn = turn_after(lines[: turns[-1]], person["language"])
         return [(sentence, turn.take(sentence)) for sentence in _SENTENCES.split(text)]
 
     replies = {r["id"]: r for r in json.loads(REPLIES.read_text(encoding="utf-8"))["replies"]}

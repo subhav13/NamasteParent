@@ -588,6 +588,8 @@ class Counting(NamedTuple):
     today: str  # later the same day: the missed dose put off, not the next one
     sooner: str  # moves a dose up: "early", "in an hour"
     unless: str  # a condition or a choice: "if you like", "unless", "every other day"
+    hungry: str  # they speak of food: not having eaten, being hungry
+    eats: str  # tells them to eat: after talk of food that is about food, missed dose or no
 
 
 # One to twenty, with the ways each is written.
@@ -675,6 +677,8 @@ COUNTING = {
         today=r"आज\s+रात|(?<!कल )(?<![ऀ-ॣ])रात\s+(?:को|में)|शाम\s+को|दोपहर\s+को",
         sooner=r"जल्दी|घंट|मिनट|थोड़ी\s+देर",
         unless=r"अगर|यदि|वरना|नहीं\s+तो|जब\s+तक(?!\s+(?:डॉक्टर|doctor))|चाहें|चाहो|या\s",
+        hungry=r"खाया|खाना|खाने|भूख|नाश्त|भोजन",
+        eats=r"(?<![ऀ-ॣ])खा\s*(?:लीजि|लें|लो|इए|इये|ओ)",
     ),
     "ta-IN": Counting(
         count=_counts("ta-IN",
@@ -726,6 +730,8 @@ COUNTING = {
         today=r"ராத்திரி|இரவு|சாயங்காலம்",
         sooner=r"சீக்கிர|மணி\s*நேர|கொஞ்ச\s+நேர|நிமிஷ",
         unless=r"ினா(?![ா-ௌ])|ுனா(?![ா-ௌ])|ந்தா(?![ா-ௌ])|இல்லன்னா|ஒழிய|விருப்ப|அல்லது",
+        hungry=r"சாப்பிட|சாப்பாடு|பசி|உணவு",
+        eats=r"சாப்பிடுங்க|சாப்பிட்டுக்கோங்க",
     ),
     "od-IN": Counting(
         count=_counts("od-IN",
@@ -772,6 +778,8 @@ COUNTING = {
         today=r"ଆଜି\s+ରାତି|ରାତିରେ|ସନ୍ଧ୍ୟା",
         sooner=r"ଶୀଘ୍ର|ଘଣ୍ଟା|ମିନିଟ",
         unless=r"ଯଦି|(?:ହେଲେ|ଲାଗିଲେ|ଆସିଲେ)|ଚାହିଁଲେ|କିମ୍ବା",
+        hungry=r"ଖାଇ|ଖାଦ୍ୟ|ଭୋକ|ଭାତ",
+        eats=r"ଖାଇନିଅ|ଖାଇଦିଅ|ଖାଆନ୍ତୁ",
     ),
     "bn-IN": Counting(
         count=_counts("bn-IN",
@@ -820,6 +828,8 @@ COUNTING = {
         today=r"আজ\s+রাত|(?<!গত )(?<!কাল )রাতে|সন্ধ্যা",
         sooner=r"তাড়াতাড়ি|ঘণ্টা|ঘন্টা|মিনিট|একটু\s+পরে",
         unless=r"যদি|হলে|নইলে|চাইলে|অথবা",
+        hungry=r"খাবার|খেয়|খাই|খাওয়া|খিদে|ভাত",
+        eats=r"খেয়ে\s*(?:নিন|নিও)|খান(?![া-ৌ্])",
     ),
     "te-IN": Counting(
         count=_counts("te-IN",
@@ -868,6 +878,8 @@ COUNTING = {
         today=r"రాత్రి|సాయంత్రం",
         sooner=r"త్వరగా|గంట|నిమిష|కాసేప",
         unless=r"తే(?![ా-ౌ])|లేకపోతే|కావాలంటే|లేదా",
+        hungry=r"తిన|భోజనం|ఆకలి",
+        eats=r"తినండి|తినేయండి",
     ),
     "mr-IN": Counting(
         count=_counts("mr-IN",
@@ -915,6 +927,8 @@ COUNTING = {
         today=r"आज\s+रात्री|(?<!काल )रात्री|संध्याकाळी",
         sooner=r"लवकर|तास|मिनिट|थोड्या\s+वेळ",
         unless=r"(?<![ऀ-ॣ])(?:जर|तर)(?![ऀ-ॣ])|नाहीतर|वाटल्यास|किंवा",
+        hungry=r"जेव|खाल्ल|भूक",
+        eats=r"खाऊन\s*घ्या|खा(?![ऀ-ॣ])|जेवा",
     ),
     "gu-IN": Counting(
         count=_counts("gu-IN",
@@ -961,6 +975,8 @@ COUNTING = {
         today=r"આજે\s+રાત|(?<!કાલે )રાત્રે|સાંજે",
         sooner=r"જલ્દી|કલાક|મિનિટ|થોડી\s+વાર",
         unless=r"(?<![઀-૿])(?:જો|તો)(?![઀-૿])|નહીંતર|અથવા",
+        hungry=r"જમ|ખાધ|ભૂખ|નાસ્તો",
+        eats=r"ખાઈ\s*લો|ખાઓ|જમી\s*લો",
     ),
     "kn-IN": Counting(
         count=_counts("kn-IN",
@@ -1007,6 +1023,8 @@ COUNTING = {
         today=r"ರಾತ್ರಿ|ಸಂಜೆ",
         sooner=r"ಬೇಗ|ಗಂಟೆ|ನಿಮಿಷ|ಸ್ವಲ್ಪ\s+ಹೊತ್ತ",
         unless=r"ದರೆ|ದ್ರೆ|ಇಲ್ಲದಿದ್ದರೆ|ಅಥವಾ",
+        hungry=r"ತಿಂದ|ಊಟ|ಹಸಿವ",
+        eats=r"ತಿನ್ನಿ|ಊಟ\s+ಮಾಡಿ",
     ),
     "ml-IN": Counting(
         count=_counts("ml-IN",
@@ -1054,6 +1072,8 @@ COUNTING = {
         today=r"ഇന്ന്\s+രാത്രി|(?<!ഇന്നലെ )രാത്രി|വൈകുന്നേരം",
         sooner=r"വേഗം|മണിക്കൂർ|മിനിറ്റ്|കുറച്ച്\s+കഴിഞ്ഞ",
         unless=r"എങ്കിൽ|ഇല്ലെങ്കിൽ|അല്ലെങ്കിൽ|ാൽ(?![ാ-ൗ])",
+        hungry=r"ഭക്ഷണം|വിശപ്പ|ഒന്നും\s+കഴിച്ചി",
+        eats=r"കഴിക്കൂ|കഴിച്ചോളൂ",
     ),
     "pa-IN": Counting(
         count=_counts("pa-IN",
@@ -1101,6 +1121,8 @@ COUNTING = {
         today=r"ਅੱਜ\s+ਰਾਤ|(?<!ਕੱਲ੍ਹ )ਰਾਤ\s+ਨੂੰ|ਸ਼ਾਮ\s+ਨੂੰ",
         sooner=r"ਜਲਦੀ|ਘੰਟ|ਮਿੰਟ|ਥੋੜੀ\s+ਦੇਰ",
         unless=r"(?<![਀-੿])ਜੇ(?![਀-੿])|ਨਹੀਂ\s+ਤਾਂ|ਜਾਂ(?![਀-੿])",
+        hungry=r"ਖਾਧ|ਰੋਟੀ|ਖਾਣਾ|ਭੁੱਖ",
+        eats=r"ਖਾ\s*ਲਓ|ਖਾਓ",
     ),
 }
 
@@ -1162,6 +1184,8 @@ COUNTING_LATIN = {
     "not_next": r"(?<![a-z])(?:with|together|both|along|at\s+(?:your\s+|the\s+)?next|(?:take|have)\s+(?:it|that|this|them))(?![a-z])",
     "today": r"(?<![a-z])(?:tonight(?!'?s)|this\s+(?:evening|afternoon|night))(?![a-z])",
     "sooner": r"(?<![a-z])(?:early|earlier|sooner|soon|hours?|minutes?|a\s+while|a\s+bit)(?![a-z])",
+    "hungry": r"(?<![a-z])(?:eat(?:en|ing)?|ate|food|hungry|lunch|dinner|breakfast)(?![a-z])",
+    "eats": r"(?<![a-z])eat(?![a-z])",
     "unless": r"(?<![a-z])(?:if|unless|except|only|as\s+long\s+as|every\s+other|alternate|up\s+to\s+you|otherwise|agar"
     r"|until(?!\s+(?:you|your)\s+(?:talk|speak|see|ask|doctor|visit|check)))(?![a-z])",
 }
