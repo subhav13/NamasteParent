@@ -338,3 +338,13 @@ def test_stopping_something_else_is_still_said_after_that():
     heard = TO_STOP["hi-IN"][0]
     for line in ("आप चिंता करना बंद कर दीजिए।", "अगर सुनाई नहीं दे रहा तो TV बंद कर दीजिए।"):
         assert Turn("hi-IN", heard).take(line) == line
+
+
+@pytest.mark.parametrize("heard", [
+    "I've stopped eating sweets, and I took my tablet",
+    "Ravi came to drop me off, and I took my tablet",
+    "रवि मुझे घर छोड़ने आया, और मैंने गोली ले ली",
+])
+def test_stopping_one_thing_does_not_stop_another(heard):
+    for line in ("AC बंद कर दीजिए।", "गीज़र बंद कर दीजिए।", "तली चीज़ें भी बंद कर दीजिए।"):
+        assert Turn("hi-IN", heard).take(line) == line, line

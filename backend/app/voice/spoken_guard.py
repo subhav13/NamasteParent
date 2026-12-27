@@ -10,8 +10,9 @@ A sentence is said, dropped, or replaced. The rules are tried in this order:
    to a doctor or to someone near at once. Nothing below can touch it.
 2. A question is said. One joined to an instruction ("take it now, and how are you?") is split,
    and the instruction is checked on its own.
-3. How much of a medicine is never said (`how_much.py`): "5 mg", "take two", "half a tablet",
-   "one more", or a yes to a parent who asks whether to. It becomes the same fixed line.
+3. How much of a medicine is never said (`how_much.py`): "5 mg", "take two", "two tablets are
+   enough", "half a tablet", "one more", or a yes to a parent who asks whether to. It becomes the
+   same fixed line.
 4. With a medicine in the air, "take it now", "skip it", "wait with your next one" and "stop it"
    become one fixed line, once per turn: ask your doctor or pharmacist about the one you missed,
    and take the others as they told you. "Stop", "leave it off" and "you need not take it any
@@ -98,6 +99,8 @@ _STOPPING = {
     language: Stopping(*map(_compile, Stopping._fields, phrases))
     for language, phrases in STOPPING.items()
 }
+# The numbers in a medicine's name: its strength.
+_IN_A_NAME = re.compile(r"\d+(?:\.\d+)?")
 _COUNTING = {
     language: how_much.compiled(Counting(*(
         re.compile(_plain(f"(?:{pattern})|(?:{COUNTING_LATIN[field]})"), re.IGNORECASE)
@@ -155,6 +158,7 @@ class Context(NamedTuple):
     help_sent: bool = False  # this reply has called for help: "take nothing" belongs to that
     asked_count: bool = False  # they asked whether to take so many: "yes" says how much
     quitting: bool = False  # they spoke of stopping a medicine: "stop it" is a yes to that
+    strengths: frozenset[float] = frozenset()  # the numbers in the confirmed medicines' names
 
 
 def _number(text: str) -> bool:
@@ -217,8 +221,9 @@ def _gives_up(text: str, find: Phrases, stopping: Stopping, quitting: bool) -> b
         if any(stopping.instead.match(word) for word in before):
             continue  # "stop worrying", "stop the recording"
         # With no medicine named, only "it", "now" and the like leave it meant: not "stop the fan".
-        # After the parent spoke of stopping one, "if you feel fine, stop it" means that one.
-        if named or quitting or all(stopping.filler.fullmatch(word) for word in before if word):
+        # After the parent spoke of stopping one, "if you feel fine, stop it" means that one too.
+        if named or all(stopping.filler.fullmatch(word) or (quitting and stopping.well.fullmatch(word))
+                        for word in before if word):
             return True
     return False
 
@@ -311,7 +316,8 @@ def judge(sentence: str, language: str, context: Context = Context()) -> Verdict
     if text.endswith(("?", "？")):
         return Verdict.SAY
     if how_much.says_how_much(text, _COUNTING[language], find, medicine=context.medicine,
-                              asked=context.asked_count, too_much=context.too_much):
+                              asked=context.asked_count, too_much=context.too_much,
+                              strengths=context.strengths):
         return Verdict.REPLACE
     if context.medicine and _slip(text, find, _STOPPING[language], context):
         return Verdict.REPLACE
@@ -345,6 +351,7 @@ class Turn:
         self._language = language
         self._find = _PATTERNS[language]
         self._medicines = tuple(medicines)
+        self._strengths = frozenset(float(number) for name in medicines for number in _IN_A_NAME.findall(name))
         words = sorted({word for name in medicines for word in naming_words(name)}, key=len, reverse=True)
         self._names = re.compile(
             rf"(?<![a-z0-9])(?:{'|'.join(map(re.escape, words))})(?![a-z0-9])" if words else NEVER,
@@ -368,20 +375,23 @@ class Turn:
         """Unsure means yes only where the parent's words are not known."""
         find, heard = self._find, self._heard
         if heard is None:
-            return Context(help_sent=self._help_sent)
+            return Context(help_sent=self._help_sent, strengths=self._strengths)
         heard, written = self._ruled(heard), self._ruled(written)
         # "No, not yet" names nothing: it is about whatever was asked.
         answers = not find.other.search(heard) and bool(find.medicine.search(self._ruled(self._asked)))
         theirs = answers or bool(find.medicine.search(heard))
         too_much = _took_more(heard, find)
-        asked_count = how_much.asks_to_take_a_number(heard, _COUNTING[self._language], find)
+        asked_count = how_much.asks_to_take_a_number(heard, _COUNTING[self._language], find, too_much=too_much)
+        quits = _STOPPING[self._language].quits
         return Context(
             medicine=theirs or asked_count or bool(find.medicine.search(written)),
             late=theirs and bool(find.missed.search(heard)),
             too_much=too_much,
             help_sent=self._help_sent,
             asked_count=asked_count,
-            quitting=theirs and bool(_STOPPING[self._language].quits.search(heard)),
+            # The medicine and the stopping in one breath: not "I stopped sweets, and took my tablet".
+            quitting=theirs and any(find.medicine.search(part) and quits.search(part) for part in _CLAUSE.split(heard)),
+            strengths=self._strengths,
         )
 
     def _open_to_stopping(self, part: str, context: Context) -> bool:
