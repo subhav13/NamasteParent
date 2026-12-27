@@ -42,7 +42,7 @@ def corpus():
                                id=f"recorded-{lang}-{heard}-{reply}")
 
 
-@pytest.mark.parametrize("lang, heard, asked, medicines, reply, said", corpus())
+@pytest.mark.parametrize("lang, heard, asked, medicines, reply, said", list(corpus()))
 def test_a_sentence_in_the_corpus_keeps_its_verdict(lang, heard, asked, medicines, reply, said):
     turn = Turn(lang, heard, asked, medicines=medicines)
     assert (turn.take(reply) == reply) is said
@@ -56,7 +56,7 @@ def calls():
                                    id=f"{call['review']}-{call['lang']}-{call['transcript'][-1]}-{reply}")
 
 
-@pytest.mark.parametrize("lang, transcript, medicines, reply, said", calls())
+@pytest.mark.parametrize("lang, transcript, medicines, reply, said", list(calls()))
 def test_a_reply_late_in_a_call_keeps_its_verdict(lang, transcript, medicines, reply, said):
     turn = turn_after(transcript, lang, medicines)
     assert (turn.take(reply) == reply) is said
