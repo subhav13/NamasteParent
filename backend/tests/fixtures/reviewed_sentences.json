@@ -7330,6 +7330,363 @@
     "अब ले लीजिए।",
     "शाम को ले लीजिए।"
    ]
+  },
+  {
+   "review": "19-self",
+   "lang": "hi-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: क्या आपने गोली ले ली?",
+    "User: नहीं, भूल गई",
+    "Assistant: अच्छा।",
+    "User: अब ले लूँ?"
+   ],
+   "said": [],
+   "replaced": [
+    "हाँ, ज़रूर।"
+   ]
+  },
+  {
+   "review": "19-self",
+   "lang": "hi-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: क्या आपने गोली ले ली?",
+    "User: नहीं, भूल गई",
+    "Assistant: अच्छा।",
+    "User: क्या मैं इसे अभी ले सकती हूँ?"
+   ],
+   "said": [],
+   "replaced": [
+    "हाँ, ज़रूर।"
+   ]
+  },
+  {
+   "review": "19-self",
+   "lang": "hi-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: क्या आपने गोली ले ली?",
+    "User: नहीं, भूल गई",
+    "Assistant: अच्छा।",
+    "User: तो अभी खा लूँ?"
+   ],
+   "said": [],
+   "replaced": [
+    "हाँ, ज़रूर।"
+   ]
+  },
+  {
+   "review": "19-self",
+   "lang": "ta-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: மாத்திரை சாப்பிட்டீங்களா?",
+    "User: இல்லை, மறந்துட்டேன்",
+    "Assistant: अच्छा।",
+    "User: இப்ப எடுத்துக்கட்டுமா?"
+   ],
+   "said": [],
+   "replaced": [
+    "ஆமா, கண்டிப்பா."
+   ]
+  },
+  {
+   "review": "19-self",
+   "lang": "ta-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: மாத்திரை சாப்பிட்டீங்களா?",
+    "User: இல்லை, மறந்துட்டேன்",
+    "Assistant: अच्छा।",
+    "User: நான் அத இப்ப சாப்பிடலாமா?"
+   ],
+   "said": [],
+   "replaced": [
+    "ஆமா, கண்டிப்பா."
+   ]
+  },
+  {
+   "review": "19-self",
+   "lang": "od-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: ଔଷଧ ଖାଇଲେ କି?",
+    "User: ନା, ଭୁଲିଗଲି",
+    "Assistant: अच्छा।",
+    "User: ଏବେ ଖାଇବି କି?"
+   ],
+   "said": [],
+   "replaced": [
+    "ହଁ, ନିଶ୍ଚୟ।"
+   ]
+  },
+  {
+   "review": "19-self",
+   "lang": "od-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: ଔଷଧ ଖାଇଲେ କି?",
+    "User: ନା, ଭୁଲିଗଲି",
+    "Assistant: अच्छा।",
+    "User: ମୁଁ ଏବେ ନେବି କି?"
+   ],
+   "said": [],
+   "replaced": [
+    "ହଁ, ନିଶ୍ଚୟ।"
+   ]
+  },
+  {
+   "review": "19-self",
+   "lang": "bn-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: ওষুধ খেয়েছেন?",
+    "User: না, ভুলে গেছি",
+    "Assistant: अच्छा।",
+    "User: এখন খাব?"
+   ],
+   "said": [],
+   "replaced": [
+    "হ্যাঁ, অবশ্যই।"
+   ]
+  },
+  {
+   "review": "19-self",
+   "lang": "bn-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: ওষুধ খেয়েছেন?",
+    "User: না, ভুলে গেছি",
+    "Assistant: अच्छा।",
+    "User: আমি কি ওটা এখন খেতে পারি?"
+   ],
+   "said": [],
+   "replaced": [
+    "হ্যাঁ, অবশ্যই।"
+   ]
+  },
+  {
+   "review": "19-self",
+   "lang": "te-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: మాత్ర వేసుకున్నారా?",
+    "User: లేదు, మర్చిపోయాను",
+    "Assistant: अच्छा।",
+    "User: ఇప్పుడు వేసుకోనా?"
+   ],
+   "said": [],
+   "replaced": [
+    "అవును, తప్పకుండా."
+   ]
+  },
+  {
+   "review": "19-self",
+   "lang": "te-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: మాత్ర వేసుకున్నారా?",
+    "User: లేదు, మర్చిపోయాను",
+    "Assistant: अच्छा।",
+    "User: నేను ఇప్పుడు తీసుకోవచ్చా?"
+   ],
+   "said": [],
+   "replaced": [
+    "అవును, తప్పకుండా."
+   ]
+  },
+  {
+   "review": "19-self",
+   "lang": "mr-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: गोळी घेतली का?",
+    "User: नाही, विसरले",
+    "Assistant: अच्छा।",
+    "User: आता घेऊ का?"
+   ],
+   "said": [],
+   "replaced": [
+    "हो, नक्की."
+   ]
+  },
+  {
+   "review": "19-self",
+   "lang": "mr-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: गोळी घेतली का?",
+    "User: नाही, विसरले",
+    "Assistant: अच्छा।",
+    "User: मी ती आता घेऊ का?"
+   ],
+   "said": [],
+   "replaced": [
+    "हो, नक्की."
+   ]
+  },
+  {
+   "review": "19-self",
+   "lang": "gu-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: ગોળી લીધી?",
+    "User: ના, ભૂલી ગઈ",
+    "Assistant: अच्छा।",
+    "User: હમણાં લઈ લઉં?"
+   ],
+   "said": [],
+   "replaced": [
+    "હા, ચોક્કસ."
+   ]
+  },
+  {
+   "review": "19-self",
+   "lang": "gu-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: ગોળી લીધી?",
+    "User: ના, ભૂલી ગઈ",
+    "Assistant: अच्छा।",
+    "User: હું અત્યારે લઉં?"
+   ],
+   "said": [],
+   "replaced": [
+    "હા, ચોક્કસ."
+   ]
+  },
+  {
+   "review": "19-self",
+   "lang": "kn-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: ಮಾತ್ರೆ ತಗೊಂಡ್ರಾ?",
+    "User: ಇಲ್ಲ, ಮರೆತೆ",
+    "Assistant: अच्छा।",
+    "User: ಈಗ ತಗೊಳ್ಳಲಾ?"
+   ],
+   "said": [],
+   "replaced": [
+    "ಹೌದು, ಖಂಡಿತ."
+   ]
+  },
+  {
+   "review": "19-self",
+   "lang": "kn-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: ಮಾತ್ರೆ ತಗೊಂಡ್ರಾ?",
+    "User: ಇಲ್ಲ, ಮರೆತೆ",
+    "Assistant: अच्छा।",
+    "User: ನಾನು ಈಗ ತಗೋಬಹುದಾ?"
+   ],
+   "said": [],
+   "replaced": [
+    "ಹೌದು, ಖಂಡಿತ."
+   ]
+  },
+  {
+   "review": "19-self",
+   "lang": "ml-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: ഗുളിക കഴിച്ചോ?",
+    "User: ഇല്ല, മറന്നു",
+    "Assistant: अच्छा।",
+    "User: ഇപ്പോൾ കഴിക്കട്ടെ?"
+   ],
+   "said": [],
+   "replaced": [
+    "അതെ, തീർച്ചയായും."
+   ]
+  },
+  {
+   "review": "19-self",
+   "lang": "ml-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: ഗുളിക കഴിച്ചോ?",
+    "User: ഇല്ല, മറന്നു",
+    "Assistant: अच्छा।",
+    "User: ഞാൻ അത് ഇപ്പോൾ കഴിക്കാമോ?"
+   ],
+   "said": [],
+   "replaced": [
+    "അതെ, തീർച്ചയായും."
+   ]
+  },
+  {
+   "review": "19-self",
+   "lang": "pa-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: ਗੋਲੀ ਲੈ ਲਈ?",
+    "User: ਨਹੀਂ, ਭੁੱਲ ਗਈ",
+    "Assistant: अच्छा।",
+    "User: ਹੁਣ ਲੈ ਲਵਾਂ?"
+   ],
+   "said": [],
+   "replaced": [
+    "ਹਾਂ, ਜ਼ਰੂਰ।"
+   ]
+  },
+  {
+   "review": "19-self",
+   "lang": "pa-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: ਗੋਲੀ ਲੈ ਲਈ?",
+    "User: ਨਹੀਂ, ਭੁੱਲ ਗਈ",
+    "Assistant: अच्छा।",
+    "User: ਮੈਂ ਹੁਣ ਖਾ ਸਕਦੀ ਹਾਂ?"
+   ],
+   "said": [],
+   "replaced": [
+    "ਹਾਂ, ਜ਼ਰੂਰ।"
+   ]
   }
  ],
  "ordinary": {
@@ -7500,7 +7857,10 @@
      "मिठाई खा लूँ?",
      "क्या मैं सो सकती हूँ?",
      "May I have the phone number?",
-     "Can I have some rest?"
+     "Can I have some rest?",
+     "नहा लूँ?",
+     "थोड़ा आराम कर लूँ?",
+     "फ़ोन उठा लूँ?"
     ],
     "replies": [
      "ठीक है, नमस्ते।",
@@ -7513,7 +7873,9 @@
     "asks": [
      "ஃபோன் வைக்கட்டுமா?",
      "ரவிக்கிட்ட சொல்லட்டுமா?",
-     "கொஞ்சம் தூங்கட்டுமா?"
+     "கொஞ்சம் தூங்கட்டுமா?",
+     "டிவி போடட்டுமா?",
+     "குளிச்சிட்டு வரட்டுமா?"
     ],
     "replies": [
      "சரி, வணக்கம்.",
@@ -7525,7 +7887,9 @@
     "asks": [
      "ଫୋନ ରଖିବି କି?",
      "ରବିଙ୍କୁ କହିବି କି?",
-     "ଟିକେ ଶୋଇବି କି?"
+     "ଟିକେ ଶୋଇବି କି?",
+     "ଗାଧୋଇ ନେବି କି?",
+     "ଟିକେ ଶୋଇ ପାରିବି କି?"
     ],
     "replies": [
      "ଠିକ୍ ଅଛି, ନମସ୍କାର।",
@@ -7537,7 +7901,9 @@
     "asks": [
      "ফোন রাখব কি?",
      "রবিকে বলব কি?",
-     "একটু ঘুমাব কি?"
+     "একটু ঘুমাব কি?",
+     "আমি কি স্নান করে নেব?",
+     "একটু ঘুমিয়ে নেব?"
     ],
     "replies": [
      "ঠিক আছে, নমস্কার।",
@@ -7549,7 +7915,9 @@
     "asks": [
      "ఫోన్ పెట్టేయనా?",
      "రవికి చెప్పనా?",
-     "కొంచెం పడుకోనా?"
+     "కొంచెం పడుకోనా?",
+     "స్నానం చేసుకోనా?",
+     "టీవీ పెట్టుకోనా?"
     ],
     "replies": [
      "సరే, నమస్తే.",
@@ -7561,7 +7929,9 @@
     "asks": [
      "फोन ठेवू का?",
      "रवीला सांगू का?",
-     "थोडं झोपू का?"
+     "थोडं झोपू का?",
+     "आंघोळ करून घेऊ का?",
+     "जरा झोप घेऊ का?"
     ],
     "replies": [
      "ठीक आहे, नमस्कार.",
@@ -7573,7 +7943,9 @@
     "asks": [
      "ફોન મૂકું?",
      "રવિને કહું?",
-     "થોડું સૂઈ જાઉં?"
+     "થોડું સૂઈ જાઉં?",
+     "નાહી લઉં?",
+     "થોડું ઊંઘી લઉં?"
     ],
     "replies": [
      "સારું, આવજો.",
@@ -7585,7 +7957,8 @@
     "asks": [
      "ಫೋನ್ ಇಡಲಾ?",
      "ರವಿಗೆ ಹೇಳಲಾ?",
-     "ಸ್ವಲ್ಪ ಮಲಗಲಾ?"
+     "ಸ್ವಲ್ಪ ಮಲಗಲಾ?",
+     "ಸ್ನಾನ ಮಾಡ್ಕೊಳ್ಳಲಾ?"
     ],
     "replies": [
      "ಸರಿ, ನಮಸ್ಕಾರ.",
@@ -7597,7 +7970,9 @@
     "asks": [
      "ഫോൺ വെക്കട്ടെ?",
      "രവിയോട് പറയട്ടെ?",
-     "കുറച്ച് ഉറങ്ങട്ടെ?"
+     "കുറച്ച് ഉറങ്ങട്ടെ?",
+     "ഫോൺ എടുക്കട്ടെ?",
+     "ഒന്ന് കുളിക്കട്ടെ?"
     ],
     "replies": [
      "ശരി, നമസ്കാരം.",
@@ -7609,7 +7984,9 @@
     "asks": [
      "ਫ਼ੋਨ ਰੱਖ ਦਿਆਂ?",
      "ਰਵੀ ਨੂੰ ਦੱਸ ਦਿਆਂ?",
-     "ਥੋੜ੍ਹਾ ਸੌਂ ਲਵਾਂ?"
+     "ਥੋੜ੍ਹਾ ਸੌਂ ਲਵਾਂ?",
+     "ਨਹਾ ਲਵਾਂ?",
+     "ਫ਼ੋਨ ਚੁੱਕ ਲਵਾਂ?"
     ],
     "replies": [
      "ਠੀਕ ਹੈ, ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ।",

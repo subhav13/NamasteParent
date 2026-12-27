@@ -480,14 +480,21 @@ def is_asking(said: str, how: Counting, find: Phrases) -> bool:
     return said.rstrip().endswith(("?", "？")) or bool(how.may_i.search(said) or find.asking.search(said))
 
 
+def _names_nothing_else(said: str, at: int, how: Counting, find: Phrases) -> bool:
+    """"Shall I take it now?", not "shall I take a nap?": nothing else is named before the verb. In
+    Bengali, Marathi or Gujarati "take" also helps other verbs."""
+    words = _words(re.split("[,;।?!.]", said[:at])[-1])
+    return all(how.light.fullmatch(word) or how.at_a_time.search(word) or find.now.search(word) for word in words)
+
+
 def asks_to_take(heard: str, rules: Rules, find: Phrases) -> bool:
     """Whether a question of theirs is about taking a dose: "shall I take it now?" The verb has to
     be to take. "Shall I hang up?" and "may I tell Ravi?" ask leave for something else."""
     how = rules.words
     for said in sentences(heard):
-        # An Indian verb alone is also "shall I sleep a little?": it needs a medicine, or `may_take`.
-        taking = (how.may_take.search(said) or find.take.search(said)
-                  or (find.medicine.search(said) and how.take.search(said)))
+        # An Indian verb alone needs a medicine, or a `may_take` with nothing else before it.
+        taking = (find.take.search(said) or (find.medicine.search(said) and how.take.search(said))
+                  or any(_names_nothing_else(said, found.start(), how, find) for found in how.may_take.finditer(said)))
         if not (taking and is_asking(said, how, find)):
             continue
         # "Can I take a walk?"
