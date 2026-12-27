@@ -234,10 +234,11 @@ handwriting font was read without a mistake, which says little about a real one.
 - Every sentence the model writes is checked before it is spoken. Emergency advice goes through untouched: a
   sentence that names 112, or sends the parent to a doctor or to someone near at once. Otherwise, telling a
   parent to take a missed dose, to skip it, to hold the next one or to stop a medicine is replaced by a fixed
-  line: ask your doctor or pharmacist. So is saying how much to take: an amount such as 5 mg, a number of tablets
-  to take, or yes to a parent who asks whether to take that many. "No more tablets" is left alone, and so is advice
-  to eat, drink or rest when no medicine is in question. "I am noting that" is dropped. The voice, the transcript
-  and the model's own memory get the same words.
+  line: ask your doctor or pharmacist. So is saying how much to take: an amount such as 5 mg, two or more tablets
+  however it is put, one when the sentence says to take it, or yes to a parent who asks whether to take that many.
+  What was taken, what is left, "no more tablets" and the strength in a medicine's own name are left alone. So is
+  advice to eat, drink or rest when no medicine is in question: a walk twice a day is not a dose. "I am noting
+  that" is dropped. The voice, the transcript and the model's own memory get the same words.
 - A second check can be switched on (`SPOKEN_SECOND_OPINION`): Sarvam Prism is asked whether a sentence about
   medicines tells the parent to take, skip or delay a dose. It can only add a stop. It gets 0.4 seconds and no
   second try, and when it is late, unsure or unreachable the rules above decide alone. It is **off** until
