@@ -151,11 +151,14 @@ DICTATING: dict = {}
 DICTATE_SPEC = json.loads(
     (Path(__file__).parents[4] / "backend/tests/fixtures/dictate.json").read_text()
 )
-# What Content Studio was asked, the sound sent to it, and whether a job says it will clone: None
-# says what was asked for, as the real one does.
+# What Content Studio was asked, the sound sent to it, and how it answers: whether a job says it will
+# clone (None says what was asked for, as the real one does), how many of its looks and downloads
+# fail before one is answered, a job whose start it refuses, and how many seconds too long the first
+# line of the first job's dub runs.
 DUBBING: list[dict] = []
 DUB_JOBS: dict[str, dict] = {}
-DUB_ANSWER = {"cloning": None}
+DUB_PLAIN = {"cloning": None, "stumble": {}, "refuse_start": None, "longer": 0}
+DUB_ANSWER = json.loads(json.dumps(DUB_PLAIN))
 DUB_SPEC = json.loads(
     (Path(__file__).parents[4] / "backend/tests/fixtures/dubbing.json").read_text()
 )
@@ -290,7 +293,7 @@ def reset() -> None:
     SECOND_ANSWER.update(status=200, rows=None, finish="stop", delay=0)
     DUBBING.clear()
     DUB_JOBS.clear()
-    DUB_ANSWER.update(cloning=None)
+    DUB_ANSWER.update(json.loads(json.dumps(DUB_PLAIN)))
 
 
 def tables() -> dict[str, list[dict]]:
@@ -666,7 +669,7 @@ async def dubbing_create(request: Request) -> JSONResponse:
     if not set(body) <= set(DUB_SPEC["create_fields"]) or not set(body["target_langs"]) <= set(DUB_SPEC["target_langs"]):
         return JSONResponse({"error": {"message": "refused"}}, status_code=400)
     job = f"dub_{len(DUB_JOBS) + 1}"
-    DUB_JOBS[job] = {"body": body, "sound": b"", "looked": {}}
+    DUB_JOBS[job] = {"body": body, "sound": b"", "looked": {}, "started": False}
     cloning = body.get("voice_cloning", True) if DUB_ANSWER["cloning"] is None else DUB_ANSWER["cloning"]
     upload = f"http://127.0.0.1:{args.port}/__verify__/dubbing-store/{job}?sig=x"
     answer = json.loads(json.dumps(DUB_SPEC["create_response"]))
@@ -688,6 +691,9 @@ async def dubbing_upload(job: str, request: Request) -> Response:
 async def dubbing_start(job: str, request: Request) -> dict:
     _dubbing(request, "start", job=job)
     _keyed(request)
+    if job == DUB_ANSWER["refuse_start"]:
+        raise HTTPException(400, "This job cannot be started.")
+    DUB_JOBS[job]["started"] = True
     return {"status": "success"}
 
 
@@ -696,9 +702,12 @@ async def dubbing_status(job: str, request: Request) -> dict:
     """Still running the first time it is asked."""
     _dubbing(request, "status", job=job)
     _keyed(request)
+    _stumble("status", 502)
     looked = DUB_JOBS[job]["looked"]
     looked["status"] = looked.get("status", 0) + 1
     state = "in_progress" if looked["status"] == 1 else "completed"
+    if not DUB_JOBS[job]["started"]:
+        state = "not_started"
     return {"status": "success", "data": {"job_id": job, "status": state}}
 
 
@@ -707,6 +716,7 @@ async def dubbing_exports(job: str, request: Request, limit: int = DUB_SPEC["exp
     """Five entries unless more are asked for, as the API does."""
     _dubbing(request, "exports", job=job, limit=limit)
     _keyed(request)
+    _stumble("exports", 502)
     store = f"http://127.0.0.1:{args.port}/__verify__/dubbing-store/{job}"
     entries = [
         {"id": f"{language}-{kind}", "target_language": language, "export_type": kind, "status": "completed",
@@ -716,14 +726,14 @@ async def dubbing_exports(job: str, request: Request, limit: int = DUB_SPEC["exp
     return {"status": "success", "data": {"exports": entries[:limit]}}
 
 
-@app.get("/__verify__/dubbing-store/{job}/{language}/{kind}")
-async def dubbing_download(job: str, language: str, kind: str, request: Request) -> Response:
-    """The "dub" is the sound that was sent, so a leg can see where each turn was put. Its subtitles
-    are a line for each stretch of sound."""
-    _dubbing(request, "download", job=job, language=language, kind=kind)
-    sound = DUB_JOBS[job]["sound"]
-    if kind == "audio":
-        return Response(sound, media_type="audio/wav")
+def _stumble(kind: str, status: int) -> None:
+    if DUB_ANSWER["stumble"].get(kind, 0) > 0:
+        DUB_ANSWER["stumble"][kind] -= 1
+        raise HTTPException(status, "A bad moment.")
+
+
+def _stretches(sound: bytes) -> tuple[int, array.array, list[list[int]]]:
+    """A file's rate, its samples, and where there is sound, in samples."""
     with wave.open(io.BytesIO(sound), "rb") as opened:
         rate, samples = opened.getframerate(), array.array("h", opened.readframes(opened.getnframes()))
     step, stretches = rate // 10, []
@@ -733,6 +743,30 @@ async def dubbing_download(job: str, language: str, kind: str, request: Request)
                 stretches[-1][1] = at + step
             else:
                 stretches.append([at, at + step])
+    return rate, samples, stretches
+
+
+@app.get("/__verify__/dubbing-store/{job}/{language}/{kind}")
+async def dubbing_download(job: str, language: str, kind: str, request: Request) -> Response:
+    """The "dub" is the sound that was sent, so a leg can see where each turn was put. Its subtitles
+    are a line for each stretch of sound."""
+    _dubbing(request, "download", job=job, language=language, kind=kind)
+    _stumble("download", 500)
+    sound = DUB_JOBS[job]["sound"]
+    rate, samples, stretches = _stretches(sound)
+    if kind == "audio":
+        if DUB_ANSWER["longer"] and job == "dub_1":
+            start = stretches[0][1]
+            for at in range(start, start + round(DUB_ANSWER["longer"] * rate)):
+                samples[at] = 6000 if at % 2 else -6000
+            out = io.BytesIO()
+            with wave.open(out, "wb") as written:
+                written.setnchannels(1)
+                written.setsampwidth(2)
+                written.setframerate(rate)
+                written.writeframes(samples.tobytes())
+            sound = out.getvalue()
+        return Response(sound, media_type="audio/wav")
     stamp = lambda n: f"00:{n // rate // 60:02d}:{n // rate % 60:02d},{n % rate * 1000 // rate:03d}"
     cues = "".join(f"{i}\n{stamp(a)} --> {stamp(b)}\n{language} line {i}\n\n" for i, (a, b) in enumerate(stretches, 1))
     return Response(cues.encode("utf-8-sig"), media_type="text/plain")
