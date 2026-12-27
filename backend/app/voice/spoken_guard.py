@@ -531,6 +531,11 @@ def last_exchange(transcript: list[str]) -> tuple[str | None, str]:
     return (" ".join(heard) or None), ""
 
 
+def turn_after(transcript: list[str], language: str, medicines: Collection[str] = ()) -> Turn:
+    """The turn that replies to what a call has heard so far."""
+    return Turn(language, *last_exchange(transcript), medicines=medicines)
+
+
 class SpokenGuard(FrameProcessor):
     """Between the model and the voice. Sends the voice whole sentences that have passed.
 
@@ -549,7 +554,7 @@ class SpokenGuard(FrameProcessor):
         known = self._session.parent_context
         language = languages.call_language(known.get("language"))
         medicines = [r["title"] for r in known.get("reminders") or [] if r.get("kind") == "medicine"]
-        return Turn(language, *last_exchange(self._session.transcript), medicines=medicines)
+        return turn_after(self._session.transcript, language, medicines)
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)

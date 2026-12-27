@@ -19,7 +19,7 @@ from datetime import datetime
 import pytz
 
 from app.voice import prompts, spoken
-from app.voice.spoken_guard import Turn, last_exchange
+from app.voice.spoken_guard import turn_after
 
 # Invented for the rehearsal: nobody's family. The day is fixed, so the same files come out every time.
 PARENT = {
@@ -431,7 +431,7 @@ def review(lines: list[tuple[bool, str]], language: str) -> list[str | None]:
             verdicts.append(None)
             continue
         before = [f"{'Assistant' if theirs else 'User'}: {words}" for theirs, words in lines[:at]]
-        turn = Turn(_language_of(text, language), *last_exchange(before), medicines=medicines())
+        turn = turn_after(before, _language_of(text, language), medicines())
         sentences = [sentence for sentence in _SENTENCES.split(text.strip()) if sentence]
         said = [turn.take(sentence) for sentence in sentences]
         verdicts.append(None if said == sentences else " ".join(line for line in said if line))
