@@ -231,7 +231,7 @@ describe("the demo", () => {
     // The first step's stretch of Basanti's call is a file of its own, cut by scripts/cut_moment.py.
     // Its dubs are listed by scripts/dub_demo.py: no file is there that the list does not name.
     const dubbed = Object.values(dubList.dubs as Record<string, { file: string }>).map(({ file }) => file);
-    const files = [...sounds, ...spoken, `${moment.call}-moment.m4a`, "prescription.png", "dubs.json", ...dubbed];
+    const files = [...sounds, ...spoken, `${moment.call}-moment.m4a`, "prescription.png", "dubs.json", "rehearsal.json", ...dubbed];
     assert.deepEqual(readdirSync(PUBLIC).sort(), files.sort());
     assert.ok(sounds.reduce((size, sound) => size + statSync(path.join(PUBLIC, sound)).size, 0) < 2_000_000);
     // Sunita's two sentences are in every language but the ones held back: Bengali waits for a run of

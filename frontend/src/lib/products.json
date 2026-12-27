@@ -76,6 +76,14 @@
       "model": "Dubbing API",
       "code": ["backend/app/services/dubbing.py"],
       "tried": null
+    },
+    {
+      "name": "Voice Agents",
+      "card": "Rehearses twelve difficult calls, and lets you talk to Asha yourself.",
+      "job": "Rehearses twelve difficult calls on the instructions a real call gets, marked by Sarvam's judge, and lets you play the parent in the browser",
+      "model": "Test suites API, browser SDK",
+      "code": ["backend/app/services/voice_agents.py"],
+      "tried": null
     }
   ]
 }

@@ -56,7 +56,7 @@ export function DemoBanner({ inStory = false }: { inStory?: boolean }) {
               code with stand-ins for Sarvam.
             </p>
             <p>
-              This page runs in your browser. It has no account, calls nobody and sends nothing to our server.
+              This page runs in your browser. It has no account, calls nobody and sends nothing to our server, unless this copy lets visitors talk to Asha and you choose to.
               Changes last until you reload.
             </p>
           </div>

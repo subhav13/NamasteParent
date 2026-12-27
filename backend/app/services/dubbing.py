@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 import httpx
 from pydantic import BaseModel, ValidationError
 
+from app.utils.looks import Transient, look, passing
 from config import settings
 
 # What the app can be read in, but for Odia, which is the language of the clip itself.
@@ -38,12 +39,8 @@ class DubbingFailed(RuntimeError):
     """What to tell the maintainer who ran the script."""
 
 
-class Transient(DubbingFailed):
-    """A failure that the next try may not meet: the network, or the service having a bad moment."""
-
-
-def _passing(status: int) -> bool:
-    return status == 429 or status >= 500
+class _Passing(DubbingFailed, Transient):
+    """A bad moment: `look` tries it again, and a run that stops reports it."""
 
 
 class _Created(BaseModel):
@@ -108,7 +105,7 @@ async def _ask(client: httpx.AsyncClient, method: str, path: str, **options) -> 
             **options,
         )
     except httpx.HTTPError as e:
-        raise Transient(f"Sarvam could not be reached ({type(e).__name__}).") from e
+        raise _Passing(f"Sarvam could not be reached ({type(e).__name__}).") from e
     try:
         answer = response.json()
     except ValueError:
@@ -117,7 +114,7 @@ async def _ask(client: httpx.AsyncClient, method: str, path: str, **options) -> 
         error = answer.get("error") if isinstance(answer, dict) else None
         said = (error or {}).get("message") if isinstance(error, dict) else None
         said = said or (answer.get("message") if isinstance(answer, dict) else None)
-        failure = Transient if _passing(response.status_code) else DubbingFailed
+        failure = _Passing if passing(response.status_code) else DubbingFailed
         raise failure(f"Sarvam returned {response.status_code}: {str(said or '')[:200]}")
     return answer.get("data") if isinstance(answer.get("data"), dict) else {}
 
@@ -168,24 +165,13 @@ async def start(client: httpx.AsyncClient, job: Job) -> None:
     await _ask(client, "POST", f"/jobs/{job.id}/start")
 
 
-async def _look(read, every: float, deadline: float):
-    """Try a request that only reads until it answers or the time is up. Never one that spends."""
-    while True:
-        try:
-            return await read()
-        except Transient:  # a look is tried again
-            if time.monotonic() > deadline:
-                raise
-            await asyncio.sleep(every)
-
-
 async def status(client: httpx.AsyncClient, job: Job, every: float, within: float) -> _Status:
     """Where a job has got to."""
 
     async def read() -> _Status:
         return _read(_Status, await _ask(client, "GET", f"/jobs/{job.id}/live-status"))
 
-    return await _look(read, every, time.monotonic() + within)
+    return await look(read, every, time.monotonic() + within)
 
 
 async def finished(client: httpx.AsyncClient, job: Job, languages: list[str], every: float, within: float) -> dict:
@@ -211,7 +197,7 @@ async def finished(client: httpx.AsyncClient, job: Job, languages: list[str], ev
 
     wanted = {(language, kind) for language in languages for kind in EXPORTS}
     while True:  # the files are made after the job is done
-        listed = {(e.target_language, e.export_type): e for e in (await _look(exports, every, deadline)).exports}
+        listed = {(e.target_language, e.export_type): e for e in (await look(exports, every, deadline)).exports}
         settled = {key for key, export in listed.items() if export.status in ("completed", "failed")}
         # A language that the job could not dub may never be listed.
         partial = now.status == "partial_failure" and listed and set(listed) <= settled
@@ -232,10 +218,10 @@ async def fetch(client: httpx.AsyncClient, url: str, every: float, within: float
         try:
             response = await client.get(address, follow_redirects=True)
         except httpx.HTTPError as e:
-            raise Transient(f"A file could not be downloaded ({type(e).__name__}).") from e
+            raise _Passing(f"A file could not be downloaded ({type(e).__name__}).") from e
         if response.status_code >= 300 or len(response.content) > MAX_DOWNLOAD_BYTES:
-            failure = Transient if _passing(response.status_code) else DubbingFailed
+            failure = _Passing if passing(response.status_code) else DubbingFailed
             raise failure(f"A file could not be downloaded ({response.status_code}).")
         return response.content
 
-    return await _look(read, every, time.monotonic() + within)
+    return await look(read, every, time.monotonic() + within)

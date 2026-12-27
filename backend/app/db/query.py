@@ -42,6 +42,7 @@ COLUMNS = {
     "system_controls": ("id", "communications_stopped", "reason", "updated_at", "updated_by"),
     "translation_usage": ("user_id", "day", "characters"),
     "document_usage": ("user_id", "day", "pages"),
+    "rehearsal_usage": ("who", "day", "sessions"),
     "prescriptions": (
         "id", "parent_id", "kind", "status", "job_id", "draft", "created_at", "second_reading",
     ),

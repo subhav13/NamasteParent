@@ -61,6 +61,9 @@ def test_schema_applies_twice_and_matches_the_column_lists(db):
     for name, columns in COLUMNS.items():
         statement = Statement(f"SELECT * FROM pragma_table_info('{name}')", (), name, "select")
         assert {row["name"] for row in db.run(statement)} == set(columns), name
+    made = db.run(Statement("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' "
+                            "ESCAPE '\\'", (), "users", "select"))
+    assert {row["name"] for row in made} == set(COLUMNS), "a table of the schema is not listed"
 
 
 def test_values_come_back_with_their_types(db):

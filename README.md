@@ -20,7 +20,7 @@ their own language, mixed with English as they normally would. The point is your
 </p>
 
 Built for the Sarvam Year-End Hackathon, Resolution 06: *Call Family More*. It works in **10 Indian languages**
-and uses **9 of Sarvam's 11 products** (four of them not yet tried live), with Piopiy for the phone line.
+and uses **10 of Sarvam's 11 products** (five of them not yet tried live), with Piopiy for the phone line.
 
 ## Try the demo
 
@@ -98,7 +98,7 @@ flowchart LR
   say --> family
 ```
 
-## 9 of Sarvam's 11 products
+## 10 of Sarvam's 11 products
 
 | Sarvam product | Model | Code | What it does here | Tried live |
 | --- | --- | --- | --- | --- |
@@ -111,15 +111,23 @@ flowchart LR
 | **Dictate** | `dictate-v1` | [`dictation.py`](backend/app/services/dictation.py) | Turns your voice note into a clean question for the next call, with their name spelled right | **Not yet tried live** |
 | **Token Factory** | `gemma4` (or `glm5.3-flash`), Chat Completions v2 | [`second_reader.py`](backend/app/services/second_reader.py) | Reads a photographed prescription a second time, not told what Document AI read. Where the two differ, you choose | **Not yet tried live** |
 | **Content Studio** | Dubbing API | [`dubbing.py`](backend/app/services/dubbing.py) | Dubs the demo's 22 seconds into another language in ready-made voices, each speaker on their own, with subtitles | **Not yet tried live** |
+| **Voice Agents** | Test suites API, browser SDK | [`voice_agents.py`](backend/app/services/voice_agents.py) | Rehearses twelve difficult calls on the instructions a real call gets, marked by Sarvam's judge, and lets you play the parent in the browser | **Not yet tried live** |
 
 The list is [`products.json`](frontend/src/lib/products.json), by Sarvam's own names: their list counts transliteration
 as part of translation. A test fails when this table or the count differs from it, or when nothing imports the code
-it names. The other two of the eleven are Voice Agents and Cowork.
+it names. The one of the eleven not used is Cowork.
 
 Content Studio is used only on the demo's own clip, by [`scripts/dub_demo.py`](scripts/dub_demo.py): no route of
 the app can send it anything. It asks for two jobs, one for each speaker, because a job with two speakers is
 always cloned; nothing in the code can ask for a clone, and a job that does not say it will not clone is dropped
 before its sound is uploaded. The dubbed lines are put back where the originals were, so the pause stays.
+
+Voice Agents never rings anybody ([docs/rehearsal.md](docs/rehearsal.md)). The demo's `/demo/rehearsal` shows the
+twelve calls and their checks, and after a run Sarvam's marks beside what our own sentence check would have changed,
+failures included. Asha's agent is written from the live call prompt, and a test fails when the two differ. "Talk
+to Asha yourself" is off unless switched on: the key stays on the server, a day's talks are counted before one
+starts, and each ends within two minutes. Sarvam's platform runs the agent without our sentence check, so this tests
+her instructions, not the phone pipeline.
 
 [`sarvam_bot.py`](backend/app/voice/sarvam_bot.py) wires Saaras, Sarvam 105B and Bulbul into one phone call. Set
 `VOICE_PROVIDER=gemini_live` to use Gemini Live instead. If only one provider has a key, that one is used.
