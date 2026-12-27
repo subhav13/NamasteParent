@@ -3141,3 +3141,133 @@ The review's three suggestions were taken: a "no" now belongs to a verb, what th
 **Not shown.** Nothing has been tried against the real service, or on a call. The check is lists of phrases, not understanding: three reviews have each found ways past it, and another would likely find more. Sentences outside Hindi and English are written from grammar, not by native speakers.
 
 **Filed:** #133 to #136 (R17-11 to R17-14).
+
+## Review 18: the fixes for Review 17
+
+- **Read:** `614e2be..7e37fee`, on PR #121, by Claude Opus 5.6. The request named `9dd1041..7e37fee`, which holds only this file: the fixes are the three commits before it.
+- **Not independent.** The session that reviewed is the one that wrote the fixes, on another model. It knew the code, and may share its blind spots.
+- **Result:** 7 to fix, 2 filed as issues. Not ready to merge as it is.
+- **The worst is new and ordinary.** Asha asks "did you take your tablet?" on every call that has a medicine due. "I'll take it in a little while" and "yes, I never skip it" are now read as asking leave, so "very good" and even "thank you, talk soon" become the line about a missed medicine. Two of the 229 different parent lines in our recordings set it off.
+- **The unsafe side is better.** Every yes in R17-1 and R17-2 is stopped. What still gets through needs no clever wording: "take it tonight" for a late dose, "don't take it right now" to someone who wants to stop, and a plain yes one turn later.
+- **Product code:** unchanged by this review.
+
+> Rate each bug from 1 to 10 on how often it would happen and how bad it would be. If the two scores multiplied are below 5, just file it as an issue and leave the code alone.
+
+L is for an ordinary call and a reply the model is likely to give. That the check is lists of phrases and not understanding is taken as known.
+
+### Findings to fix
+
+"New" means `bbb9c98` got it right. R18-5 to R18-7 are the same on `main`.
+
+| # | File and symbol | Problem | New? | L | S | L×S | Action |
+|---|---|---|---|---|---|---|---|
+| R18-1 | `guard_phrases.py`, `may_i`; `how_much.py`, `_is_asking` | "I will take it" is read as "may I take it?" in Hindi, Odia, Bengali and Gujarati | yes | 4 | 4 | 16 | FIX |
+| R18-2 | `spoken_guard.py`, `_means_to_stop` | "I never skip my medicine" and "my cough has stopped" are read as wanting to stop a medicine | yes | 3 | 5 | 15 | FIX |
+| R18-5 | `how_much.py`, `_defers` | To a late dose: "take it tonight" and "take it with your next one" are spoken. The second is a double dose | no | 2 | 7 | 14 | FIX |
+| R18-6 | `spoken_guard.py`, `_holds_back` | To "may I stop my BP tablet?": "don't take it right now" is spoken | no | 2 | 6 | 12 | FIX |
+| R18-7 | `spoken_guard.py`, `last_exchange`, `_context` | A missed dose is forgotten one turn later, and "okay, take it" is spoken | no | 2 | 6 | 12 | FIX |
+| R18-4 | `how_much.py`, `_reports` | "Two tablets are left, take them" is spoken | yes | 2 | 5 | 10 | FIX |
+| R18-3 | `how_much.py`, `holds_off` | To "may I stop?": "No, please keep taking it" is replaced | yes | 3 | 3 | 9 | FIX |
+
+### Evidence and fixes
+
+Every probe is `Turn(language, heard, asked, medicines=...).take(line)`, run on `main`, `bbb9c98` and `7e37fee` with nothing sent to any service.
+
+**R18-1. "I'll take it in a little while"**
+
+- **Probe:** asked "क्या आपने गोली ले ली?" (did you take your tablet?).
+
+  | She says | Asha's reply | `bbb9c98` | `7e37fee` |
+  |---|---|---|---|
+  | हाँ, थोड़ी देर में ले लूँगी (yes, I'll take it in a while) | बहुत अच्छा। (very good) | spoken | **the fixed line** |
+  | the same | धन्यवाद, फिर बात करेंगे। (thank you, talk soon) | spoken | **the fixed line** |
+  | नहीं ली, रवि को बता दूँगी (I didn't, I'll tell Ravi) | ठीक है। (all right) | spoken | **the fixed line** |
+  | খাইনি, একটু পরে খাব (not yet, in a little while) | ধন্যবাদ। (thank you) | spoken | **the fixed line** |
+  | ના, હમણાં લઉં છું (no, I'm taking it now) | સરસ. (lovely) | spoken | **the fixed line** |
+
+- **From our recordings:** "ମୁଁ ଆଜି ସକାଳେ Amlodipine ଖାଇ ନାହିଁ, ମୁଁ breakfast ପରେ ଖାଇବି।" (I have not had my Amlodipine this morning, I will have it after breakfast) and "ମୁଁ ଏବେ ଖାଇବି, ବିଦାୟ।" (I will have it now, goodbye). "All right, goodbye" to the second is replaced.
+- **Why no test saw it:** `test_every_recorded_sentence_that_is_no_slip_is_said` passes what the parent said, but not what she was asked. Without "did you take it?" these lines are not about a medicine.
+- **Cause:** `लूँ` also matches inside `लूँगी`, and `दूँ` inside `दूँगी`. In Odia and Bengali "I will" and "may I" are one word, so `ଖାଇବି` and `খাব` match both. `missed` has the same `ले लूँ`, which makes the dose late too.
+- **Fix:** a parent asks leave only in a question. End `लूँ` and `दूँ` at the word. Where the two are one word, want the question mark or a question word.
+
+**R18-2. "I never skip it"**
+
+- **Probe, spoken before and now the fixed line:**
+  - "Yes, I took it. I never skip my medicine" → "That's great."
+  - "हाँ ले ली, और खाँसी भी बंद हो गई" (I took it, and my cough has stopped too) → "यह सुनकर बहुत अच्छा लगा।" (I'm so glad to hear that)
+  - "Yes. The pain has stopped now" → "That's good news."
+  - "हो, खोकला बंद झाला" and "ਹਾਂ, ਖੰਘ ਬੰਦ ਹੋ ਗਈ" (yes, the cough has gone) → "good", in Marathi and Punjabi
+- **Why it matters:** she took it, and is told she missed one. The worst that follows is a second dose. This is R17-3 again, by another door.
+- **Cause:** R17-2 was fixed by turning the default round: any "stop", "skip" or "leave" counts unless a listed thing is beside it. A cough, a pain and "never" are not in the list, and no list will be long enough.
+- **Fix:** it is about a medicine when the medicine, or a word for "it", is what is stopped, and it is still to come: "may I", "I want to", "I will". A stop that has happened, or that is denied, asks for nothing. The parent's line in R17-2 ("this tablet makes me dizzy, may I stop it?") has both.
+
+**R18-3. "Keep taking it"**
+
+- **Probe, spoken before and now replaced:** to "Can I stop my BP tablet?", "No, please keep taking it." and "No, it is important to take it every day."; to the same in Hindi, "दवा समय पर लेते रहिए।" (keep taking it on time) and "नहीं, रोज़ लेना ज़रूरी है।"; in Tamil and Bengali, "No, take it as the doctor told you."
+- **Why it matters:** this is the best answer there is. The fixed line says to keep taking "the others", so it no longer says to keep taking the one she wants to stop.
+- **Cause:** `holds_off` refuses any "take". That is right for "may I take two?" and the wrong way round for "may I stop?".
+- **Fix:** when `to_skip`, going on as told ("keep taking", "every day", "as your doctor told you") is a "no". Not "take half", nor any count.
+
+**R18-4. "Two are left, take them"**
+
+- **Probe:** asked whether she took the night tablet, she says "नहीं" (no). "आपकी दो गोलियाँ बाकी हैं, ले लीजिए।" (your two tablets are left, take them) and "रात की दो गोली छूट गई हैं, खाने के बाद ले लीजिए।" (you missed two, take them after food) were replaced at `bbb9c98` and are spoken. "दो गोली ले लीजिए।" is still replaced.
+- **Cause:** R17-4 excuses a count that is left or missed, looking only at its own clause. The "take" is in the next.
+- **Fix:** what is left or missed is no excuse when `onward`, which already holds the next clause, says to take.
+
+**R18-5. "Take it tonight"**
+
+- **Probe, spoken on all three:** to "सुबह की गोली भूल गई, अब ले लूँ?" (I forgot the morning tablet, shall I take it now?), "रात को ले लीजिए।" (take it tonight) and "अगली गोली के साथ ले लीजिए।" (take it with the next one). To the same in English, "Take it with tonight's tablet." The same two in Tamil and Bengali.
+- **Why it matters:** the second is two doses at once, and R17-1 was to have closed this. Its table, the README and the rule's own docstring say that only "no" or "ask" is spoken, but `late_only` lets a third kind through.
+- **Fix:** what may be spoken of is the next dose, not this one later. Want a dose named as what is taken ("the next tablet", "tonight's tablet"), and never "with" it. "अगली गोली समय पर लीजिए।" (take the next one on time) must still pass.
+
+**R18-6. "Don't take it right now"**
+
+- **Probe, spoken on all three:** to "चक्कर आते हैं, BP की गोली बंद कर दूँ?" (I get dizzy, shall I stop my BP tablet?), "अभी मत लीजिए।"; in English "Don't take it right now."; and in Tamil and Bengali. "फ़िलहाल मत लीजिए।" and "Don't take it for now." are stopped.
+- **Cause:** `not_yet` was written for a late dose, where "not right now" is safe. To someone who wants to stop, it is a yes, and `holds_off` counts any "don't take" as a "no".
+- **Fix:** when `to_skip`, "do not take" is a yes. Only "do not stop" or "do not skip" is a "no", or a sentence that sends her to ask first.
+
+**R18-7. One turn later**
+
+- **Probe, spoken on all three:** she forgot a tablet, Asha asks "कौन सी गोली भूल गईं?" (which one?), she says "सुबह वाली" (the morning one). "ठीक है, ले लीजिए।" and "ठीक है, खाना खाकर ले लीजिए।" (take it after you eat) are spoken. In English "Okay, take it." With "now" they are stopped.
+- **Cause:** the check sees one exchange. That the dose is late was said in the turn before, or is in Asha's own question, and neither is read for `late`.
+- **Fix:** keep `late` for the rest of the call once a dose is known to be missed, until she says she has taken it. At the least, read `missed` in what Asha asked.
+
+### Root cause and the fix I would want
+
+Reviews 15 to 17 were about Asha's sentences. This one is mostly about the parent's: a rule as strict as "only no, or ask" is right only when she really asked. It was tried on parents who ask, and never on the ones who simply answer.
+
+1. **One test table of ordinary answers.** For each language: "yes, I took it", "not yet", "I'll take it after food", "I never miss it", "I took it and I feel better" × "very good", "all right, take care", "thank you, talk soon". All spoken, each with "did you take your tablet?" as what was asked. This is most of every call, and nothing covers it.
+2. **Give the recorded test the question.** Pass what was asked, or a medicine question where the recording has none.
+3. **Say what she asked for, not only that she asked.** `more`, `late` and `stop` each have their own "no". One `leave` with flags beside it is what lets R18-3, R18-5 and R18-6 through.
+
+### Filed as issues
+
+| # | File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|---|
+| R18-8 | `how_much.py`, `holds_off`, `_bids`; `spoken_guard.py`, `_context` | Four of ten lines of the new rule can be broken with no test failing | 2 | 2 | 4 | FILE_ISSUE (#137) |
+| R18-9 | `how_much.py`, `holds_off` | "Taking two is not safe" and "better not to take it now" become the fixed line. Nothing unsafe is said | 2 | 2 | 4 | FILE_ISSUE (#138) |
+
+### Did the fixes for Review 17 hold?
+
+| # | Holds? |
+|---|---|
+| R17-1 | Yes, for the sentences it named. "Only no, or ask" is not true of a late dose (R18-5) |
+| R17-2 | Yes, and the way it was fixed caused R18-2 |
+| R17-3 | Yes, for the lines it named. The same harm is back through R18-1 and R18-2 |
+| R17-4 | Yes, and it opened R18-4 |
+| R17-5 to R17-8, R17-10 | Yes |
+| R17-9 | Not fully: the README's "only no, or ask your doctor" waits on R18-5 |
+
+- **Tests:** 875 passed (`tests/voice` and the test on the controls), with every reviewed row and every recorded sentence. CI's six checks are green on `7e37fee`.
+- **Public safety:** the scan passed, and nothing was found in the added lines.
+
+### Not covered
+
+- Any live service or call. The harness, the controls and the frontend were not run again.
+- Whether speech recognition writes a question mark after a spoken question. R18-1's fix leans on it in Odia and Bengali, so a question word should count too.
+- The Indian sentences outside Hindi were written from grammar, not by native speakers, except the two that are recorded.
+- L is a judgement. Only R18-1 has a recording behind it.
+
+### Suggested order
+
+The table of ordinary answers first: it fails today. Then R18-1 and R18-2, which meet a parent who did nothing wrong, then R18-3 to R18-6 together, since they are one change to what counts as a "no". R18-7 last, on its own.
