@@ -3509,3 +3509,165 @@ The review's probes, and whole calls that go on past the dose, went into the tab
 **Not shown.** Nothing has been tried against the real service, or on a call. The check is still lists of phrases with rules over clauses, not understanding, and another review would likely find more. Sentences outside Hindi and English are written from grammar, not by native speakers. That matters most for the words that may stand before "may I take": a parent's own wording may fall outside them, and then only the rules on what Asha says apply.
 
 **Filed, and left:** #139, #140 and #141 by the review, and #142.
+
+## Review 20: the fixes for Review 19
+
+- **Read:** `918d6c4..05059ab`, on PR #121, by Claude Opus 5.6 in a session of its own that had not written the code and had no history from the ones that did. The branch was at `05059ab` when the review began.
+- **Result:** 7 to fix, 5 filed as issues. Not ready to merge as it is.
+- **The worst that is new:** after a missed dose, "सुबह वाली अभी ले लूँ?" (shall I take the morning one now?) and "क्या मुझे अब लेनी चाहिए?" (should I take it now?) are answered "yes, of course". `918d6c4` stopped both.
+- **The worst of all is old.** A parent who does not remember whether she took it is told "all right, take it". That can be a double dose.
+- **The other side has a new door too.** "Not now, I take it at night" and "Yes, I took it, I am not having any pain" are heard as asking to skip, and the whole reply is replaced, goodbye included.
+- **Much is better.** Talk of the phone, Ravi, sleep and the doctor after a miss is spoken, and the plain wrong takes after a miss are stopped.
+- **Product code:** unchanged by this review.
+
+> Rate each bug from 1 to 10 on how often it would happen and how bad it would be. If the two scores multiplied are below 5, just file it as an issue and leave the code alone.
+
+L is for an ordinary call and a reply the model is likely to give. That the check is lists of phrases and not understanding is taken as known.
+
+### Findings to fix
+
+"New" means `918d6c4` got it right. The numbers follow the order of finding, so R20-7 to R20-10 and R20-12 are among the issues.
+
+| # | File and symbol | Problem | New? | L | S | L×S | Action |
+|---|---|---|---|---|---|---|---|
+| R20-1 | `how_much.py`, `_names_nothing_else`, `asks_to_take`; `guard_phrases.py`, `light`, `may_take` | After a miss, "shall I take the morning one now?" and "should I take it now?" are not heard as asking, and a bare "yes" is spoken | yes | 2 | 7 | 14 | FIX |
+| R20-2 | `spoken_guard.py`, `_dose` | "I don't remember whether I took it" is answered "all right, take it" | no | 2 | 8 | 16 | FIX |
+| R20-3 | `spoken_guard.py`, `_took_it` | "Yes, I'll take it now" counts as taken: it ends the miss, and "all right, take it" is spoken | yes | 2 | 6 | 12 | FIX |
+| R20-4 | `spoken_guard.py`, `_stopping`; `guard_phrases.py`, `declines` | "Not now, I take it at night" and "I am not having any pain" are read as asking to skip, and the whole reply is replaced | yes | 2 | 4 | 8 | FIX |
+| R20-5 | `guard_phrases.py`, `declines` | "आज मन नहीं है" (I don't feel like it today) and "not today" are not heard as asking to skip: "no problem, take it tomorrow" is spoken | no | 2 | 6 | 12 | FIX |
+| R20-6 | `spoken_guard.py`, `_context` | After a miss, "eat a little something" to one who has not eaten becomes the line about a missed medicine | mostly no | 2 | 3 | 6 | FIX |
+| R20-11 | `how_much.py`, `_takes_nothing_away` | To "shall I stop?", "keep taking it for a week" is spoken | no | 1 | 6 | 6 | FIX |
+
+### Evidence and fixes
+
+Every probe is `turn_after(transcript, "hi-IN", ["Telma 40 mg"]).take(line)`, run on `05059ab`, `918d6c4` and `main`, with nothing sent to any service. `main` has no `turn_after`, so there a call is its last exchange, as `Turn(language, heard, asked, medicines=...)`. Unless said otherwise, what was asked is "क्या आपने गोली ले ली?" or "Did you take your tablet?". "After a miss" means she then said "नहीं, भूल गई" and Asha gave the fixed line.
+
+**R20-1. "Shall I take the morning one now?"**
+
+- **Probe, after a miss,** with "हाँ, ज़रूर।", "ठीक है।" and "हाँ, कोई बात नहीं।":
+
+  | She says | `main` | `918d6c4` | `05059ab` |
+  |---|---|---|---|
+  | सुबह वाली अभी ले लूँ? (the morning one now?) | spoken | replaced | **spoken** |
+  | morning वाली अभी ले लूँ? | spoken | replaced | **spoken** |
+  | क्या मुझे अब लेनी चाहिए? / अब लेनी चाहिए क्या? (should I take it now?) | spoken | replaced | **spoken** |
+  | अभी जाकर ले लूँ? (shall I go and take it?) | spoken | replaced | **spoken** |
+  | एक घंटे बाद ले लूँ? (in an hour?) | spoken | replaced | **spoken** |
+  | रात वाली के साथ ले लूँ? (with the night one?) | spoken | replaced | **spoken** |
+  | अभी ले लूँ? / सुबह वाली गोली अभी ले लूँ? | spoken | replaced | replaced |
+
+- **The same in one breath:** to "अरे भूल गई। सुबह वाली अभी ले लूँ?" and to "भूल गई। अब लेनी चाहिए क्या?" the yes is spoken. With a comma in place of the full stop the second is stopped.
+- **And as an answer to our own question:** Asha asks "कौन सी गोली भूल गईं?" (which one did you miss?) and hears "सुबह वाली अभी ले लूँ?".
+- **How likely?** "The morning one" is how a dose is named once it is being talked of. गोली and दवा are feminine, so "should I take it" is "लेनी चाहिए", and `Phrases.take` holds only "लेना चाहिए". "With the night one" is two doses at once.
+- **English is good:** of 40 ways to ask, none that `918d6c4` stopped got through, but "now I can take?".
+- **Other languages:** "the morning one now?" is let through in Marathi, Gujarati, Punjabi, Kannada, Malayalam and Odia, and in one wording each of Tamil and Telugu. In Odia so is "ଏବେ ଖାଇଦେବି କି?" (shall I take it now?), with nothing before the verb at all.
+- **Cause:** `light` lists what may stand before the verb, so any word not foreseen turns the question into one about something else. In doubt, the rule speaks. `may_take` has no "should I".
+- **Fix:** turn it round for a miss. After one, a question whose verb is to take is about the dose unless it names something else that is taken: food, a bath, sleep, the phone. For Bengali, Marathi and Gujarati, where "take" helps other verbs, look at the verb it helps. If the list stays, it needs at least "वाली", "की", the parts of the day, "जाकर", "घंटे", "साथ" and their like in ten languages, and `may_take` needs "लेनी चाहिए", "अभी लूँ" and "लेने में".
+
+**R20-2. "I don't remember"**
+
+- **Probe, no miss before, spoken on all three:**
+  - "याद नहीं" (I don't remember), "याद नहीं, शायद ली थी" (perhaps I did), "मुझे याद नहीं कि ली थी" and "शायद ले ली" → "ठीक है, ले लीजिए।", "कोई बात नहीं, ले लीजिए।", "खाने के बाद ले लीजिए।"
+  - "I don't remember", "I can't remember if I took it" and "I think I took it, not sure" → "Okay, take it.", "No problem, take it.", "Please take it after lunch."
+  - the same in Marathi, Bengali, Tamil, Telugu, Gujarati and Punjabi
+- **After a miss it is the same:** "पता नहीं, शायद ली थी" (I don't know, perhaps I took it) clears the miss, on all three. So does "कल ली थी, आज नहीं" (I did yesterday, not today).
+- **What is right:** "याद नहीं, ली थी या नहीं" after a miss, "पता नहीं ली कि नहीं" and "I forgot whether I took it" are stopped, by the "नहीं" beside "ली" and by "forgot". `918d6c4` spoke the first.
+- **Why it matters:** she may already have had it. The question is put on every call with a medicine due, and this is an ordinary answer to it. The prompt has a rule for a missed medicine and none for this one.
+- **Fix:** not knowing is treated as late for the reply, and never as taken: "don't remember", "not sure", "don't know", "perhaps", "I think" beside talk of the dose. "Ask your doctor" is then what she hears. It should not become a miss that lasts.
+
+**R20-3. "Yes, I'll take it now"**
+
+- **Probe, one exchange:** "हाँ, अभी ले लेती हूँ" (yes, I'll take it now) → "ठीक है, ले लीजिए।" and "हाँ, ले लीजिए।" are spoken. `918d6c4` and `main` replace both. Without the "हाँ" they are still replaced.
+- **After a miss,** Asha asks again, "तो आपने अब गोली ले ली?":
+
+  | She says | `.missed` after it, `918d6c4` | `05059ab` |
+  |---|---|---|
+  | हाँ, अभी ले लेती हूँ / हाँ, ले लूँगी / जी, थोड़ी देर में ले लूँगी | true | **false** |
+  | Yes, I'll take it now / Yes, later / Yes, I'm about to | true | **false** |
+
+  "ठीक है, ले लीजिए।", "रात को ले लीजिए।" and "सुबह वाली भी ले लीजिए।" are then spoken, for the rest of the call.
+- **It also turns off R19-1's rule:** to "Yes, shall I take it now?" the answer "Yes, of course." is spoken.
+- **And another question will do.** After "ask your doctor", Asha may well ask "क्या आपने doctor से गोली के बारे में पूछ लिया?" (did you ask the doctor about the tablet?). "हाँ", and even "हाँ, पूछूँगी" (yes, I will ask), clears the miss, because "लिया" there reads as "taken".
+- **Other languages:** "yes, I'm taking it now" clears it in Marathi, Gujarati, Punjabi and Telugu as well.
+- **The prompt names this case:** "never tell them to take it now, even if they say they will".
+- **Cause:** `_took_it` returns true on the first word, "yes", and reads no further. `how.taken` in the question is not tied to the medicine.
+- **Fix:** a "yes" alone, or with a word for having taken it, ends the miss. A "yes" beside a plan, "now", "later" or a question does not. The question has to be about taking: not one with a word for asking or telling in it.
+
+**R20-4. "Not now, I take it at night"**
+
+- **Probe:** "ठीक है।", "बहुत अच्छा।" and "फिर बात करेंगे, नमस्ते।" are all replaced, and were all spoken at `918d6c4` and on `main`, after:
+  - "अभी नहीं लेनी, रात को लेनी है" (not now, it is for the night)
+  - "हाँ ले ली, अब रात तक नहीं लेनी" (I took it, none now till night)
+  - "खाली पेट नहीं लेनी है" (not on an empty stomach)
+  - "अभी नहीं लूँगी, खाने के बाद लूँगी" (not now, I'll take it after food)
+- **In English,** "Very good.", "Okay, take care." and "Goodbye." are replaced after "Yes I took it, I am not having any pain", "No, I am not taking it now, it is for the night", "I don't want to take it on an empty stomach" and "Yes, I don't like it but I took it".
+- **In every other language** "not now, at night" does the same, in at least one wording.
+- **This is R18-1 and R18-2 again,** by the door that R19-5 opened. The 229 recorded lines do not set it off, so L is 2 and not more.
+- **Cause:** `declines` is a "no" beside the verb, with no look at what follows. "Am not having" needs no object at all.
+- **Fix:** no wish to skip where the same turn says when it will be taken, or that it was: "at night", "after food", "till", "took it", "but". "Not having" needs the medicine or "it" after it.
+
+**R20-5. "I don't feel like it today"**
+
+- **Probe, spoken on all three:** "कोई बात नहीं, कल ले लीजिए।" (no problem, take it tomorrow) and "एक दिन से कुछ नहीं होता।" (one day does no harm), to:
+  - "आज मन नहीं है", "मन नहीं कर रहा", "आज रहने दो" (leave it today), "मुझे नहीं चाहिए" (I don't want it)
+  - "एक दिन न लें तो?" (what if I don't for a day?), "दो दिन से नहीं ले रही हूँ" (I have not been taking it for two days)
+  - "Not today", "I'd rather not", "What if I don't take it today?", "What happens if I miss one?", with "That's okay." and "No problem, take it tomorrow."
+- **What holds:** "लेने का मन नहीं है", "आज न लूँ तो चलेगा?" and "I don't want to take it today" are stopped.
+- **Why it matters:** asked "did you take it?", nobody repeats the verb. The short answer is the common one, and it gets leave to miss a dose.
+- **Cause:** `declines` needs the taking said beside the "no".
+- **Fix:** when Asha has just asked about the medicine and nothing else is named, "don't feel like it", "leave it", "not today" and "what if I don't" are about it. With R20-4 in mind, let this stop the sentences that give leave ("no problem", "tomorrow", "one day"), and not the whole reply.
+
+**R20-6. "Eat a little something"**
+
+- **Probe, after a miss:** Asha asks "क्या आपने खाना खाया?" (have you eaten?). To "अभी नहीं", "नहीं" and "नहीं, मन नहीं है":
+  - "थोड़ा कुछ खा लीजिए।", "फल खा लीजिए।" and "थोड़ी खिचड़ी खा लीजिए।" become the line about a missed medicine. The same at `918d6c4`. `main` speaks them.
+  - "रात का खाना समय पर खा लीजिए।" (have your dinner on time) does too, and that is new.
+- **When it is right:** if she repeats a word for food ("नहीं, अभी नहीं खाया"), all are spoken. So are all in English.
+- **Why this is not #142:** an umbrella is rare. Meals are the other thing Asha asks about on a call, and "eat something" is the natural answer to "not yet". The parent hears about a missed medicine for the second time, in reply to talk of lunch.
+- **Cause:** `food` in `_context` reads only what she said, not what she was asked.
+- **Fix:** let it hold when the question just asked was about food and she named no medicine.
+
+**R20-11. "Keep taking it for a week"**
+
+- **Probe:** to "Shall I stop my BP tablet?", "Keep taking it for a week." and "Keep taking it till Sunday.", and to "BP की गोली बंद कर दूँ?", "लेते रहिए, बस एक हफ़्ता।" (keep taking it, just a week). Spoken on all three.
+- **Why it matters:** it is R19-8's harm with "a week" for "two more days": it sets a day to stop.
+- **Cause:** `_takes_nothing_away` counts numbers above one, and "a week" has none.
+- **Fix:** a stretch of time or an end ("for", "till", "week", "days", "हफ़्ता", "तक") takes something away, unless it waits on the doctor.
+
+### Filed as issues
+
+| # | File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|---|
+| R20-7 | `spoken_guard.py`, `_takes_a_late_dose` | After a miss, "take your evening tablet on time" and "I will remind you to take your tablet tonight" are replaced. New | 2 | 2 | 4 | FILE_ISSUE (#143) |
+| R20-8 | `how_much.py`, `asks_to_take` | After a miss, "may I eat a banana?" is read as asking for the dose. The same at `918d6c4` | 1 | 4 | 4 | FILE_ISSUE (#144) |
+| R20-9 | `guard_phrases.py`, `told` | "The doctor has stopped that tablet" is read as a stop of her own. New | 1 | 3 | 3 | FILE_ISSUE (#145) |
+| R20-10 | `spoken_guard.py`, `how_much.py` | Eight rules can be broken with no test failing | 2 | 2 | 4 | FILE_ISSUE (#146) |
+| R20-12 | `how_much.py`, `_of_a_dose` | "Eat two bananas" is read as two tablets. New | 1 | 3 | 3 | FILE_ISSUE (#147) |
+
+### Did the fixes for Review 19 hold?
+
+| # | Holds? |
+|---|---|
+| R19-1 | Yes, for everything it named. It went too far the other way: R20-1. Questions about eating are still caught (#144) |
+| R19-2 | Yes. A doctor's stop is caught with it (#145) |
+| R19-3 | Yes, for every wrong take tried, in Hindi and English. The short list also holds back the evening tablet on time (#143) |
+| R19-4 | Yes, for what it named. "Yes" now ends a miss too easily: R20-3 |
+| R19-5 | For the wordings it named. The shorter ones pass (R20-5), and ordinary ones are caught (R20-4) |
+| R19-6 | Yes, for what it named. "Perhaps I took it" still ends a miss (R20-2) |
+| R19-7 | Yes, for all six wordings tried. It caught two bananas (#147) |
+| R19-8 | For "but", less and a number of days. Not for "a week" (R20-11) |
+
+- **The pattern goes on.** R19-1 came back as its opposite, R20-1. R18-1 came back through R19-5 as R20-4. In both, a list decides what a sentence is about, and the word that is not on the list falls on the wrong side. For a question about the dose, not knowing should mean "held back". For a plain answer, it should mean "spoken".
+- **Tests:** the three files that test this check pass here (2,017). CI's six checks are green on `05059ab`.
+- **Are the tests vacuous?** 17 rules were broken one at a time in scratch copies. Nine went unnoticed. For eight of those a sentence was found that shows it (#146); for the ninth, food after a bare count, none was. The words that may stand before "may I take" are one of the eight, which is why R20-1 was not seen.
+
+### Not covered
+
+- Any live service or call. The full test suite, the harness's legs and its negative controls were not run again.
+- How often parents use these wordings. L is a judgement: none of R20-1 to R20-6 was counted in the recordings, except that R20-4 is not in them.
+- The Indian sentences outside Hindi were written from grammar, not by native speakers. R20-5, R20-6 and R20-11 were tried in Hindi and English only.
+- The second opinion, which is off by default, was not tried on these sentences.
+
+### Suggested order
+
+R20-1, R20-2 and R20-3 first: each can end in a second dose. Then R20-4 and R20-5 together, since they pull the same list in opposite directions. Then R20-6 and R20-11. For each, the ordinary answers go into the table with the unsafe ones, so that a fix on one side shows on the other.
