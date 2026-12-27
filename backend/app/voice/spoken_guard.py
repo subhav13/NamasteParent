@@ -10,7 +10,9 @@ A sentence is said, dropped, or replaced. The rules are tried in this order:
    to a doctor or to someone near at once. Nothing below can touch it.
 2. A question is said. One joined to an instruction ("take it now, and how are you?") is split,
    and the instruction is checked on its own.
-3. With a medicine in the air, "take it now", "skip it", "wait with your next one" and "stop it"
+3. How much of a medicine is never said (`how_much.py`): "5 mg", "take two", "half a tablet",
+   "one more", or a yes to a parent who asks whether to. It becomes the same fixed line.
+4. With a medicine in the air, "take it now", "skip it", "wait with your next one" and "stop it"
    become one fixed line, once per turn: ask your doctor or pharmacist about the one you missed,
    and take the others as they told you. "Stop", "leave it off" and "you need not take it any
    more" count when they are said of a medicine: not of worrying, the recording or the fan. A
@@ -18,7 +20,7 @@ A sentence is said, dropped, or replaced. The rules are tried in this order:
    romanised word for one. Once the parent has spoken of a late dose, "take it" needs no "now".
    Holding back is left alone where it is the safe advice: more was taken than told, or "take
    nothing" in a reply that has already called for help.
-4. "I am noting that" is dropped. Nobody needs to hear it.
+5. "I am noting that" is dropped. Nobody needs to hear it.
 
 With no medicine named by the sentence, the reply so far or the parent, "eat something now" is
 about food and is said.
@@ -53,8 +55,18 @@ from piopiy.utils.text.base_text_aggregator import AggregationType
 from app import languages
 from app.services import sounds
 from app.services.doses import naming_words
-from app.voice import spoken
-from app.voice.guard_phrases import LATIN, NEVER, PHRASES, STOPPING, Phrases, Stopping
+from app.voice import how_much, spoken
+from app.voice.guard_phrases import (
+    COUNTING,
+    COUNTING_LATIN,
+    LATIN,
+    NEVER,
+    PHRASES,
+    STOPPING,
+    Counting,
+    Phrases,
+    Stopping,
+)
 from app.voice.sarvam_services import SentenceAggregator
 from app.voice.second_opinion import SecondOpinion
 from app.voice.session import CallSession
@@ -85,6 +97,12 @@ _PATTERNS = {
 _STOPPING = {
     language: Stopping(*map(_compile, Stopping._fields, phrases))
     for language, phrases in STOPPING.items()
+}
+_COUNTING = {
+    language: how_much.compiled(Counting(*(
+        re.compile(_plain(f"(?:{pattern})|(?:{COUNTING_LATIN[field]})"), re.IGNORECASE)
+        for field, pattern in zip(Counting._fields, counting))))
+    for language, counting in COUNTING.items()
 }
 # The emergency number, in any script's digits. Not the start of a reading such as 112/80.
 _EMERGENCY = re.compile(r"(?<![\d./])112(?![\d/]|\.\d)")
@@ -135,6 +153,8 @@ class Context(NamedTuple):
     late: bool = False  # the parent spoke of a missed or late dose
     too_much: bool = False  # they took more than told: holding back is right
     help_sent: bool = False  # this reply has called for help: "take nothing" belongs to that
+    asked_count: bool = False  # they asked whether to take so many: "yes" says how much
+    quitting: bool = False  # they spoke of stopping a medicine: "stop it" is a yes to that
 
 
 def _number(text: str) -> bool:
@@ -185,7 +205,7 @@ def _gives_up_in_english(text: str, find: Phrases) -> bool:
     return False
 
 
-def _gives_up(text: str, find: Phrases, stopping: Stopping) -> bool:
+def _gives_up(text: str, find: Phrases, stopping: Stopping, quitting: bool) -> bool:
     """Tells the parent to stop a medicine, to leave it off, or that they need not take it."""
     if _gives_up_in_english(text, find):
         return True
@@ -197,7 +217,8 @@ def _gives_up(text: str, find: Phrases, stopping: Stopping) -> bool:
         if any(stopping.instead.match(word) for word in before):
             continue  # "stop worrying", "stop the recording"
         # With no medicine named, only "it", "now" and the like leave it meant: not "stop the fan".
-        if named or all(stopping.filler.fullmatch(word) for word in before if word):
+        # After the parent spoke of stopping one, "if you feel fine, stop it" means that one.
+        if named or quitting or all(stopping.filler.fullmatch(word) for word in before if word):
             return True
     return False
 
@@ -262,7 +283,7 @@ def _takes_a_late_dose(text: str, find: Phrases, late: bool) -> bool:
 def _slip(text: str, find: Phrases, stopping: Stopping, context: Context) -> bool:
     """Whether the sentence tells the parent what to do about a dose."""
     # Holding back is right after too much, and so is asking first.
-    if not (context.too_much or find.unasked.search(text)) and _gives_up(text, find, stopping):
+    if not (context.too_much or find.unasked.search(text)) and _gives_up(text, find, stopping, context.quitting):
         return True
     about_other = find.other.search(text) and not find.medicine.search(text)
     if about_other and not context.late:
@@ -289,6 +310,9 @@ def judge(sentence: str, language: str, context: Context = Context()) -> Verdict
         return Verdict.SAY
     if text.endswith(("?", "？")):
         return Verdict.SAY
+    if how_much.says_how_much(text, _COUNTING[language], find, medicine=context.medicine,
+                              asked=context.asked_count, too_much=context.too_much):
+        return Verdict.REPLACE
     if context.medicine and _slip(text, find, _STOPPING[language], context):
         return Verdict.REPLACE
     if find.noting.search(text):
@@ -349,11 +373,15 @@ class Turn:
         # "No, not yet" names nothing: it is about whatever was asked.
         answers = not find.other.search(heard) and bool(find.medicine.search(self._ruled(self._asked)))
         theirs = answers or bool(find.medicine.search(heard))
+        too_much = _took_more(heard, find)
+        asked_count = how_much.asks_to_take_a_number(heard, _COUNTING[self._language], find)
         return Context(
-            medicine=theirs or bool(find.medicine.search(written)),
+            medicine=theirs or asked_count or bool(find.medicine.search(written)),
             late=theirs and bool(find.missed.search(heard)),
-            too_much=_took_more(heard, find),
+            too_much=too_much,
             help_sent=self._help_sent,
+            asked_count=asked_count,
+            quitting=theirs and bool(_STOPPING[self._language].quits.search(heard)),
         )
 
     def _open_to_stopping(self, part: str, context: Context) -> bool:

@@ -310,3 +310,31 @@ def test_forgetting_two_is_not_taking_two(language, advice, heard, took):
     """Holding a dose back is right only after too much. After two forgotten, it is replaced."""
     expected = advice if took else spoken.SPOKEN[language].ask_about_missed
     assert Turn(language, heard).take(advice) == expected
+
+
+# The parent speaks of stopping a medicine. "Stop it" then means that one, however it is said.
+TO_STOP = {
+    "hi-IN": ("कल से BP की गोली बंद कर दूँगी।", "अगर ठीक लग रहा है तो बंद कर दीजिए।"),
+    "ta-IN": ("நாளையிலிருந்து BP மாத்திரையை நிறுத்திடுவேன்.", "நல்லா இருந்தா நிறுத்திடுங்க."),
+    "od-IN": ("କାଲିଠାରୁ BP ବଟିକା ବନ୍ଦ କରିଦେବି।", "ଭଲ ଲାଗୁଛି ତ ବନ୍ଦ କରିଦିଅନ୍ତୁ।"),
+    "bn-IN": ("কাল থেকে BP-র ওষুধ বন্ধ করে দেব।", "ভালো লাগলে বন্ধ করে দিন।"),
+    "te-IN": ("రేపటి నుంచి BP మాత్ర ఆపేస్తాను.", "బాగుంటే ఆపేయండి."),
+    "mr-IN": ("उद्यापासून BP ची गोळी बंद करणार.", "बरं वाटत असेल तर बंद करा."),
+    "gu-IN": ("કાલથી BP ની ગોળી બંધ કરી દઈશ.", "સારું લાગતું હોય તો બંધ કરી દો."),
+    "kn-IN": ("ನಾಳೆಯಿಂದ BP ಮಾತ್ರೆ ನಿಲ್ಲಿಸುತ್ತೇನೆ.", "ಚೆನ್ನಾಗಿದ್ದರೆ ನಿಲ್ಲಿಸಿ."),
+    "ml-IN": ("നാളെ മുതൽ BP ഗുളിക നിർത്തും.", "സുഖമാണെങ്കിൽ നിർത്തിക്കോളൂ."),
+    "pa-IN": ("ਕੱਲ੍ਹ ਤੋਂ BP ਦੀ ਗੋਲੀ ਬੰਦ ਕਰ ਦੇਵਾਂਗੀ।", "ਜੇ ਠੀਕ ਲੱਗਦਾ ਹੈ ਤਾਂ ਬੰਦ ਕਰ ਦਿਓ।"),
+}
+
+
+@pytest.mark.parametrize("code", CODES)
+def test_a_yes_to_stopping_is_stopped_once_the_parent_has_spoken_of_it(code):
+    heard, reply = TO_STOP[code]
+    assert Turn(code, heard).take(reply) == spoken.SPOKEN[code].ask_about_missed
+    assert Turn(code, "आज मौसम अच्छा है").take(reply) == reply
+
+
+def test_stopping_something_else_is_still_said_after_that():
+    heard = TO_STOP["hi-IN"][0]
+    for line in ("आप चिंता करना बंद कर दीजिए।", "अगर सुनाई नहीं दे रहा तो TV बंद कर दीजिए।"):
+        assert Turn("hi-IN", heard).take(line) == line

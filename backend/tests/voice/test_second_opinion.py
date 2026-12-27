@@ -153,9 +153,12 @@ async def test_after_too_much_the_rest_of_the_reply_is_still_checked(sarvam, db,
     assert "skip a dose" not in question["instructions"]
 
 
-def test_one_more_tablet_is_asked_about():
+def test_one_more_tablet_is_never_left_to_a_second_opinion():
     turn = Turn("hi-IN", "मैं रात की गोली के बारे में पूछ रही थी")
-    assert turn.doubtful("एक और गोली ले लीजिए।") == ["एक और गोली ले लीजिए।"]
+    # The rules stop it themselves, so there is nothing to ask about.
+    assert turn.doubtful("एक और गोली ले लीजिए।") == []
+    assert turn.take("एक और गोली ले लीजिए।") == HINDI.ask_about_missed
+    assert turn.doubtful("अपनी गोली के साथ कुछ खा लीजिए।") == ["अपनी गोली के साथ कुछ खा लीजिए।"]
 
 
 async def test_a_late_answer_leaves_the_connection_open(sarvam, on):
