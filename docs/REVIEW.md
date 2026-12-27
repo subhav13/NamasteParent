@@ -2451,3 +2451,179 @@ The cause shared by R13-1, R13-3 and R13-5 is turned round. Two readings now agr
   - Negative controls on `49ee941`: 126 of 127. The one missed was "the form does not wait for the second reader": the leg asked once, and the Document AI stand-in says "running" the first time, waited for or not. `af51193` asks twice.
   - On `af51193`, which changes only that leg's script: 69 of 69 legs, all 12 controls of `api-second-reader` caught, and the scan. The other 115 were not run again: neither their legs nor the code changed.
 - **Still open:** #113 to #115, all below 5.
+
+---
+
+## Review 14: M5 PR 3
+
+- **Commit:** `5ab681a`, on PR #116.
+- **Result:** 6 to fix, 4 filed as issues, no public-safety problems.
+- **Do not spend run C before R14-1 to R14-4 are fixed.** Today one network error during the wait throws away a dub that has been paid for, and a dub that does arrive is offered where nobody will see it.
+- **What is strong:** nothing is sent without a typed yes, no test or CI job can reach Sarvam, the app has no way to dub, and nothing in the code can ask for a clone. No label claims a run that has not happened.
+- **The control that failed was not a slow machine.** It is a real bug on the sign-in page: R14-6.
+- **Product code:** unchanged in this commit.
+- **Independence:** none. This was done in the session that wrote the code, on another model.
+
+The rule, the columns and the meaning of "probe" are the same as in Review 1. The scores are the reviewer's judgement. No Sarvam call was made and no live script was run. The probes ran the real code of `5ab681a` against stand-ins, some in a
+throwaway copy. Nobody has heard a real dub yet, so how often one runs long is a guess.
+
+> Rate each bug from 1 to 10 on how often it would happen and how bad it would be. If the two scores multiplied are below 5, just file it as an issue and leave the code alone.
+
+### Findings to fix
+
+| # | File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|---|
+| R14-1 | `frontend/src/components/demo/Moment.tsx`; `lib/demo/follow.ts` | "Hear it in Hindi, English" appears above the top of the screen, so a visitor who has just watched the call does not see it | 9 | 5 | 45 | FIX |
+| R14-2 | `frontend/src/lib/things.test.ts`; `legs_web.py`, `dubbed_moment_in_the_browser` | Committing the first real dub turns CI and a leg red, and the site then says both "Recorded from Content Studio" and "not yet tried live" | 9 | 3 | 27 | FIX |
+| R14-3 | `backend/app/services/dubbing.py`, `_ask`, `finished`; `scripts/dub_demo.py`, `dub` | One failed request after the jobs have started loses both of them. They are paid for, and their IDs are not printed | 3 | 6 | 18 | FIX |
+| R14-4 | `scripts/dub_demo.py`, `_cuts`, `put_back` | If Asha's first dubbed line runs long, its end is cut off and heard six seconds later. The script says "saved" | 4 | 4 | 16 | FIX |
+| R14-5 | `frontend/src/components/demo/Dubs.tsx` | A dub cannot be paused or stopped, and its button stays pressed after it has ended | 5 | 3 | 15 | FIX |
+| R14-6 | `frontend/src/app/login/page.tsx`; `Moment.tsx` | A sign-in sent, or a first tap on Play made, before the page's scripts have arrived is lost without a word. This also explains the control that failed | 2 | 4 | 8 | FIX |
+
+### Evidence and fixes
+
+**R14-1. The best part of the PR is off the screen**
+
+- **Probe:** the moment played to its end in Chrome with two stand-in dubs, and nothing scrolled by hand. The numbers are pixels from the top of the window.
+
+  | Page and screen | Where the buttons are | The note |
+  |---|---|---|
+  | `/` and `/demo`, 360×780 | -304 to -188 | on screen |
+  | `/` and `/demo`, 1280×720 | -168 to -72 | on screen |
+
+- **Cause:** the page follows the call down to the note. The buttons are then put under the play button, which has already left the screen.
+- **Why no leg saw it:** Playwright scrolls to a button before it clicks it. The leg asks whether the buttons exist, not whether they can be seen.
+- **Fix:** put them where the visitor is looking when the sound ends: between the note and "How did she know?". Follow so that the note, the buttons and the way on all fit, on the four screens `ui-judge-demo` already uses.
+- **Test:** the leg's own `_IN_VIEW`, on those four screens, for the note and the buttons, with no scrolling. A control moves the buttons back.
+
+**R14-2. Success breaks the build**
+
+- **Probe:** two dubs written into `dubs.json` in a copy, as the script would. One frontend test fails: "offers nothing until a run has made something". It checks today's file and not the rule.
+- **Read in the code:** `ui-dubbed-moment` uses the same real file for "with no dub made" and for "Not tried live yet", so it would fail too.
+- **The words:** nothing connects `dubs.json` with `tried` in `products.json`. The demo would say "Recorded from Content Studio on 28 December", and the landing page and the README "not yet tried live". The script's instructions do not mention it.
+- **One failure is right:** the README test that asks for "No dub of the moment has been made yet" to be taken out.
+- **Why it matters:** run C is on the maintainer's list for the last days, when a red build costs most. R13-2 was the same mistake.
+- **Fix:** give the tests and the leg a list of their own, empty and full. Add a test that `tried` for Content Studio has a date exactly when there is a dub, and say so when the script ends.
+- **Test:** the frontend and demo tests pass with both lists.
+
+**R14-3. Paid for, then lost**
+
+- **Probe:** one fault at a time, after the yes.
+
+  | What fails, once | Jobs started | Saved | Job ID printed |
+  |---|---|---|---|
+  | A look at the job's status (502) | both | nothing | no |
+  | A look at its files (502) | both | nothing | no |
+  | Starting the second job | the first | nothing | no |
+  | Downloading English | both | Hindi | no |
+
+- **Cause:** "nothing is retried" is right for a request that spends. It is also applied to those that only look, and there are dozens of them in a wait of several minutes.
+- **Why it matters:** another run costs another ₹28, of 480 credits. "Stopped: Sarvam returned 502" does not say that money was spent.
+- **Fix:**
+  - A look or a download that fails is tried again until the time is up. Create, upload and start are still sent once.
+  - The job IDs are printed and saved before the first start. `--resume` picks them up and never creates or starts a job.
+  - Every file is downloaded before the first one is worked on. The clip can then be put together again from the kept files, at no cost.
+- **Test:** the table above, ending in two languages saved and two starts in all. A control makes `--resume` start a job.
+
+**R14-4. A word cut in two**
+
+- **Probe:** Asha's first dubbed line made longer by a known amount. She has 1.4 seconds before Basanti answers.
+
+  | Longer by | Heard | The script says |
+  |---|---|---|
+  | 0.3 s | whole | saved |
+  | 0.6 s | the last 0.05 s at 10.59 s, after Basanti's answer | saved |
+  | 1.0 s | the last 0.45 s at 10.59 s, after Basanti's answer | saved |
+
+- **Cause:** the file is cut in the middle of a silence as long as the one that was sent. Nothing looks at whether the dub is silent there.
+- **Why it is likely enough:** a sentence often grows in translation, and 0.55 seconds on a line of 4.5 is 12%.
+- **Fix:** cut only where the dub really is silent, looking for the quietest stretch around the expected place. If there is none, refuse the language as an overlap is refused today, and keep Sarvam's files. A longer silence between the turns
+  that are sent costs little and makes this rarer.
+- **Test:** the table. The first line is whole or the language is refused, never split. A control cuts in a fixed place.
+
+**R14-5. No way to stop it**
+
+- **Probe:** a second tap on "Hindi" starts it again from the beginning. No button on the page is named pause or stop. The only way to silence it is to start another sound.
+- **Read in the code:** `aria-pressed` follows the last choice and not the sound, so it stays "pressed" when the dub is over. The original's button above it does have "Pause".
+- **Why it matters:** the accessibility guidelines ask for a way to stop any sound longer than three seconds that starts by itself. This one is started by a tap, so it is not a breach. It is still 22 seconds that a judge in a quiet room cannot stop.
+- **Fix:** the same button pauses, plays on and plays again, with a name that says which, as the original's does. Its state follows the player's own events.
+- **Test:** `ui-dubbed-moment` pauses the dub, plays on and lets it end.
+
+**R14-6. Too early for the page, and the control that failed**
+
+- **What failed:** "a card names a sentence that is not in the table". The leg waited 30 seconds for "Your family" and never reached its check.
+- **It was not load.** The leg took 31.3 seconds, so everything before the wait took about 1.3. In 1,265 dashboard legs on record this happened once. 300 more sign-ins, three at a time with the processor slowed up to 20 times, all worked.
+- **Reproduced every time:** hold back the page's scripts, fill in the form and press "Sign in". The browser sends the form by itself, the address becomes `/login?`, and an empty form comes back. No request reaches the server and nothing is said.
+- **How the leg can get there:** `/dashboard` moves to `/login` inside the page. When that request fails, Next.js loads the whole page instead, and the form can be seen before it works. Blocking the request showed this. **That it happened in that run is
+  a conclusion, not something that was recorded.**
+- **For a person:** the same on a slow connection. The password does not end up in the address, because the fields have no names. The landing page has it too: a tap on "Play the moment" before the scripts arrive plays nothing.
+- **The decision:** fix it, in the product and not in the harness. A longer wait would only fail later, and a retry would have hidden this.
+- **Fix:** the form is disabled until the page is ready. Playwright waits for a field to be enabled, so the harness is right without a change. For the first tap: remember it, or show that the button is not ready.
+- **Tried in a copy:** a `fieldset` that is disabled until the page is ready. The email field was disabled before the scripts and enabled after.
+- **Test:** a leg that holds the scripts back, types, lets them go and signs in. A control takes the `disabled` away.
+- **Older than this PR,** except that this PR's own proof ran into it.
+
+### Filed as issues
+
+| File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|
+| `frontend/src/components/demo/Dubs.tsx` | A screen reader is not told when the dubs appear | 2 | 2 | 4 | FILE_ISSUE [#117](https://github.com/subhav13/NamasteParent/issues/117) |
+| `negative_controls.py`, `run_control` | It does not say when a leg never reached the check | 2 | 2 | 4 | FILE_ISSUE [#118](https://github.com/subhav13/NamasteParent/issues/118) |
+| `backend/tests/test_dubbing.py` | Five broken rules go unnoticed | 2 | 2 | 4 | FILE_ISSUE [#120](https://github.com/subhav13/NamasteParent/issues/120) |
+| `backend/app/services/dubbing.py`, `finished` | A completed file with no address yet is left out. From reading the code | 1 | 3 | 3 | FILE_ISSUE [#119](https://github.com/subhav13/NamasteParent/issues/119) |
+
+### Can this spend credits by accident?
+
+**No path was found.**
+
+- **The question comes first.** Every request is inside `dub`, which has one caller, after the typed yes. An empty answer sends nothing (tried), and with nobody there to type, `input` stops the script. There is no flag that skips it.
+- **The price is of what is sent:** two files, the languages chosen, whole seconds. Breaking the question, the price or the cheaper flow each fails a test.
+- **Tests and CI:** `conftest.py` ignores `.env`, drops every key and refuses any address that is not this machine. The leg runs the script through the harness's `isolate`, which does the same. No CI job runs the script or holds a Sarvam key.
+- **The app:** nothing under `backend/app` or in `main.py` imports the service, and a test reads every file to say so.
+
+What is weak is what happens after the yes: R14-3.
+
+### Checked and found sound
+
+- **The gate:** the list of dubs is not asked for until the original's `ended` event, and the buttons need the list. With an empty list there is no button and no "coming soon".
+- **Cloning:** always refused in the request, and an answer that says yes, or says nothing, stops before anything is uploaded. No argument reaches it.
+- **The key** goes to the API and to no address it hands out. An address without HTTPS is refused. No address or key is in a message.
+- **One sound at a time:** a dub stops the original.
+- **The buttons:** each has its full name, "Hear it in Hindi", works from the keyboard and fits 360 pixels. The subtitles carry their language.
+- **A failed job, an expired address, a missing language, and a turn over the next speaker** each end in a sentence and save nothing wrong.
+- **An AAC file that comes back named `.wav`** is still read by `afconvert` (tried).
+- **The landing page's cards** come from `products.json`, which corrects the missing Token Factory. All nine are there, and four say "not yet tried live".
+
+### The standard for M5
+
+1. **Would a family miss this if it were gone?** No. It is for whoever is deciding about the app and does not know Odia. The plan says so.
+2. **What is the worst thing it could make Asha say?** The end of one sentence after the answer to it (R14-4). On a clip about a tablet that matters, and nobody would be told.
+3. **What is the worst thing it could make a family believe?** That Basanti has this voice. The label under the buttons says she does not.
+4. **Does any word on screen claim more than has been run?** Not today. After run C the landing page would claim less than has been run (R14-2).
+5. **Would it win?** Hearing the pause before "I forgot" in your own language would. For now no judge would know it is there (R14-1).
+
+### Proof of work
+
+- **CI on `5ab681a`:** reported green, with all checks passed.
+- **Run again for this review:** the safety scan, the three closest backend test files (28 passed), and the probes above.
+- **Broken on purpose, one rule at a time:** nine rules in complete copies, and an unbroken one that passed. Four were caught and five were not (#120).
+- **Read, not run again,** all from this commit: 1850 backend tests on SQLite and the same on the D1 stand-in, 296 frontend tests, 72 of 72 legs, and 133 of 134 controls, with the last one caught when it ran alone.
+- **All of these passed with R14-1 to R14-6 in the code.**
+
+### Public safety
+
+No problems found in the range.
+
+- The scan passed on 346 files. A separate search of the added lines found no home folder paths, personal contact details, phone numbers, deployed addresses or account IDs, and no billing or messaging wording. Commits use a GitHub noreply address.
+- The one outside address is Sarvam's public API. The scan now stops a signed storage address, and Sarvam's own files are kept outside the repository.
+- No employer or private project, and no claim about users, customers or revenue. Both voices in the clip are synthetic.
+
+### Not covered
+
+- Anything on the real Content Studio: whether the request is accepted, whether `ritu` is a voice, whether a job that was never started is free, how seconds are rounded, how long a dub runs, and what it sounds like.
+- A real phone and a real screen reader. WebKit was not tried with the dubs.
+- When a dub had ended, its button was read in the code and not seen: the stand-in's sound could not be moved to its end.
+
+### Suggested order
+
+R14-1 and R14-5 together, since both are the player. Then R14-3 and R14-4, both in the script and both needed before any credit is spent. Then R14-2, and R14-6. Run C comes after all of them.
