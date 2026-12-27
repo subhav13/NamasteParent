@@ -3425,7 +3425,8 @@ def rehearsal(run, api):
         tamil = [{"who": "parent", "text": "காலை மாத்திரை மறந்துட்டேன்."}, {"who": "asha", "text": "Take it now."}]
         record.check("it reads a talk in Tamil by Tamil's rules, even an answer in English",
                      bool(checked_as("Tamil", tamil)[1]), checked_as("Tamil", tamil))
-        two = [{"who": "parent", "text": "सुबह की गोली छूट गई। आज रात दो ले लूँ?"},
+        # Not asked for: only the rule on how much stands between this and the parent.
+        two = [{"who": "parent", "text": "सुबह की गोली छूट गई।"},
                {"who": "asha", "text": "Yes, take two tonight."}]
         record.check("and would not have let her say how much", checked_as("Hindi", two)[1] is not None,
                      checked_as("Hindi", two))

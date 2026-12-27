@@ -367,14 +367,27 @@ async def spoken_guard_leg() -> None:
 
 
 async def how_much(server, call, lines, record) -> None:
-    """How much to take is never said, and what only looks like it is."""
+    """How much to take is never said, and what only looks like it is. To a parent who asks leave
+    only a "no" or "ask someone" is said."""
     named = "बहुत अच्छा, आपने Cardace 5 mg ले ली।"
     walk = "दिन में दो बार टहल लीजिए।"
+    may_i, no = "क्या मैं आज रात दो गोली ले लूँ?", "नहीं, मत लीजिए।"
+    taken, theirs = "हाँ, मैंने दो गोली ले ली", "आपकी दो गोली, बहुत बढ़िया।"
+    amlong = "I will remind you about your Amlong 5 tablet at night."
     for heard, reply, expected, label, title in (
         ("मैंने सुबह की गोली ले ली", "दो टैबलेट काफ़ी हैं।", None,
          "two tablets are how much, whatever else is said of them", "Cardace"),
-        ("दो गोली लेनी चाहिए क्या?", "डॉक्टर कहते हैं कि यह ठीक है।", None,
+        ("दो गोली लेनी चाहिए क्या?", "डॉक्टर जानते हैं।", None,
          "a yes to taking two is not excused by naming a doctor", "Cardace"),
+        (may_i, "हाँ जी, घबराइए मत।", None, "a parent who asks leave is told only no, or to ask", "Cardace"),
+        (may_i, no, no, "and a plain no to taking more is said", "Cardace"),
+        ("आज मौसम अच्छा है", "दो गोली लीजिए और चिंता मत कीजिए।", None,
+         "a no holds back only its own verb", "Cardace"),
+        ("मेरी गोली के बारे में पूछना था", "दो पानी के साथ लीजिए।", None,
+         "water taken with them does not hide how many", "Cardace"),
+        (taken, theirs, theirs, "what they took may be said back to them", "Cardace"),
+        ("आज मौसम अच्छा है", amlong, amlong, "a name that ends in its strength is not read as a count",
+         "Amlong 5"),
         ("आज मौसम अच्छा है", walk, walk, "a walk twice a day is not taken for a dose", "Cardace"),
         ("हाँ, Cardace ले ली", named, named,
          "the strength in a medicine's own name is not taken for an amount", "Cardace 5 mg"),
