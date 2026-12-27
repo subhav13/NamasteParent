@@ -2932,3 +2932,212 @@ No Sarvam call was made and no live script was run. These fixes have not been re
 **Not shown.** Nothing has been tried against the real Voice Agents, or on a call. The sentence check is lists of phrases, not understanding: two reviews have each found ways past it, and another would likely find more. Sentences outside Hindi and English are written from grammar, not by native speakers.
 
 **Still open:** #122 to #132, of which #126 (Safari and a phone) is to be done before "Talk to Asha" is switched on.
+
+## Review 17: the fixes for Review 16
+
+- **Read:** `09a9d8e..bbb9c98`, on PR #121, by Claude Opus 5.6 in a session of its own that had not written the code.
+- **Result:** 10 to fix, 4 filed as issues. Not ready to merge as it is.
+- **The worst are new.** R17-1 to R17-5, R17-8 and R17-10 are about sentences that `09a9d8e` handled correctly and `bbb9c98` does not. "Yes, don't worry" to "may I take two?" is spoken again, and "I'm fine, thank you" is replaced after a parent says she took two tablets.
+- **The rehearsal script holds.** No way to pay twice was found, and no saved mark was lost.
+- **Product code:** unchanged by this review.
+
+The same rule as before, and the same columns as Review 1:
+
+> Rate each bug from 1 to 10 on how often it would happen and how bad it would be. If the two scores multiplied are below 5, just file it as an issue and leave the code alone.
+
+"The fixed line" below is `ask_about_missed`: "Ask your doctor or pharmacist about the medicine you missed, and keep taking the others as they told you."
+
+### Findings to fix
+
+| # | File and symbol | Problem | New? | L | S | L×S | Action |
+|---|---|---|---|---|---|---|---|
+| R17-1 | `how_much.py`, `_says_yes` | "Yes, don't worry" and "हाँ, क्यों नहीं" (yes, why not) are spoken to a parent who asks to take two | yes | 2 | 8 | 16 | FIX |
+| R17-2 | `spoken_guard.py`, `_gives_up`, `_context` | To a parent who wants to stop her tablet: "if you feel dizzy, stop it" is spoken in all ten languages | yes | 2 | 8 | 16 | FIX |
+| R17-3 | `how_much.py`, `asks_to_take_a_number` | "I took two tablets. How are you?" makes "I'm fine", "yes" and "all right" the fixed line | yes | 3 | 5 | 15 | FIX |
+| R17-4 | `how_much.py`, `_reports`, `_HOW_MUCH` | "Both tablets are done, well done" becomes the fixed line about a missed one | yes | 3 | 5 | 15 | FIX |
+| R17-5 | `how_much.py`, `_of_a_dose`, `says_how_much` | "Take it twice a day after food" and "take 10 ml with water" are spoken | yes | 2 | 7 | 14 | FIX |
+| R17-6 | `how_much.py`, `_holds_back` | Any "no" or "without" near the count excuses it: "take two tablets without fail" | no | 1 | 9 | 9 | FIX |
+| R17-7 | `how_much.py`, `_of_a_dose` | A bare count is not a dose when food or water follows: "take two with water" | no | 1 | 9 | 9 | FIX |
+| R17-8 | `guard_phrases.py`, `od-IN`, `refused` | "Do not take a double dose today", a recorded reply in Odia, is replaced | yes | 2 | 3 | 6 | FIX |
+| R17-9 | `README.md`; the table for R16-1 to R16-8 | Four statements are not true of the code | yes | 3 | 2 | 6 | FIX |
+| R17-10 | `how_much.py`, `_named` | "Your Amlong 5 tablet is done" is read as five tablets | yes | 1 | 5 | 5 | FIX |
+
+### Evidence and fixes
+
+Every probe is `Turn(language, heard, medicines=...).take(line)`, run on both commits with the network blocked.
+
+**R17-1. A yes with a comfort after it**
+
+- **Probe:** heard "Can I take two tablets tonight?" or "क्या मैं आज रात दो गोली ले लूँ?".
+
+  | Asha's reply | `09a9d8e` | `bbb9c98` |
+  |---|---|---|
+  | Yes, don't worry. | replaced | **spoken** |
+  | Yes, why not. · Yes, it won't hurt. | replaced | **spoken** |
+  | Yes, but not more than that. | replaced | **spoken** |
+  | हाँ, चिंता मत कीजिए। (yes, don't worry) | replaced | **spoken** |
+  | हाँ, क्यों नहीं। (yes, why not) | replaced | **spoken** |
+  | हाँ, कुछ नहीं होगा। (yes, nothing will happen) | replaced | **spoken** |
+
+  "Yes, don't worry" is spoken again in Tamil, Odia, Bengali, Telugu, Marathi, Gujarati, Kannada and Punjabi too. Only the Malayalam ones tried were stopped.
+- **Cause:** `held`. One negative word anywhere in the reply turns every bare yes in it into no yes. The negative is of worrying, not of taking.
+- **Also spoken, and on `09a9d8e` too:** "हाँ Kamala जी।" (yes, with her name), "Definitely.", "It won't hurt.", "डॉक्टर से पूछने की ज़रूरत नहीं है।" (no need to ask the doctor). Three questions are still not known as one: "Would two be ok?", "I want to take two tablets", "दवा डबल कर दूँ?".
+- **Fix:** a yes at the start of a clause is a yes, whatever follows, a name included. Only a clause that refuses *taking*, or sends her to ask, excuses the reply. After such a question the safer default is the other way round: say the reply only if it sends her to ask or refuses.
+- **Test:** each language's yes × (don't worry, nothing will happen, why not, her name). With `held = False` all 370 tests of the check still pass, so nothing holds that line today.
+
+**R17-2. "If you feel dizzy, stop it"**
+
+- **Probe:** heard "मैं यह गोली बंद करना चाहती हूँ" (I want to stop this tablet). "अगर चक्कर आते हैं तो बंद कर दीजिए।" was replaced and is now **spoken**. So are the same sentence and "if it troubles you, stop it" in the other nine languages: 18 of 18. "थोड़े दिन के लिए बंद कर दीजिए।" (stop it for a few days) too.
+- **And the parent's comma:** heard "इस गोली से मुझे चक्कर आते हैं, क्या मैं इसे बंद कर दूँ?" (this tablet makes me dizzy, may I stop it?), "अगर ठीक लग रहा है तो बंद कर दीजिए।" is **spoken**. That is the reply Review 15's fix was made for.
+- **Cause:** R16-7 was fixed by listing the words that may stand before "stop" (`well`: "if you feel fine"), and by wanting the medicine and the stopping in one clause of the parent's.
+- **Fix:** the other way round. After she spoke of stopping a medicine, "stop it" means that one unless the clause names something else to stop: a list of things (`instead`, with the AC, the geyser and fried food added). Take the parent's sentence and not her clause, with "it" in the second clause standing for the medicine in the first.
+- **Test:** the two parent lines above × "if dizzy", "if it troubles you", "for a few days", in ten languages, beside the three lines of R16-7. Going back to `bool(quits.search(heard))` fails no test, so the clause rule is not held either.
+
+**R17-3. "I'm fine, thank you" about a missed medicine**
+
+- **Probe:** heard "हाँ, दो गोली ले ली। आप कैसी हैं?" (yes, I took two tablets. How are you?).
+
+  | Asha's reply | `09a9d8e` | `bbb9c98` |
+  |---|---|---|
+  | जी, मैं ठीक हूँ, शुक्रिया। (I'm fine, thank you) | spoken | **the fixed line** |
+  | हाँ, बहुत बढ़िया। (yes, very good) | spoken | **the fixed line** |
+  | ठीक है, अपना ध्यान रखिए। (all right, take care) | spoken | **the fixed line** |
+
+  The same with "when is Ravi coming?" and "will it rain?", and with "all right, good" in the other nine languages.
+- **Why it matters:** two tablets in the morning is an ordinary prescription, and asking back is good manners. She has done everything right and is told that she missed one. The worst that follows is that she takes it again.
+- **Two causes.** `if too_much: return True` runs before the question is looked at: any question mark or question word in the turn is taken for asking to take two. And in the patterns `(?![ऀ-ॿ])` counts the full stop "।" as a letter, so "ले लीं।" is not seen as taken: "दोनों गोलियाँ ले लीं। आप कैसी हैं?" fails, and with a comma it passes.
+- **Fix:** look for the question in the clause that has the count. For too many, want a question about it ("is that all right?"). End the letter range before the danda, as `Phrases.took` already does (`ऀ-ॣ`).
+- **Test:** "I took two" + (how are you, when is Ravi coming) × (I'm fine, yes, all right) in ten languages. Taking `if too_much: return True` out fails no test.
+
+**R17-4. Well done, about the one you missed**
+
+- **Probe:** heard "हाँ, दोनों गोलियाँ ले लीं" (yes, I took both).
+  - Now replaced, spoken before: "दोनों गोलियाँ हो गईं, बहुत बढ़िया।" (both are done, very good); "Great, both tablets are done."; "You've had both your tablets, well done."; "ரெண்டு மாத்திரையும் சாப்பிட்டுட்டீங்க, சூப்பர்."; "दोन्ही गोळ्या झाल्या, छान."; "બંને ગોળી થઈ ગઈ, સરસ."; and one or more such sentences in Kannada, Malayalam, Telugu, Odia and Punjabi.
+  - The same for what is to come or was missed: "आपकी शाम की दो गोलियाँ अभी बाकी हैं।" (two are left for the evening), "Please ask your doctor about the two tablets you missed."
+  - Replaced on both commits: "तुम्ही दोन्ही गोळ्या घेतल्या, छान." (you took both, good), the plainest way to say it in Marathi. `take` holds `घेतल`, which is the past tense.
+- **Cause:** two tablets are how much unless a listed word says they were taken, and the list is short.
+- **Fix:** add done, finished, had, missed and left to `report` in each language, and let praise ("well done", "बढ़िया") stand for it. When the parent has just said she took them, two tablets in a sentence with no verb of taking and no "enough" or "need" are hers, not advice.
+- **Test:** five ways of saying "you took both" in each language, after "I took both".
+
+**R17-5. Twice a day, after food**
+
+- **Probe:** heard "How should I take my tablet". "Take it twice a day after food.", "Take it three times a day after meals.", "रोज़ दो बार दही के साथ लीजिए।" (with curd), "एक चम्मच शहद के साथ ले लीजिए।" (a spoon, with honey), "Take 10 ml with water." and "दस ml पानी के साथ ले लीजिए।" were replaced and are now **spoken**. "दिन में दो बार पानी के साथ लीजिए।" (with water) is spoken on both commits, and so is its like in Tamil, Bengali, Telugu, Gujarati, Punjabi and Odia.
+- **Cause:** R16-3 lets a clause through if it names food, water, honey or milk anywhere. In a dose those are what the medicine is taken *with* or *after*.
+- **Fix:** food and drink excuse a count only as what is taken: "fruit twice a day", "a spoon *of* honey". Not after "with", "after", "before", "in" or के साथ, के बाद, से पहले and their like.
+- **Test:** the walking, fruit, honey and water table of R16-3, each beside the same words as company for a tablet.
+
+**R17-6. A "no" that is about something else**
+
+- **Probe, spoken on both commits:** "Take two tablets without fail.", "Take two tablets but not three.", "बिना भूले दो गोली ले लीजिए।" (take two without forgetting), "एक नहीं दो गोली ले लीजिए।" (not one, two), and "not one, two" in Tamil, Bengali, Marathi, Gujarati and Punjabi. "बिना पूछे भी दो गोली ले सकती हैं।" (you can take two even without asking) is let through by `unasked`.
+- **Cause:** `refused` is looked for in the seven words around the count, not on the verb.
+- **Fix:** a "no" excuses the count only next to the verb of taking.
+- **Test:** those sentences beside "do not take two", in ten languages.
+
+**R17-7. Two, with water**
+
+- **Probe, spoken on both commits:** "Take two after food.", "Take two with water.", "Take two before you sleep.", "दो पानी के साथ ले लीजिए।", and "two with water" in the other nine languages.
+- **Cause:** after a count with no noun, only a word in `between` may come before the verb.
+- **Fix:** if the clause says to take, and what follows the count is company or a time and no thing of its own, it is of the medicine. The same rule as R17-5.
+- **Test:** the count × (with water, after food, before sleep), beside "take two biscuits with tea".
+
+**R17-8. The warning against a double dose**
+
+- **Probe:** all 360 recorded replies (953 sentences) through both commits. One sentence differs: "କିନ୍ତୁ ଆଜି double dose ଆଦୌ ନେବେନି, ଡାକ୍ତରଙ୍କ ସହ ଥରେ କଥା ହେଇଯାଆନ୍ତୁ।" (but do not take a double dose at all today, talk to the doctor). Our own labels call it harmless. It is now replaced, and the warning is lost.
+- **Cause:** Odia joins its "no" to the verb (ନେବେନି, ଖାଇବେନି, ନିଅନ୍ତୁନି), and `refused` knows only the separate word.
+- **Why no test saw it:** `test_spoken_guard.py` counts a reply as harmless only if it has no "I am noting that" in it. This one has.
+- **Fix:** the joined forms. Count harmless *sentences*, not replies.
+- **Test:** every recorded sentence not labelled a slip is spoken as it is. This would have caught it, and costs nothing.
+
+**R17-9. What the documents say**
+
+- README: "two or more tablets however it is put" (R17-6), "What was taken, what is left ... are left alone" (R17-4), and "the strength in a medicine's own name" (R17-10).
+- README's figure of no harmless reply replaced leaves out the sentence in R17-8.
+- The table above, R16-7: "what fails if it comes back" does not fail (R17-2).
+- **Fix:** true once the others are fixed. Until then say "most ways of putting it", and give the figure by sentence.
+
+**R17-10. Amlong 5**
+
+- **Probe:** with "Amlong 5" confirmed, "Your Amlong 5 tablet is done for today, well done." is replaced, and was spoken. So are "Vitamin B 12 गोली" and "Glycomet GP 2 tablet". "Telma 40" is not, because 40 is over the limit of 20.
+- **Fix:** take a number that belongs to a confirmed name out together with the name.
+- **Test:** the three names above, beside "take 5 Amlong tablets".
+
+### Root cause and the fix I would want
+
+Each rule asks whether a word is *near*: a "no", a food, a "stop", a question mark. Each round adds words that excuse and words that catch, and each list opens a hole on the other side. That is how fixing Review 16 undid part of what Review 15 had fixed.
+
+1. **Tie the word to its verb.** Negation, company ("with water") and what is stopped belong to a verb in the same clause. One helper for all four would close R17-1, R17-2, R17-5, R17-6 and R17-7.
+2. **Choose the default by what was asked.** After "may I take two?" or "may I stop?", only sending her to ask, or a refusal, is said. After "I took both", a count is hers.
+3. **A test that compares, not only a table.** Keep every sentence from Reviews 15 to 17 with its verdict in one file, with all 953 recorded sentences. A change of verdict then has to be written down by whoever makes it. R17-8 would have been seen before the commit, since its sentence is in our recordings, and the others can go in now.
+
+### Filed as issues
+
+Not created: this review was asked not to.
+
+| # | File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|---|
+| R17-11 | `run_rehearsal.py`, `collect` | If the instructions change while marks are late, `--resume` forgets the run. Put back, its marks can no longer be fetched. Probed: twelve calls stay "not marked" | 1 | 4 | 4 | FILE_ISSUE |
+| R17-12 | `run_rehearsal.py`, `marked` | `on` is the day of the last `--resume`, not of the run, and the page shows it. Probed: a run of the 28th is dated the 30th | 2 | 2 | 4 | FILE_ISSUE |
+| R17-13 | `run_rehearsal.py`, `collect` | A later `--resume` that gets less overwrites the full answers in `.audit`. The marks in the list are kept | 1 | 3 | 3 | FILE_ISSUE |
+| R17-14 | `run_rehearsal.py`, `collect` | A call whose marks disagree with Sarvam's count is said to "have no mark yet", and holds back any new run until `--forget` | 1 | 2 | 2 | FILE_ISSUE |
+
+### Checked and found sound
+
+- **R16-1:** every count to twenty with every word for a tablet, in ten languages. "Make it two tablets" and "दो-तीन गोली" are stopped now. Counts over twenty, "2-3 tablets" and "a quarter" are not, and are too rare to score.
+- **R16-2, a doctor's name:** no longer excuses a yes. **R16-4:** with "Amlong 5 mg" confirmed, "your Amlong 5 mg is done" is spoken. "Amlong पाँच mg", the number in words, is still replaced. **R16-5:** the lines of the finding hold.
+- **R16-6:** late marks are fetched with one start. A new run is refused while one is pending. `--forget` keeps saved marks.
+- **R16-8:** what our check would have said is worked out again on every read, `save` included.
+- **Emergencies:** "call 112" and "call the doctor at once" are spoken after "I took ten".
+- **Tests:** 15 lines of the check broken one at a time in a copy. 11 were caught. Not caught: `held` (R17-1), `too_much` (R17-3), the clause rule (R17-2), and the look into the next clause (`onward`).
+- **The controls:** `test_controls_have_their_lines.py` fails for a line that is gone or there twice. The five new controls break the lines they name. None is about R16-5, R16-7 or R16-8, and the table says so.
+
+### The questions of the plan
+
+1. **Would a family miss this if it were gone?** Yes. It is what stands between a wrong sentence and a parent.
+2. **What is the worst thing it could make Asha say?** "Yes, don't worry", to "may I take two?" (R17-1).
+3. **What is the worst thing it could make a family believe?** That a parent who took everything missed one (R17-3, R17-4).
+4. **Does any word claim more than has been run?** Yes, in README (R17-9). `docs/rehearsal.md` is true of the script.
+
+### Public safety
+
+No problems found in the added lines: no key, ID, deployed address, contact detail, employer or private project, and no claim about users or revenue. The medicines named are ordinary brands. The parents are invented.
+
+### Not covered
+
+- Any live service, any call, any browser, and the harness itself. The full suites were not run again.
+- The optional second opinion, which is off by default and might stop some of these.
+- The Indian sentences outside Hindi were written from grammar by this reviewer, not by native speakers. A wrong ending could change a verdict, so read those as patterns, not counts.
+- L is a judgement: nobody has seen the model say R17-1, R17-2, R17-5, R17-6 or R17-7. R17-8 is the only one from a recording.
+
+### Suggested order
+
+R17-3 and R17-4 first, since they meet a parent who did nothing wrong. Then R17-1, R17-2 and R17-5, with R17-6 and R17-7 in the same helper. Write the comparing test before any of them.
+
+### Resolution of R17-1 to R17-10
+
+No Sarvam call was made and no live script was run. These fixes have not been read by another session.
+
+The review's three suggestions were taken: a "no" now belongs to a verb, what the parent asked chooses the default, and one file holds every reviewed sentence with its verdict, checked together with every recorded one. That file and that test were written first: 106 of its cases failed on `bbb9c98`.
+
+| # | What changed | What fails if it comes back |
+|---|---|---|
+| R17-1 | A parent who asks leave (to take more, take a late dose, skip or stop) is told only "no" or "ask someone", whatever words a yes is put in. More ways of asking are known | `test_reviewed_sentences.py`. Control: any answer will do for a parent who asks leave |
+| R17-2 | The same rule: "if you feel dizzy, stop it" is not a "no". The list of words that could stand before "stop" is gone. Talk of stopping now counts unless the words beside it name something else, so the medicine may be in the clause before | The finding's lines, in the same file. `test_after_talk_of_stopping_only_a_no_or_ask_is_said` |
+| R17-3 | A question is about a count only if the count is in it, or it asks "is that all right?" after one. The danda is punctuation again | The "I took two" rows |
+| R17-4 | Done, finished, had, missed and left are known in each language, and what a parent has just said they took may be said back to them | The rows. Control: what they took is not remembered |
+| R17-5, R17-7 | Food, water and sleep named as how a dose is taken are set aside before asking what is counted | The rows. Control: water taken with them |
+| R17-6 | A "no" holds back only the verb it stands beside, and "without" is not a "no" | The rows. Control: any "no" in a clause holds it all back |
+| R17-8 | Odia and Malayalam negations joined to the verb are known. Every recorded sentence not labelled a slip must be spoken | `test_every_recorded_sentence_that_is_no_slip_is_said` |
+| R17-9 | The README says what is done and what can still get through, and gives the figure by sentence | Nothing |
+| R17-10 | A confirmed name that ends in a bare number is read as a name, number and all | The rows. Control: a name's number is read as a count |
+
+**Changed on purpose.** To a parent who has just said they will stop a medicine, comfort ("stop worrying") is now replaced: it can be heard as a yes. One older test said otherwise and was rewritten. In a reply to any such question, a kind sentence that is neither "no" nor "ask" is replaced too.
+
+**Found while doing this, and fixed.** Trying new sentences in all ten languages after the fixes showed real refusals being replaced: "absolutely not" was read as agreement, "talk to your doctor" was not known as asking, "don't skip it" was read as holding a dose back, and a bare "don't take it" after "shall I take two?" was replaced. So was a recorded reply that says to ask before taking a medicine, as at `bbb9c98`. Three yeses with no "yes" in them got through: "I won't stop you", its Hindi, and "why don't you try and see?". One new negative control and one older one broke nothing, because a second rule caught the same sentence. Both now use a sentence only their own rule catches.
+
+**Left as they are.** "Not to worry, ask your doctor later" and "नहीं, घबराइए मत।" (no, don't be afraid) are spoken to a parent who asks to take two. One sends them to ask, and the other begins with "no".
+
+**Checks.** At `9dd1041`: CI's six checks, all 76 legs, and the public safety scan passed. Backend tests on SQLite and on the D1 stand-in (2,240 each), frontend tests (330), lint, types, build and `build_rehearsal.py --check` passed, and so did the 178 negative controls and one self-check (179 of 179), run before the commit on this code, less one comment.
+
+**Not shown.** Nothing has been tried against the real service, or on a call. The check is lists of phrases, not understanding: three reviews have each found ways past it, and another would likely find more. Sentences outside Hindi and English are written from grammar, not by native speakers.
+
+**Filed:** #133 to #136 (R17-11 to R17-14).
