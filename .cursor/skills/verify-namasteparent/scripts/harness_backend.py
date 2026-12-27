@@ -62,6 +62,7 @@ isolate(
         "SARVAM_DECISIONS_URL": f"http://127.0.0.1:{args.port}/__verify__/sarvam/decisions",
         "SARVAM_TRANSLITERATE_URL": f"http://127.0.0.1:{args.port}/__verify__/sarvam/transliterate",
         "SARVAM_DICTATE_URL": f"http://127.0.0.1:{args.port}/__verify__/sarvam/dictate",
+        "SARVAM_SECOND_READER_URL": f"http://127.0.0.1:{args.port}/__verify__/sarvam/second-reader",
         "VOICE_AGENT_ENABLED": "false",
         "SCHEDULER_BACKEND": "local",
         "CORS_ORIGINS": f"http://127.0.0.1:{args.web_port}",
@@ -92,7 +93,7 @@ from app.db import backends  # noqa: E402
 from app.db.query import COLUMNS, DatabaseError, Query, Statement, decode  # noqa: E402
 from app.security import passwords  # noqa: E402
 from app.services import auth_service, call_manager, local_scheduler, post_call  # noqa: E402
-from app.services import questions, speech, summarize  # noqa: E402
+from app.services import questions, second_reader, speech, summarize  # noqa: E402
 from app.voice import prompts  # noqa: E402
 from app.services.sarvam_translate import MODES  # noqa: E402
 from config import settings  # noqa: E402
@@ -110,19 +111,28 @@ def _real_voice_agent():
 voice_agent = _real_voice_agent()
 # Bulbul's address is not a setting: the stand-in takes its place in the module.
 speech.TTS_URL = f"ws://127.0.0.1:{args.port}/__verify__/sarvam/speech"
+# Twenty seconds in the app. Shorter here, so that a leg can see what a late answer does.
+second_reader.TIMEOUT_SECONDS = 3
 DIALS: list[dict] = []
 FINISHING: set[asyncio.Task] = set()
 KEYS = {"user_credentials": "user_id", "parent_dynamic_memory": "parent_id"}
 TOGGLES = (
     "APP_ENV", "ALLOW_REGISTRATION", "SARVAM_API_KEY", "MAX_DAILY_TRANSLATED_CHARS_PER_USER",
-    "MAX_DAILY_DOCUMENT_PAGES_PER_USER", "SARVAM_LLM_BASE_URL", "NOTE_EVIDENCE",
+    "MAX_DAILY_DOCUMENT_PAGES_PER_USER", "SARVAM_LLM_BASE_URL", "NOTE_EVIDENCE", "SECOND_READER",
 )
 # What Sarvam's translate endpoint was asked, and the status it answers with.
 TRANSLATIONS: list[dict] = []
 TRANSLATE_STATUS = [200]
 # The documents Sarvam was sent, and how it answers: a refusal, or how each job ends.
 DOCUMENTS: list[dict] = []
-DOCUMENT_ANSWER = {"status": 200, "job": "completed"}
+DOCUMENT_ANSWER = {"status": 200, "job": "completed", "read": None}
+# What the second reader was sent, and what it makes of the page: the same medicines as Document
+# AI read, unless a leg has said otherwise ("rows"), a refusal, a late answer or a cut-off one.
+SECOND_READS: list[dict] = []
+SECOND_ANSWER = {"status": 200, "rows": None, "finish": "stop", "delay": 0}
+SECOND_SPEC = json.loads(
+    (Path(__file__).parents[4] / "backend/tests/fixtures/second_reader.json").read_text()
+)
 # What the Decisions model was asked, how it answers each worry, and how it fails.
 DECISIONS: list[dict] = []
 DECIDING = {"answers": {}, "put": {}, "status": 200, "raw": None}
@@ -263,7 +273,9 @@ def reset() -> None:
     DICTATING.clear()
     DICTATING.update(status=200, transcript="um ask her did the physio come", text="Did the physio come?",
                      questions=["Did the physio come?"])
-    DOCUMENT_ANSWER.update(status=200, job="completed")
+    DOCUMENT_ANSWER.update(status=200, job="completed", read=None)
+    SECOND_READS.clear()
+    SECOND_ANSWER.update(status=200, rows=None, finish="stop", delay=0)
 
 
 def tables() -> dict[str, list[dict]]:
@@ -292,6 +304,7 @@ async def state() -> dict:
         "dials": DIALS,
         "translations": TRANSLATIONS,
         "documents": DOCUMENTS,
+        "second_reads": SECOND_READS,
         "decisions": DECISIONS,
         "speeches": SPEECHES,
         "transliterations": TRANSLITERATIONS,
@@ -442,9 +455,11 @@ async def sarvam_document(request: Request) -> JSONResponse:
 @app.get("/__verify__/sarvam/document/job/{job_id}/{what}")
 async def sarvam_document_job(job_id: str, what: str) -> dict:
     """Still running the first time it is asked, as it nearly always is."""
-    job = next(d for d in DOCUMENTS if d["job_id"] == job_id)
+    # Sarvam remembers a job through a restart of the app; a restarted stand-in is told it was asked.
+    job = next((d for d in DOCUMENTS if d["job_id"] == job_id), {"asked": 1})
     if what == "results":
-        return READ
+        rows = DOCUMENT_ANSWER["read"]
+        return {**READ, "result": {**READ["result"], "medicines": rows}} if rows else READ
     job["asked"] += 1
     return {"status": "running" if job["asked"] == 1 else DOCUMENT_ANSWER["job"]}
 
@@ -453,6 +468,69 @@ async def sarvam_document_job(job_id: str, what: str) -> dict:
 async def document_answer(changes: dict = Body(...)) -> dict:
     DOCUMENT_ANSWER.update(changes)
     return DOCUMENT_ANSWER
+
+
+def _off_the_spec(body: dict, size: int, key: str | None) -> list[str]:
+    """What of a request Sarvam's published API would refuse."""
+    wrong = [] if key == "verify-sarvam-key" else ["key"]
+    wrong += [name for name in body if name not in SECOND_SPEC["request_fields"]]
+    model = SECOND_SPEC["models"].get(body.get("model"))
+    if model is None:
+        wrong.append("model")
+    elif body.get("reasoning_effort") not in model["reasoning_effort"]:
+        wrong.append("reasoning_effort")
+    for message in body.get("messages", []):
+        for part in message.get("content", []):
+            if part.get("type") not in SECOND_SPEC["content_part_types"]:
+                wrong.append("part type")
+            if part.get("type") == "image_url":
+                image = part["image_url"]
+                if not image["url"].startswith(tuple(SECOND_SPEC["image_url_prefixes"])):
+                    wrong.append("picture")
+                if image.get("detail") not in SECOND_SPEC["image_detail"]:
+                    wrong.append("detail")
+    shape = body.get("response_format", {})
+    named = shape.get("json_schema", {}).get("name", "")
+    if shape.get("type") != SECOND_SPEC["response_format_type"] or not re.fullmatch(
+        SECOND_SPEC["json_schema_name_pattern"], named
+    ):
+        wrong.append("response_format")
+    if size > SECOND_SPEC["max_request_bytes"]:
+        wrong.append("size")
+    return wrong
+
+
+@app.post("/__verify__/sarvam/second-reader")
+async def sarvam_second_reader(request: Request) -> JSONResponse:
+    """Stands where Sarvam's chat API does when it is asked to read a photo."""
+    raw = await request.body()
+    body = json.loads(raw)
+    wrong = _off_the_spec(body, len(raw), request.headers.get(SECOND_SPEC["key_header"]))
+    # Kept without the picture: a leg looks in what is left for anything it was not to be told.
+    picture = ""
+    for message in body.get("messages", []):
+        for part in message.get("content", []):
+            if part.get("type") == "image_url":
+                picture, part["image_url"]["url"] = part["image_url"]["url"], "<picture>"
+    SECOND_READS.append({"request": body, "picture": picture, "wrong": wrong})
+    if wrong:
+        return JSONResponse({"error": {"message": "refused"}}, status_code=400)
+    await asyncio.sleep(SECOND_ANSWER["delay"])
+    if SECOND_ANSWER["status"] != 200:
+        return JSONResponse({"error": {"message": "refused"}}, SECOND_ANSWER["status"])
+    rows = SECOND_ANSWER["rows"]
+    content = json.dumps({"medicines": READ["result"]["medicines"] if rows is None else rows})
+    answer = json.loads(json.dumps(SECOND_SPEC["response"]))
+    answer["model"] = body["model"]
+    answer["choices"][0]["finish_reason"] = SECOND_ANSWER["finish"]
+    answer["choices"][0]["message"]["content"] = content
+    return JSONResponse(answer)
+
+
+@app.post("/__verify__/second-answer")
+async def second_answer(changes: dict = Body(...)) -> dict:
+    SECOND_ANSWER.update(changes)
+    return SECOND_ANSWER
 
 
 @app.post("/__verify__/sarvam/llm/chat/completions")

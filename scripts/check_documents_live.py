@@ -122,7 +122,8 @@ DOCUMENTS = {
 }  # fmt: skip
 
 
-def draw(names: list[str], out: Path) -> dict[str, Path]:
+def draw(names: list[str], out: Path, pictures: bool = False) -> dict[str, Path]:
+    """Each document as a file. With `pictures`, those that would be PDFs are PNGs too."""
     import browsers
     from playwright.sync_api import sync_playwright
 
@@ -132,6 +133,7 @@ def draw(names: list[str], out: Path) -> dict[str, Path]:
         page = browser.new_page(viewport={"width": 794, "height": 1123}, device_scale_factor=2)
         for name in names:
             _, _, content, _, as_pdf = DOCUMENTS[name]
+            as_pdf = as_pdf and not pictures
             page.set_content(content)
             drawn[name] = out / f"{name}.{'pdf' if as_pdf else 'png'}"
             if as_pdf:

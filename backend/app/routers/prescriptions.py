@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 
 from app.dependencies import check_subscription, get_current_user_id
 from app.schemas import DocumentKind, PrescriptionConfirm, ReadingLanguage
@@ -36,10 +36,11 @@ async def send_document(
     parent: OwnParent,
     user_id: UserId,
     kind: DocumentKind,
+    later: BackgroundTasks,
     language: ReadingLanguage = "en-IN",
 ) -> dict:
     document = await _document(request)
-    return await prescriptions.submit(user_id, parent["id"], kind, language, document)
+    return await prescriptions.submit(user_id, parent["id"], kind, language, document, later)
 
 
 @router.get("")

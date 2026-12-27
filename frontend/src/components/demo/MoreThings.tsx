@@ -4,10 +4,12 @@ import type { ComponentType } from "react";
 import { Disclosure } from "../ui/Disclosure";
 import { styles } from "../ui/styles";
 import { AskForMeExample, exhibit as askForMe } from "./AskForMeExample";
+import { TwoReadersExample } from "./TwoReadersExample";
 
 /** Each is read, and heard, in twenty seconds or less. `lib/things.test.ts` counts it. */
 export const THINGS: { title: string; sound: number; Exhibit: ComponentType }[] = [
   { title: "Ask her for me", sound: askForMe.sound_seconds, Exhibit: AskForMeExample },
+  { title: "Two readers check a prescription", sound: 0, Exhibit: TwoReadersExample },
 ];
 
 const NUMBERS = ["One", "Two", "Three", "Four", "Five"];

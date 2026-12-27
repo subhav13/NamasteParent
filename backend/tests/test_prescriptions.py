@@ -10,7 +10,7 @@ from conftest import OTHER_USER_ID
 from pypdf import PdfWriter
 
 from app import database
-from app.services import document_ai, prescriptions
+from app.services import document_ai, prescriptions, second_reader
 from app.services.call_plan import plan_call, takes_medicines
 from app.services.document_ai import DocumentFailed, Reading
 from app.utils.scheduling import to_local, utc_now
@@ -71,6 +71,22 @@ def sarvam(monkeypatch):
 
     monkeypatch.setattr(document_ai, "submit", submit)
     monkeypatch.setattr(document_ai, "check", check)
+
+    # The second reader agrees unless a test says otherwise: see test_two_readers.py.
+    state.second = [{"name": row["name"], "strength": row["strength"], "frequency": row["frequency"],
+                     "food": row["food"] or "", "duration": row["duration"] or ""}
+                    for row in RESULT["medicines"] if isinstance(row, dict) and row["name"]]
+    state.looked = []
+
+    async def look(document, media_type):
+        state.looked.append((document, media_type))
+        if media_type == "application/pdf":
+            return second_reader.Reading("gemma4", why_not=second_reader.PDF)
+        if state.second is None:
+            return second_reader.Reading("gemma4", why_not=second_reader.FAILED)
+        return second_reader.Reading("gemma4", medicines=state.second)
+
+    monkeypatch.setattr(second_reader, "read", look)
     return state
 
 
@@ -120,9 +136,11 @@ def test_a_document_is_sent_read_and_shown_for_review(client, sarvam, parent):
     assert first == {
         "name": "Metformin", "strength": "500 mg", "frequency": "1-0-1", "food": "PC",
         "duration": "30 days", "unsure": ["frequency"],
-        "slots": ["after_breakfast", "after_dinner"], "timing_note": "", "days": 30,
+        "slots": ["after_breakfast", "after_dinner"], "timing_note": "", "days": 30, "check": "same",
     }  # fmt: skip
     assert (second["slots"], second["timing_note"], second["days"]) == ([], "as_needed", None)
+    assert shown["draft"]["second"] == {"by": "gemma4", "why_not": None, "also": []}
+    assert sarvam.looked == [(PNG, "image/png")]  # the photo, and nothing of the first reading
     assert shown["draft"]["follow_up"] == {
         "printed": "04/01/2027", "date": "2027-01-04", "note": "fasting sugar report", "unsure": False
     }  # fmt: skip

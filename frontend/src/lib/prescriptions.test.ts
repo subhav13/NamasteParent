@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  chosen,
   confirmation,
   fileProblem,
   longDate,
@@ -8,9 +9,10 @@ import {
   reminderText,
   reviewForm,
   reviewProblem,
+  shownReading,
   timingNote,
 } from "./prescriptions";
-import type { CareDocument, ReadMedicine, Reminder } from "./types";
+import type { CareDocument, Choice, ReadLine, ReadMedicine, Reminder } from "./types";
 
 const TODAY = "2026-10-05";
 
@@ -126,5 +128,96 @@ describe("choosing a file", () => {
     assert.equal(fileProblem({ type: "image/jpeg", size: 10 * 1024 * 1024 }), undefined);
     assert.match(fileProblem({ type: "image/heic", size: 5 }) ?? "", /PDF, a JPEG or a PNG/);
     assert.match(fileProblem({ type: "application/pdf", size: 10 * 1024 * 1024 + 1 }) ?? "", /10 MB/);
+  });
+});
+
+const line = (changes: Partial<ReadLine> = {}): ReadLine => ({
+  name: "Metformin",
+  strength: "500 mg",
+  frequency: "1-0-1",
+  food: "After food",
+  duration: "30 days",
+  slots: ["after_breakfast", "after_dinner"],
+  timing_note: "",
+  days: 30,
+  ...changes,
+});
+
+/** Read twice: the second line differs in strength, and only one reader saw the third. */
+const twice = (status: CareDocument["status"] = "review"): CareDocument =>
+  document({
+    status,
+    draft: {
+      medicines: [
+        read({ check: "same" }),
+        read({ name: "Amlodipine", strength: "5 mg", check: "differ", differs: ["strength"], other: line({ name: "Amlodipine", strength: "50 mg" }) }),
+        read({ name: "Paracetamol", check: "only_first", slots: [], days: null }),
+      ],
+      follow_up: { printed: "", date: null, note: "", unsure: false },
+      partial: false,
+      second: { by: "gemma4", why_not: null, also: ["Telma"] },
+    },
+  });
+
+const answerAll = (form: ReturnType<typeof reviewForm>, amlodipine: Choice = "second") => ({
+  ...form,
+  medicines: form.medicines.map((row) =>
+    row.name === "Metformin" ? row : row.read?.check === "differ" ? chosen(row, amlodipine) : { ...row, answer: "checked" as const },
+  ),
+});
+
+describe("a line two readers did not agree on", () => {
+  it("starts with nothing chosen, and cannot be confirmed", () => {
+    const form = reviewForm(twice(), TODAY);
+    assert.deepEqual(form.open, [1, 2]);
+    assert.deepEqual([form.medicines[1].strength, form.medicines[1].answer], ["", undefined]);
+    assert.deepEqual(form.medicines[1].slots, ["after_breakfast", "after_dinner"], "what agrees stays");
+    assert.equal(reviewProblem(form, TODAY, "prescription"), "Choose a reading for Amlodipine.");
+    assert.equal(confirmation(form).answers, undefined);
+  });
+
+  it("says beside the fields what the chosen reading says, not the one passed over", () => {
+    const other = line({ frequency: "SOS", slots: [], timing_note: "as_needed" });
+    const row = { ...reviewForm(twice(), TODAY).medicines[1], read: read({ check: "differ", differs: ["times"], other }) };
+    assert.equal(printedLine(shownReading(chosen(row, "first"))!), "1-0-1 · After food · 30 days");
+    assert.equal(printedLine(shownReading(chosen(row, "second"))!), "SOS · After food · 30 days");
+    assert.match(timingNote(chosen(row, "second"))!, /only when needed/i);
+    assert.equal(shownReading(chosen(row, "typed")), undefined);
+    assert.equal(timingNote(chosen(row, "typed")), "No time chosen, so nobody will ask about it.");
+  });
+
+  it("takes the reading the family chooses, and asks for the other line to be ticked", () => {
+    const form = reviewForm(twice(), TODAY);
+    form.medicines[1] = chosen(form.medicines[1], "second");
+    assert.equal(form.medicines[1].strength, "50 mg");
+    assert.match(reviewProblem(form, TODAY, "prescription")!, /^Only one reader saw Paracetamol\./);
+    form.medicines[2].answer = "checked";
+    assert.equal(reviewProblem(form, TODAY, "prescription"), undefined);
+    const sent = confirmation(form);
+    assert.equal(sent.medicines[1].strength, "50 mg");
+    assert.deepEqual(sent.answers, [{ row: 1, choice: "second" }, { row: 2, choice: "checked" }]);
+  });
+
+  it("leaves empty what has to be typed, and only that", () => {
+    const row = reviewForm(twice(), TODAY).medicines[1];
+    const typed = chosen(row, "typed");
+    assert.deepEqual([typed.name, typed.strength, typed.answer], ["Amlodipine", "", "typed"]);
+    assert.equal(chosen(typed, "first").strength, "5 mg");
+  });
+
+  it("says a line was removed, even when another is added in its place", () => {
+    const form = answerAll(reviewForm(twice(), TODAY));
+    const added = { key: 9, name: "Telma", strength: "40 mg", slots: [], days: "" };
+    const without = { ...form, medicines: [...form.medicines.filter((row) => row.place !== 2), added] };
+    assert.deepEqual(confirmation(without).answers, [{ row: 1, choice: "second" }, { row: 2, choice: "removed" }]);
+  });
+
+  it("is not asked about again once it was confirmed", () => {
+    const form = reviewForm(
+      { ...twice("confirmed"), reminders: [reminder({ title: "Amlodipine", strength: "50 mg" })] },
+      TODAY,
+    );
+    assert.deepEqual(form.open, []);
+    assert.equal(reviewProblem(form, TODAY, "prescription"), undefined);
   });
 });

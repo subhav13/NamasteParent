@@ -1,0 +1,90 @@
+{
+ "recorded": null,
+ "example": {
+  "by": "hand",
+  "on": null,
+  "medicines": [
+   {
+    "name": "Metformin",
+    "strength": "500 mg",
+    "frequency": "0-0-1",
+    "food": "After food",
+    "duration": "30 days"
+   },
+   {
+    "name": "Amlodipine",
+    "strength": "50 mg",
+    "frequency": "OD (morning)",
+    "food": "After food",
+    "duration": "30 days"
+   },
+   {
+    "name": "Paracetamol",
+    "strength": "650 mg",
+    "frequency": "SOS",
+    "food": "After food",
+    "duration": "5 days"
+   }
+  ],
+  "compared": [
+   {
+    "name": "Metformin",
+    "strength": "500 mg",
+    "frequency": "0-0-1",
+    "food": "After food",
+    "duration": "30 days",
+    "unsure": [
+     "frequency"
+    ],
+    "slots": [
+     "after_dinner"
+    ],
+    "timing_note": "",
+    "days": 30,
+    "check": "same"
+   },
+   {
+    "name": "Amlodipine",
+    "strength": "5 mg",
+    "frequency": "OD (morning)",
+    "food": "After food",
+    "duration": "30 days",
+    "unsure": [],
+    "slots": [
+     "after_breakfast"
+    ],
+    "timing_note": "",
+    "days": 30,
+    "check": "differ",
+    "differs": [
+     "strength"
+    ],
+    "other": {
+     "name": "Amlodipine",
+     "strength": "50 mg",
+     "frequency": "OD (morning)",
+     "food": "After food",
+     "duration": "30 days",
+     "slots": [
+      "after_breakfast"
+     ],
+     "timing_note": "",
+     "days": 30
+    }
+   },
+   {
+    "name": "Paracetamol",
+    "strength": "650 mg",
+    "frequency": "SOS",
+    "food": "After food",
+    "duration": "5 days",
+    "unsure": [],
+    "slots": [],
+    "timing_note": "as_needed",
+    "days": 5,
+    "check": "same"
+   }
+  ],
+  "also": []
+ }
+}

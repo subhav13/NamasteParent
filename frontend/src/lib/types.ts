@@ -251,18 +251,40 @@ export type Slot =
   | "after_dinner"
   | "bedtime";
 
-/** One medicine as it was read. `unsure` names the fields the reading was not sure of. */
-export interface ReadMedicine {
+/** One line of a prescription as a reader saw it, with when it is taken worked out. */
+export interface ReadLine {
   name: string;
   strength: string;
   frequency: string;
   food: string;
   duration: string;
-  unsure: string[];
   slots: Slot[];
   timing_note: "" | "as_needed" | "not_daily" | "unclear";
   days: number | null;
 }
+
+/** What two readings of a line disagree in. */
+export type Differs = "name" | "strength" | "times" | "days";
+
+/** One medicine as it was read. `unsure` names the fields the reading was not sure of. */
+export interface ReadMedicine extends ReadLine {
+  unsure: string[];
+  /** What a second reader made of the line. Absent where only one read the page. */
+  check?: "same" | "differ" | "only_first";
+  differs?: Differs[];
+  /** The second reading of the line, where the two differ. */
+  other?: ReadLine;
+}
+
+/** The second reader of a photo: which model, why it did not read it, and the lines only it saw. */
+export interface SecondReading {
+  by: string;
+  why_not: null | "pdf" | "too_large" | "late" | "failed";
+  also: string[];
+}
+
+/** What a family did about a line the two readers did not agree on. */
+export type Choice = "first" | "second" | "typed" | "checked" | "removed";
 
 export interface ReadTest {
   name: string;
@@ -279,6 +301,7 @@ export interface DocumentDraft {
   follow_up: { printed: string; date: string | null; note: string; unsure: boolean };
   /** Some pages could not be read. */
   partial: boolean;
+  second?: SecondReading;
 }
 
 /** What a family member confirmed: the only thing a call can bring up. Dates are local days. */
@@ -305,4 +328,6 @@ export interface CareDocument {
 export interface DocumentConfirmation {
   medicines: { name: string; strength: string; slots: Slot[]; days: number | null }[];
   follow_up: { date: string; note: string } | null;
+  /** One for each line the readers did not agree on: the server refuses it without. */
+  answers?: { row: number; choice: Choice }[];
 }

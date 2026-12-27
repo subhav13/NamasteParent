@@ -42,7 +42,9 @@ COLUMNS = {
     "system_controls": ("id", "communications_stopped", "reason", "updated_at", "updated_by"),
     "translation_usage": ("user_id", "day", "characters"),
     "document_usage": ("user_id", "day", "pages"),
-    "prescriptions": ("id", "parent_id", "kind", "status", "job_id", "draft", "created_at"),
+    "prescriptions": (
+        "id", "parent_id", "kind", "status", "job_id", "draft", "created_at", "second_reading",
+    ),
     "care_reminders": (
         "id", "parent_id", "prescription_id", "kind", "title", "strength", "slots", "starts_on",
         "ends_on",
@@ -64,6 +66,7 @@ FLAGS = frozenset({
 })
 JSON_COLUMNS = frozenset({
     "extracted_data", "raw_report", "coverage_report", "concerns", "draft", "slots",
+    "second_reading",
 })
 
 # SQLite's messages, which D1 passes on, as the standard codes the callers check for.

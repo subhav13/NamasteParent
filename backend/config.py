@@ -61,6 +61,11 @@ class Settings(BaseSettings):
     SARVAM_DOCUMENT_MODE: Literal["basic", "advanced"] = "basic"
     # Pages each account may have read in a day: each one is billed.
     MAX_DAILY_DOCUMENT_PAGES_PER_USER: int = 10
+    # A second model reads each photographed prescription too, and the two readings are compared.
+    # Built to Sarvam's documentation, not yet tried live. About ₹0.20 a page.
+    SECOND_READER: bool = True
+    SARVAM_SECOND_READER_MODEL: Literal["gemma4", "glm5.3-flash"] = "gemma4"
+    SARVAM_SECOND_READER_URL: str = "https://api.sarvam.ai/v2/chat/completions"
 
     GEMINI_API_KEY: Optional[str] = None
     GEMINI_VOICE_MODEL: str = "models/gemini-3.1-flash-live-preview"

@@ -1,5 +1,6 @@
 """Drive legs against a launched instance: the dashboard in a browser, the rest over HTTP."""
 
+import base64
 import io
 import json
 import re
@@ -17,6 +18,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 import jwt
+from PIL import ExifTags, Image
 from pypdf import PdfWriter
 
 import browsers
@@ -1716,7 +1718,9 @@ def languages_in_the_browser(run, api, ui):
 
 
 PRESCRIPTIONS, DEMO = "prescriptions-and-reminders", "judge-demo"
-DOCUMENTS_MOCKED = ["Sarvam Document AI (a stand-in that always reads the same page)", *BACKEND_MOCKED]
+DOCUMENTS_MOCKED = ["Sarvam Document AI (a stand-in that always reads the same page)",
+                    "Sarvam's chat API (a stand-in that refuses a request off the published spec)",
+                    *BACKEND_MOCKED]
 PAGE_MARK = b"the-page-itself"
 PNG = b"\x89PNG\r\n\x1a\n" + PAGE_MARK
 METFORMIN = {"name": "Metformin", "strength": "500 mg", "slots": ["after_dinner"], "days": 30}
@@ -1733,6 +1737,16 @@ def pdf(pages: int) -> bytes:
 
 def documents_url(parent: dict, rest: str = "") -> str:
     return f"/api/parents/{parent['id']}/prescriptions{rest}"
+
+
+def settled(api: Api, path: str, headers: dict, seconds: float = 15) -> dict:
+    """The document once it is no longer being read, asked for as the dashboard asks."""
+    deadline = time.monotonic() + seconds
+    while (document := api.call("GET", path, headers=headers).json())["status"] == "reading":
+        if time.monotonic() > deadline:
+            break
+        time.sleep(0.25)
+    return document
 
 
 def send_document(api: Api, headers: dict, parent: dict, page: bytes = PNG) -> httpx.Response:
@@ -1758,7 +1772,7 @@ def prescriptions(run, api):
                      (202, "reading", 1))
         path = documents_url(parent, f"/{made.json()['id']}")
         record.equal("still being read", api.call("GET", path, headers=auth).json()["status"], "reading")
-        draft = api.call("GET", path, headers=auth).json()
+        draft = settled(api, path, auth)
         record.equal("then ready to check", draft["status"], "review")
         first, second, third = draft["draft"]["medicines"]
         record.equal("1-0-1 after food is worked out", first["slots"], ["after_breakfast", "after_dinner"])
@@ -1804,9 +1818,7 @@ def prescriptions(run, api):
         record.equal("and costs nothing of the day's allowance", (used(), sent()), before)
         api.control("document-answer", {"status": 200, "job": "failed"})
         bad = documents_url(parent, f"/{send_document(api, auth, parent).json()['id']}")
-        api.call("GET", bad, headers=auth)
-        record.equal("a page that cannot be read ends as failed",
-                     api.call("GET", bad, headers=auth).json()["status"], "failed")
+        record.equal("a page that cannot be read ends as failed", settled(api, bad, auth)["status"], "failed")
         before = sent()
         api.control("settings", {"MAX_DAILY_DOCUMENT_PAGES_PER_USER": used() + 1})
         record.equal("over the daily pages is refused",
@@ -1918,6 +1930,290 @@ def prescription_in_the_browser(run, api, ui):
                       api.rows("care_reminders")), (["confirmed"], []))
         record.check("no request left this machine", not ui.blocked, sorted(set(ui.blocked)))
         record.data["db_after"] = api.snapshot()
+
+
+MORE_THINGS = "Two more things, 20 seconds each"
+# As Document AI reads the stand-in's page.
+AS_READ = [
+    {"name": "Metformin", "strength": "500 mg", "frequency": "1-0-1", "food": "After food", "duration": "30 days"},
+    {"name": "Amlodipin", "strength": "5 mg", "frequency": "OD", "food": "After food", "duration": "30 days"},
+    {"name": "Paracetamol", "strength": "650 mg", "frequency": "SOS", "food": "After food", "duration": "5 days"},
+]
+INVENTED = [{"name": name, "strength": "10 mg", "frequency": "1-0-1", "food": "", "duration": "30 days"}
+            for name in ("Telma", "Zofran", "Ecosprin", "Augmentin", "Clopilet", "Losartan",
+                         "Ramipril", "Gliclazide", "Levocet", "Montair")]
+
+
+def _second_disagrees() -> list[dict]:
+    """A strength read ten times over, a line not seen, and a line of its own."""
+    return [AS_READ[0], AS_READ[1] | {"strength": "50 mg"}, INVENTED[0]]
+
+
+def second_reader(run, api):
+    with api.leg(run, "api-second-reader", PRESCRIPTIONS,
+                 ["second_reader", "comparison", "prescriptions", *BACKEND_LIVE], DOCUMENTS_MOCKED) as record:
+        _start(api, record)
+        parent, auth = api.parent(), api.signed_in()
+        # This leg reads more pages than a day allows.
+        api.control("settings", {"MAX_DAILY_DOCUMENT_PAGES_PER_USER": 100})
+        sent = lambda: len(api.state()["second_reads"])
+
+        def read(page: bytes = PNG, kind: str = "prescription") -> tuple[str, dict]:
+            made = api.call("POST", documents_url(parent, f"?kind={kind}"), content=page, headers=auth)
+            path = documents_url(parent, f"/{made.json()['id']}")
+            return path, settled(api, path, auth).get("draft") or {}
+
+        def checks(draft: dict) -> list:
+            return [row.get("check") for row in draft.get("medicines", [])]
+
+        def confirm(path: str, medicines: list, answers: list | None = None) -> httpx.Response:
+            body = {"medicines": medicines, "follow_up": None, "answers": answers or []}
+            return api.call("PUT", f"{path}/confirm", json=body, headers=auth)
+
+        path, draft = read()
+        record.equal("where both read the same, each line says so", checks(draft), ["same"] * 3)
+        record.equal("and who read the page a second time", draft.get("second"),
+                     {"by": "gemma4", "why_not": None, "also": []})
+        asked = api.state()["second_reads"][-1]
+        record.equal("the request is one the published API takes", asked["wrong"], [])
+        told = json.dumps(asked["request"])
+        record.equal("it is not told what the first read",
+                     [word for word in ("Metformin", "Amlodipin", "Paracetamol", "650 mg") if word in told], [])
+        record.equal("the photo itself is what it gets",
+                     base64.b64decode(asked["picture"].partition(",")[2]), PNG)
+
+        api.control("second-answer", {"rows": AS_READ + INVENTED})
+        path, draft = read()
+        record.equal("the second reader adds no row", [row["name"] for row in draft["medicines"]],
+                     [row["name"] for row in AS_READ])
+        record.equal("what only it saw is named, and no more", draft["second"]["also"],
+                     [row["name"] for row in INVENTED])
+        kept = [METFORMIN]
+        record.equal("ten invented lines make no reminder",
+                     (confirm(path, kept).status_code, [r["title"] for r in api.rows("care_reminders")]),
+                     (200, ["Metformin"]))
+        api.call("DELETE", path, headers=auth)
+
+        api.control("second-answer", {"rows": _second_disagrees()})
+        path, draft = read()
+        first, second, third = draft["medicines"]
+        record.equal("a difference is left to the family",
+                     (second["check"], second["differs"], second["strength"], second["other"]["strength"]),
+                     ("differ", ["strength"], "5 mg", "50 mg"))
+        record.equal("a line only one reader saw is marked", third["check"], "only_first")
+        closed = confirm(path, kept)
+        record.equal("nothing is confirmed while a difference is open",
+                     (closed.status_code, closed.json().get("detail"), api.rows("care_reminders")),
+                     (422, "The two readers differ on Amlodipin. Choose a reading, or type it.", []))
+        half = confirm(path, kept, [{"row": 1, "choice": "first"}])
+        record.equal("nor while a line one reader saw is not checked", half.status_code, 422)
+        record.equal("an answer that does not fit the line is no answer",
+                     [confirm(path, kept, [{"row": 1, "choice": "checked"}, {"row": 2, "choice": "checked"}]).status_code,
+                      confirm(path, kept, [{"row": 1, "choice": "first"}, {"row": 2, "choice": "first"}]).status_code],
+                     [422, 422])
+        done = confirm(path, kept, [{"row": 1, "choice": "second"}, {"row": 2, "choice": "removed"}])
+        record.equal("answered, it is confirmed as the family sent it",
+                     (done.status_code, [r["title"] for r in api.rows("care_reminders")]), (200, ["Metformin"]))
+        api.call("DELETE", path, headers=auth)
+
+        six = AS_READ[0] | {"name": "Vitamin B6"}
+        api.control("document-answer", {"read": [six]})
+        api.control("second-answer", {"rows": [six | {"name": "Vitamin B12"}]})
+        path, draft = read()
+        record.equal("B6 is never paired with B12",
+                     (checks(draft), draft["second"]["also"]), (["only_first"], ["Vitamin B12"]))
+        line = lambda name, strength, frequency: {"name": name, "strength": strength, "frequency": frequency,
+                                                  "food": "", "duration": "30 days"}
+        api.control("document-answer", {"read": [
+            line("Metformin", "500 mg", "१-०-१"), line("Mixtard", "", "10 units before breakfast"),
+            line("Thyronorm", "25 mcg", "1-0-0"), line("Atorva", "10 mg", "1-2 tabs at night")]})
+        api.control("second-answer", {"rows": [
+            line("Metformin", "500mg", "1-0-1"), line("Mixtard", "", "40 units before breakfast"),
+            line("Thyronorm", "25 mgm", "1-0-0"), line("Atorva", "10 mg", "1 tab at night")]})
+        path, draft = read()
+        record.equal("a dose written in Hindi digits has its nil dose at no time",
+                     draft["medicines"][0]["slots"], ["after_breakfast", "after_dinner"])
+        record.equal("two readings that differ in how much or how strong are shown apart",
+                     [(row["check"], row.get("differs")) for row in draft["medicines"][:3]],
+                     [("same", None), ("differ", ["times"]), ("differ", ["strength"])])
+        record.equal("words the rules cannot read are not agreement",
+                     draft["medicines"][3].get("differs"), ["times"])
+        api.control("document-answer", {"read": None})
+        api.control("second-answer", {"rows": None})
+
+        note = Image.Exif()
+        note[ExifTags.Base.Orientation] = 6  # as a phone held upright saves it: on its side
+        photo = io.BytesIO()
+        Image.new("RGB", (60, 40), "white").save(photo, "JPEG", exif=note)
+        read(photo.getvalue())
+        with Image.open(io.BytesIO(base64.b64decode(api.state()["second_reads"][-1]["picture"]
+                                                    .partition(",")[2]))) as shown:
+            record.equal("a sideways photo is turned upright for the second reader", shown.size, (40, 60))
+
+        before = sent()
+        path, draft = read(pdf(1))
+        record.equal("a PDF is read once, and says so",
+                     (checks(draft), draft["second"]["why_not"], sent() - before), ([None] * 3, "pdf", 0))
+        record.equal("and nothing waits for an answer", confirm(path, kept).status_code, 200)
+        api.call("DELETE", path, headers=auth)
+
+        for what, answer, why in (("a refusal", {"status": 500}, "failed"),
+                                  ("an answer cut short", {"finish": "length"}, "failed"),
+                                  ("a late answer", {"delay": 4}, "late")):
+            api.control("second-answer", {"status": 200, "finish": "stop", "delay": 0, **answer})
+            before = sent()
+            path, draft = read()
+            record.equal(f"{what} leaves the first reading, says why, and is not tried again",
+                         (checks(draft), draft["second"]["why_not"], sent() - before), ([None] * 3, why, 1))
+        api.control("second-answer", {"status": 200, "finish": "stop", "delay": 0})
+
+        before = sent()
+        _, draft = read(kind="lab_report")
+        record.equal("a lab report is read once, and not sent twice", ("second" in draft, sent()), (False, before))
+        api.control("settings", {"SECOND_READER": False})
+        _, draft = read()
+        record.equal("switched off, nothing is sent", ("second" in draft, sent()), (False, before))
+
+        api.control("settings", {"SECOND_READER": True})
+        api.control("document-answer", {"status": 500})
+        used = lambda: sum(r["pages"] for r in api.rows("document_usage"))
+        spent, before = used(), sent()
+        refused = send_document(api, auth, parent)
+        record.equal("a page Document AI refuses is not counted, and not sent to the second reader",
+                     (refused.status_code, used(), sent()), (503, spent, before))
+        files = api.state()["files"]
+        if files:
+            stored = b"".join(Path(file).read_bytes() for file in files)
+            record.check("neither the page nor a copy of it is stored",
+                         PAGE_MARK not in stored and base64.b64encode(PNG) not in stored)
+
+        api.control("document-answer", {"status": 200})
+
+        def upload_to_a_slow_second_reader() -> tuple[str, dict, float]:
+            api.control("second-answer", {"delay": 2.5})
+            started = time.monotonic()
+            made = send_document(api, auth, parent)
+            took = time.monotonic() - started
+            row = next(r for r in api.rows("prescriptions") if r["id"] == made.json()["id"])
+            return documents_url(parent, f"/{made.json()['id']}"), row, took
+
+        path, row, took = upload_to_a_slow_second_reader()
+        record.equal("the upload is answered, and the page saved, while the second reader is still at work",
+                     (took < 1.5, row["status"], "waiting" in json.dumps(row["second_reading"])),
+                     (True, "reading", True))
+        # Asked twice: the first time a job is asked about, Document AI itself is still at work.
+        waiting = [api.call("GET", path, headers=auth).json() for _ in range(2)]
+        record.equal("the form waits for the second reader",
+                     [(answer["status"], answer["draft"]) for answer in waiting], [("reading", None)] * 2)
+        record.equal("and what it then saw is kept", checks(settled(api, path, auth)["draft"]), ["same"] * 3)
+
+        path, row, _ = upload_to_a_slow_second_reader()
+        api.control("restart")
+        time.sleep(1)
+        record.check("the server comes back", api.wait_until_up())
+        record.equal("a restart in those seconds loses no page",
+                     api.call("GET", path, headers=auth).json().get("status"), "reading")
+        after = settled(api, path, auth)
+        record.equal("and leaves one reading, which can be confirmed",
+                     (after["status"], ((after.get("draft") or {}).get("second") or {}).get("why_not"),
+                      confirm(path, kept).status_code), ("review", "late", 200))
+        record.data["db_after"] = api.snapshot()
+
+
+def two_readers_in_the_browser(run, api, ui):
+    with leg(run, "ui-two-readers", PRESCRIPTIONS, UI_LIVE,
+             ["Cloudflare Pages routing (a local static server)", *DOCUMENTS_MOCKED]) as record:
+        _start(api, record)
+        ui.fresh()
+        api.parent()
+        api.control("second-answer", {"rows": _second_disagrees()})
+        ui.dashboard()
+        page, region = ui.page, ui.open_parent("Asha")
+        region.get_by_role("button", name="Medicines", exact=True).click()
+        form = region.get_by_role("form", name="Read a document")
+        ui.sees(record, "says that a photo is read twice, before it is chosen", form.get_by_text("read twice"))
+        ui.sees(record, "and that nobody knows how long the second copy is kept",
+                form.get_by_text("we do not know how long Sarvam keeps that copy"))
+        photo = form.get_by_label("Photo or PDF")
+        photo.set_input_files({"name": "x.png", "mimeType": "image/png", "buffer": PNG})
+        form.get_by_role("button", name="Read it").click()
+        check = region.get_by_role("form", name="Check what was read")
+        ui.sees(record, "names both readers", check.get_by_text("by Sarvam Document AI and by Gemma 4"))
+        ui.sees(record, "what only the second saw is a sentence",
+                check.get_by_text("Gemma 4 also read a line as"))
+        medicine = lambda number: check.get_by_role("group", name=f"Medicine {number}", exact=True)
+        record.equal("and not a line of the form", check.get_by_role("group", name="Medicine 4").count(), 0)
+        ui.sees(record, "agreement is said plainly", medicine(1).get_by_text("Two readers read the same."))
+        record.equal("never that it is correct", check.get_by_text(re.compile(r"\bcorrect\b", re.I)).count(), 0)
+        second = medicine(2)
+        ours, theirs = second.get_by_role("radio", name=re.compile("Document AI")), second.get_by_role(
+            "radio", name=re.compile("Gemma 4"))
+        ui.sees(record, "a difference stands side by side", second.get_by_text("differ on the strength"))
+        record.equal("with nothing chosen",
+                     page.evaluate("document.querySelectorAll('input[type=radio]:checked').length"), 0)
+        record.equal("and no value filled in for it yet", second.get_by_label("Name").count(), 0)
+        confirm = check.get_by_role("button", name="This is right, confirm")
+        record.check("confirm is off until it is answered", confirm.is_disabled())
+        ui.sees(record, "and says what is left to do", check.get_by_text("Choose a reading for Amlodipin."))
+        ui.shot(record, "two-readers-open")
+
+        theirs.check()
+        record.equal("choosing the other reading fills it in", second.get_by_label("Strength").input_value(), "50 mg")
+        ours.check()
+        record.equal("and changing one's mind fills the first back",
+                     second.get_by_label("Strength").input_value(), "5 mg")
+        second.get_by_role("radio", name="Neither, I will type it").check()
+        record.equal("typing starts from an empty field", second.get_by_label("Strength").input_value(), "")
+        second.get_by_label("Strength").fill("5 mg")
+        record.check("still off: a line only one reader saw", confirm.is_disabled())
+        third = medicine(3).get_by_role("checkbox", name=re.compile("Only one reader saw this line"))
+        record.check("which is not ticked for them", not third.is_checked())
+        third.focus()
+        page.keyboard.press("Space")
+        record.check("answered by keyboard, confirm comes on", confirm.is_enabled())
+        page.set_viewport_size({"width": 360, "height": 780})
+        record.check("fits a phone without sideways scrolling",
+                     page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),
+                     page.evaluate("document.documentElement.scrollWidth"))
+        ui.shot(record, "two-readers-phone")
+        page.set_viewport_size({"width": 1280, "height": 900})
+        confirm.click()
+        ui.sees(record, "then it is saved", region.get_by_text("The next calls will ask Asha about this."))
+        record.equal("as it was chosen", sorted(r["title"] for r in api.rows("care_reminders")
+                                                if r["kind"] == "medicine"),
+                     ["Amlodipin", "Metformin", "Paracetamol"])
+
+        photo.set_input_files({"name": "x.pdf", "mimeType": "application/pdf", "buffer": pdf(1)})
+        form.get_by_role("button", name="Read it").click()
+        ui.sees(record, "a PDF says that one reader read it",
+                check.get_by_text("Read once: a PDF is read by one reader only."))
+        record.equal("and asks for no choice", (check.get_by_role("radio").count(),
+                                                check.get_by_text("Two readers").count()), (0, 0))
+
+        record.check("no request left this machine", not ui.blocked, sorted(set(ui.blocked)))
+        record.data["db_after"] = api.snapshot()
+
+        ui.fresh()
+        page = ui.page
+        page.set_viewport_size({"width": 360, "height": 780})
+        page.goto(f"{ui.web}/demo")
+        page.get_by_role("link", name="Go to the dashboard").first.click()
+        title = "Two readers check a prescription"
+        things = page.get_by_role("region", name=MORE_THINGS).locator("details").filter(has_text=title)
+        things.get_by_text(title, exact=True).click()
+        ui.sees(record, "the demo marks the second reading as ours, not a model's",
+                things.get_by_text("Our example, not a model"))
+        ui.sees(record, "and says that it was not tried live", things.get_by_text("Not tried live yet."))
+        record.equal("in the demo too, nothing is chosen", things.locator("input:checked").count(), 0)
+        ui.sees(record, "and confirm waits", things.get_by_text("Confirm stays off until you choose."))
+        things.get_by_role("radio", name=re.compile("Our example")).check()
+        ui.sees(record, "until the visitor chooses", things.get_by_text("Confirm would now be on."))
+        record.check("fits a phone", page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),
+                     page.evaluate("document.documentElement.scrollWidth"))
+        record.check("the paper is shown beside the readings",
+                     things.locator("img").evaluate("(img) => img.complete && img.naturalWidth > 0"))
+        ui.shot(record, "two-readers-demo")
+        record.equal("nothing left this machine in the demo", ui.blocked, [])
 
 
 def _clip(label: str) -> str:
@@ -2570,7 +2866,7 @@ def ask_her_in_the_browser(run, api, ui):
         page.get_by_role("button", name=re.compile("^Play the moment")).click()
         page.goto(f"{ui.web}/demo")
         page.get_by_role("link", name="Go to the dashboard").first.click()
-        things = page.get_by_role("region", name="One more thing, 20 seconds")
+        things = page.get_by_role("region", name=MORE_THINGS)
         things.get_by_text("Ask her for me", exact=True).click()
         ui.sees(record, "the demo's sample says it is ours", things.get_by_text(
             "Written by us to show the screen. Not tried live yet."))
@@ -2643,7 +2939,7 @@ def harness_quiet(run, api, ui):
 
 
 API_LEGS += [older_database_upgrade, choose_languages, translate, prescriptions]
-API_LEGS += [family_calls, note_evidence, dose_answers, speech_and_letters, ask_her]
+API_LEGS += [family_calls, note_evidence, dose_answers, speech_and_letters, ask_her, second_reader]
 UI_LEGS = [status_today, status_stale, care_brief, care_truth, add_parent, change_schedule, check_in_now,
            register_and_sign_in, languages_in_the_browser, prescription_in_the_browser, judge_demo,
-           dashboard_without_a_server, harness_quiet, ask_her_in_the_browser]
+           dashboard_without_a_server, harness_quiet, ask_her_in_the_browser, two_readers_in_the_browser]

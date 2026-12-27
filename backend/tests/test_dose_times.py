@@ -94,3 +94,13 @@ def test_how_long_a_course_lasts(text, count):
 )
 def test_dates_are_read_day_first(text, day):
     assert printed_date(text) == day
+
+
+@pytest.mark.parametrize("zero, one", [("०", "१"), ("০", "১"), ("௦", "௧"), ("٠", "١"), ("0", "1")],
+                         ids=["Hindi", "Bengali", "Tamil", "Arabic", "Western"])
+def test_a_grid_is_read_in_any_script_of_digits(zero, one):
+    """The "०" of "१-०-१" is a nil dose, not one due at lunch."""
+    assert timing(f"{one}-{zero}-{one}", "").slots == ["after_breakfast", "after_dinner"]
+    assert timing(f"{zero}-{zero}-{one}", "").slots == ["after_dinner"]
+    assert days(f"{one}{zero} days") == 10
+    assert printed_date(f"{one}{zero}/{zero}{one}/2027") == date(2027, 1, 10)

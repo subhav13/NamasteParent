@@ -348,11 +348,21 @@ class ConfirmedFollowUp(BaseModel):
     note: Annotated[str, Field(max_length=120), AfterValidator(_check_text)] = ""
 
 
+class RowAnswer(BaseModel):
+    """What the family did about one line the two readers did not agree on."""
+
+    row: Annotated[int, Field(ge=0, lt=40)]  # its place in what was read
+    # "first" or "second": that reading; "typed": neither; "checked": read by one, and it is on
+    # the paper; "removed": taken out.
+    choice: Literal["first", "second", "typed", "checked", "removed"]
+
+
 class PrescriptionConfirm(BaseModel):
     """What the family says is right. Nothing else ever reaches a call."""
 
     medicines: Annotated[list[ConfirmedMedicine], Field(max_length=12)] = []
     follow_up: ConfirmedFollowUp | None = None
+    answers: Annotated[list[RowAnswer], Field(max_length=40)] = []
 
 
 class NewQuestion(BaseModel):
