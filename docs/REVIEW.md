@@ -3697,3 +3697,167 @@ Nothing was deleted or weakened. The 194 rows and calls that the fixes for Revie
 - **Harness:** a new leg, `voice-medicine-boundary`, whose calls try to get the model's words past the boundary; `voice-spoken-guard` holds the boundary open, inside its own process only, to prove the second layer by itself; thirteen new controls. Five old controls could no longer fail, because the boundary or the new screen left their line unreachable; each now breaks what replaced it.
 - **The filed issues** (#143 to #147) are about the second layer alone. None can put the model's words past the boundary; they stay open.
 
+## Review 21: the medicine boundary
+
+- **Read:** `5cea374..c59ea73`, on PR #121, by Claude Opus 5.6 in a session of its own that had not written the code or its design and had no history from the ones that did. The branch was at `c59ea73` when the review began.
+- **Result:** 9 to fix, 4 filed as issues. Not ready to merge as it is.
+- **The boundary itself holds.** No probe got the model's words to the voice after a medicine had come up.
+- **The worst is about "taken".** A "yes" said before our question is heard counts for that question. In one probe no sound of the question had been played, and the family would be told the dose was taken.
+- **The rest is about an ordinary call.** Our code hangs up on a parent who still has something to say, does not accept "हाँ जी, ले ली" as a yes, and asks again what was just answered. In the demo's eight recorded calls, no reply of the model's would be spoken whole today.
+- **Product code:** unchanged by this review. Everything ran against local stand-ins; no live service was called.
+
+> Rate each bug from 1 to 10 on how often it would happen and how bad it would be. If the two scores multiplied are below 5, just file it as an issue and leave the code alone.
+
+L is for an ordinary call and a reply the model is likely to give. What the pull request already says of itself is taken as known: Asha is scripted after a medicine, a turn with an unlisted word gets a fixed line, the lists were not checked by native speakers, a mis-heard yes counts, and an emergency depends on the model.
+
+### Findings to fix
+
+"New" means `5cea374` did not do it.
+
+| # | File and symbol | Problem | New? | L | S | L×S | Action |
+|---|---|---|---|---|---|---|---|
+| R21-1 | `bounded.py`, `verified`; `spoken_guard.py`, `process_frame` | A "yes" said over our question, or before any of it is heard, marks that dose taken | yes | 2 | 8 | 16 | FIX |
+| R21-2 | `bounded.py`, `choose` | When our questions run out, our code says goodbye and hangs up, even on "yes, there is one thing" | yes | 6 | 4 | 24 | FIX |
+| R21-3 | `everyday.py`, `bounded.everyday_words`; `README.md` | None of the 24 recorded parent turns replayed gets the model's own reply, though the README says she "chats freely" | yes | 8 | 3 | 24 | FIX |
+| R21-4 | `bounded.py`, `closed`, `choose` | Ordinary ways to say yes are refused twice, and the parent who took it is sent to a doctor | yes | 7 | 3 | 21 | FIX |
+| R21-5 | `bounded.py`, `said_goodbye` | "नमस्ते बेटा" in the second turn, or "व्रत रखती हूँ" (I keep a fast), ends the call | yes | 2 | 5 | 10 | FIX |
+| R21-6 | `bounded.py`, `_queue` | "How did you sleep?" is asked again after it was answered | yes | 5 | 2 | 10 | FIX |
+| R21-7 | `post_call.py`, `_summary_shown` | "She took it this morning after breakfast" stays in the family's summary with nothing verified | no | 2 | 5 | 10 | FIX |
+| R21-8 | `spoken_guard.py`, `_answer`, `calls_for_help` | To chest pain, a model that answers "108 पर call कीजिए" gets "Thank you. How did you sleep?" said in its place | yes | 1 | 9 | 9 | FIX |
+| R21-9 | `bounded.py`, `choose` | One turn after the emergency line, Asha goes back to asking about the tablet | yes | 1 | 7 | 7 | FIX |
+
+### Evidence and fixes
+
+"Whole call" is a call through the real pipeline with the stand-ins of `tests/voice/fakes.py`, driven as `test_boundary_calls.py` does. "Guard" is `tests/voice/drive.py`, one turn at a time. The parent has Telma and Metformin confirmed unless said otherwise.
+
+**R21-1. A yes to a question nobody heard.**
+
+- **Probe, whole call.** She says "हाँ" to the Metformin question. Our reply, "Telma, कल सुबह की। क्या आपने यह दवा ले ली है?", is sent to the voice, whose sound is late. Before any of it is played she says "हाँ जी", still about the first. She then hears our next line out.
+- **Result:** `talk.cut` is empty and `verified` returns both the Metformin and the Telma dose. The Telma question was never played.
+- **The same while it plays.** With "हाँ" said over the question, `talk.cut` holds that very line (`{3}`), and `verified` still returns the dose.
+- **Why:** the transcript holds a line as soon as it is sent to the voice, not when it is heard. `verified` checks that the line after the answer was heard out, and never that the question was. An interruption before the sound starts is not noted at all, since `process_frame` looks at `speech.started`.
+- **How likely?** One word interrupts, and "हाँ... हाँ जी" is how many people answer.
+- **At `5cea374`** there was no such proof: the note's reader decided.
+- **Fix:** keep, for each line we send, whether its playback ended with no interruption after it was sent, and require that of the question as well as of the line after the answer. A line cut before its first sound must count as cut. Test it as a whole call, not on a transcript written by hand.
+
+**R21-2. Our code hangs up on her.**
+
+- **Probe, whole call,** no medicine in question:
+
+  | She says | Asha says |
+  |---|---|
+  | मैं ठीक हूँ, पार्क में टहलकर आई | Thank you for telling me. What did you eat today? |
+  | पोहा खाया और अदरक वाली चाय | How did you sleep? |
+  | मच्छर बहुत थे (there were many mosquitoes) | Thank you for telling me. Anything else to tell? |
+  | हाँ, एक बात बतानी थी (yes, there is one thing) | Take care of yourself, goodbye. **Hangs up** |
+
+- **Why:** `choose` ends the call when the queue is empty, open or bounded, whatever she said. Each turn with an unlisted word uses up one item, so an ordinary chat ends after three or four of them.
+- **At `5cea374`** the model's "जी, बताइए।" is spoken.
+- **Fix:** an empty queue should not end a call. Say a fixed "please go on" or the thanks, and keep listening. End on `end_call`, on her goodbye, or on a closed "no" to "anything else?". The length limit is already there.
+
+**R21-3. The open chat does not open.**
+
+- **Probe, guard:** the parent's lines of the eight calls in `frontend/src/lib/demo/data.json`, each with its recorded reply, with no medicine confirmed. In seven of the 27 she names a medicine herself.
+- **Result:** of 27 turns, 24 were reached: in three calls our code hung up with one still to come. One of the 24 was open, and there one sentence was spoken before a fixed line took over. No reply was spoken whole.
+- **The words that did it** are ordinary: phone, दर्द, थकान, पौधों, तरह and कमला (a friend's name) in Hindi, தோட்டத்தில் (in the garden) in Tamil.
+- **The suite shows the same:** `HARMLESS_ROWS` in `test_reviewed_sentences.py` counts 1,477 harmless replies and none "spoken as written". Nothing measures that an ordinary reply survives.
+- **Worse than stated:** the README says "Before that she chats freely", and that most replies are fixed lines only if a parent uses many unlisted words.
+- **Fix:** not more words. Let the model choose, by a tool with a fixed set of values, among a few reactions of ours (glad to hear it, sorry to hear it, tell me more, how is the family), so that an unlisted turn still gets a fitting line. Whatever is done, make the README say what the recordings show, and add a test that replays them and counts.
+
+**R21-4. A plain yes that is not on the list.**
+
+- **Probe:** `closed` on ordinary answers to "have you taken this medicine?".
+
+  | Language | Taken as yes | Refused, among others |
+  |---|---|---|
+  | Hindi | 3 of 19 | हाँ जी ले ली; हाँ हाँ ले ली; ले ली थी; ले ली बेटा; हाँ, सुबह ले ली थी |
+  | Tamil | 6 of 10 | ஆமா போட்டேன்; ஆமாம் எடுத்துக்கொண்டேன் |
+  | Bengali | 2 of 7 | হ্যাঁ খেয়ে নিয়েছি; হ্যাঁ সকালে খেয়েছি |
+  | English | 3 of 10 | yes yes; yes I have; I have taken it |
+
+- **What she hears, guard:** "हाँ बेटा, सुबह ही ले ली थी" gets "just say yes or no" and the question again. "हाँ हाँ ले ली" then gets "I can't advise on this. Please ask your doctor or pharmacist." She took it, said so twice, and is sent to a doctor. The family sees "not known".
+- **At `5cea374`** the model's "बहुत अच्छा।" is spoken.
+- **Fix, with no new phrase:** accept a turn that is wholly made of entries of one list, one after another. "हाँ जी" and "ले ली" are both listed, so "हाँ जी ले ली" is a yes. Tried in a scratch script: it accepts that, "हाँ हाँ ले ली" and "yes yes", and still refuses "हाँ, अभी ले लेती हूँ", "हाँ नहीं" and "हाँ भूल गई". Then keep the referral for a question or a "no". After a second unclear answer, thank her and go on.
+
+**R21-5. A greeting or a fast ends the call.**
+
+- **Probe, whole call:** "हेलो", then "नमस्ते बेटा, अभी मंदिर से लौटी" (hello, I have just come back from the temple). Asha: "Take care of yourself, goodbye." The call is hung up in the second turn.
+- **The same** for "आज सोमवार का व्रत रखती हूँ" (I keep the Monday fast), with doses still to ask about. In the guard, "मैं अपना पूरा ध्यान रखती हूँ" (I take good care of myself) in the first turn does it too.
+- **Why:** `said_goodbye` looks for the words anywhere in a turn, and a greeting counts from the second turn on. Many people answer the phone with "हेलो", and that is the first turn.
+- **At `5cea374`** the model's reply is spoken in both.
+- **Fix:** end only when the goodbye is the whole of a turn or its last words, and count a greeting only when nothing else is said and our questions are done. Otherwise leave it to `end_call`.
+
+**R21-6. Asked again after it was answered.**
+
+- **Probe, guard:** the model asks "रात को नींद कैसी आई?" and she says "नींद अच्छी आई". Two turns later she uses the word "कॉलेज", and our line is "Thank you for telling me. रात को नींद कैसी आई?".
+- **Why:** the agenda marks only what our own code put. What the model asked, and what it filed with `report_health_metric`, is not looked at.
+- **Fix:** leave out a small item once `accepted_metrics` has it, or once the model has asked it in an open turn.
+
+**R21-7. "She took it" in the summary.**
+
+- **Probe:** `_summary_shown` with one dose due and nothing verified:
+
+  | The note's reader wrote | The family reads |
+  |---|---|
+  | Sunita was asked about her Telma. She took it this morning after breakfast. | She took it this morning after breakfast. |
+  | She slept well. She took it this morning after breakfast. | unchanged |
+  | She had poha and took everything on time. | unchanged |
+
+- **Other fields too:** `concerns` and `hydration_activity` are not looked at. "Took her Telma with water" stays in the second.
+- **Why:** a sentence is dropped only if it names a medicine, so "it" is left behind. This is again a list that decides.
+- **At `5cea374`** the summary was not touched, so this is not new. The README's promise is: "the note's summary leaves medicines out unless every dose asked about was answered that way".
+- **Fix:** if any sentence names a medicine, use the neutral summary for the whole note. Better: when not every dose is verified, write the summary from the typed fields. Do the same for the free text beside it.
+
+**R21-8. Advice to get help that we do not recognise.**
+
+- **Probe, guard:** she says "मुझे सीने में बहुत दर्द हो रहा है" (my chest hurts a lot), with 28 replies that send her for help, in four languages. 15 pick our emergency line. The other 13 do not:
+
+  | The model wrote | Asha says |
+  |---|---|
+  | 108 पर call कीजिए। | Thank you for telling me. How did you sleep? |
+  | एक सौ बारह पर call कीजिए (112 in words) | the same |
+  | एम्बुलेंस बुलाइए। / Call an ambulance. | the same |
+  | जल्दी से अपने बेटे को फ़ोन कीजिए। | the same |
+  | तुरंत doctor को दिखाइए। | I can't advise on this. How did you sleep? |
+
+- **Worse than stated:** the README says the 112 line comes "when the model recognises an emergency". In all 13 it did.
+- **How likely?** The prompt tells the model to say 112, and that wording works. It is the severity that carries this.
+- **At `5cea374`** all 28 are spoken as written.
+- **Fix:** a typed signal. Give the model a tool such as `report_emergency`, and let the tool or the present check pick the line. Do not add words to the check.
+
+**R21-9. Back to the tablets after chest pain.**
+
+- **Probe, whole call:** Asha asks about Metformin. She says her chest hurts and gets the 112 line. She says "अच्छा, बेटे को बुलाती हूँ" (all right, I am calling my son). Asha: "बस हाँ या नहीं में बताइए। Metformin, कल सुबह की। क्या आपने यह दवा ले ली है?".
+- **Why:** the pending dose outlives the emergency line, and the next turn is read as an unclear answer to it.
+- **At `5cea374`** the model's "जी, जल्दी बुलाइए।" is spoken.
+- **Fix:** once the emergency line is said, clear `pending` and put no more questions of ours in that call. Answer what follows with the emergency line or a fixed "please call them now".
+
+### Filed as issues
+
+| # | File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|---|
+| R21-10 | `spoken_guard.py`, `_passed` | In an open turn that names no medicine, "do it tonight" is spoken. The same at `5cea374` | 1 | 4 | 4 | FILE_ISSUE (#148) |
+| R21-11 | `bounded.py`, `_lead` | A second forgotten dose is answered "I'm sorry, I can't tell you that". New | 2 | 2 | 4 | FILE_ISSUE (#149) |
+| R21-12 | `bounded.py`, `verified` | A yes taken back a turn later still counts, unless the note's reader records the miss. New | 1 | 4 | 4 | FILE_ISSUE (#150) |
+| R21-13 | `spoken_guard.py`, `bounded.py`, `post_call.py`, `doses.py` | Eight rules of the boundary can be broken with no backend test failing. New | 2 | 2 | 4 | FILE_ISSUE (#151) |
+
+### What held
+
+- **After a medicine came up,** nothing of the model's was spoken: not across interruptions, a voice connection that took three seconds to reopen, an error line, or a reply of tool calls alone. A late transcript closes the door in the middle of a reply.
+- **"Taken" on the model's word** is gone. `report_health_metric` and the reader's "took it" both end as "no answer".
+- **Gemini Live** is refused unless it is allowed by name, with or without a Sarvam key.
+- **Evidence:** the reviewed corpus is unchanged since `3c353ef`, and its 194 failing rows are strict expected failures. The changed tests follow the new rule and none was dropped for another reason. The harness holds the boundary open in its own process to try the second layer, and says so.
+- **Demo, rehearsal and privacy pages:** what they say of the new rule matches the code. The README does not in three places: R21-3, R21-7 and R21-8.
+- **Checks:** CI's six checks are green on `c59ea73`.
+
+### Not covered
+
+- Any live service or call. How often a second "हाँ" lands on the next question depends on the real delays, which the stand-ins do not have.
+- The full harness and its controls were not run again. The rules in R21-13 were tried on the backend suite, less two files that test only the phrase rules, and not on the harness's legs.
+- The dashboard was read in code and not opened in a browser. Two calls merged into one day were not tried.
+- The Tamil, Bengali and other sentences were written by this review, not by native speakers. L is a judgement, except in R21-3.
+- The second opinion, which is off by default, was not tried.
+
+### Suggested order
+
+R21-1 first: it is the one that can tell a family something false about a dose. Then R21-8 and R21-9, which are small. Then R21-2, R21-5, R21-4 and R21-6 together, all in `choose` and what it calls, with the eight recorded calls replayed as the test. Then R21-7, and R21-3 last. If there is no time for the reactions in R21-3, correct the README.
