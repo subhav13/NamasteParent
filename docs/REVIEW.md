@@ -2627,3 +2627,32 @@ No problems found in the range.
 ### Suggested order
 
 R14-1 and R14-5 together, since both are the player. Then R14-3 and R14-4, both in the script and both needed before any credit is spent. Then R14-2, and R14-6. Run C comes after all of them.
+
+### Resolution of R14-1 to R14-6
+
+All six are fixed on `feat/m5-hear-her`, in `3546e18` (product), `2dbc73e` (legs, controls, notes) and `641062f` (one control retargeted). No Sarvam call was made and no live script was run. The session that fixed these also wrote the code and the review, so this is not an independent check.
+
+| # | What changed | What fails if it comes back |
+|---|---|---|
+| R14-1 | The dub buttons are between the note and "How did she know?", and the page is followed again when they arrive | `ui-dubbed-moment`: on the four screens, with no scrolling, her reply, the note, both buttons and the way on are in view. Two controls: the buttons moved back above the call, and the second follow removed |
+| R14-2 | The frontend tests and both browser legs make their own empty and full dub lists. The script ends by saying what to change | `test_products.py`: Content Studio has a "tried" date exactly when a dub exists |
+| R14-3 | A look or a download is tried again until its time is up. Create, upload and start are sent once, and a lost answer to a start is looked into, not sent again. The job IDs are printed and written before the first start. Every file is downloaded before any is worked on. `--resume` finishes a stopped run and never makes or starts a job | The fault table in `test_dubbing.py`; four checks in `api-dubbing`. Controls: one failed look loses the run; `--resume` starts a job |
+| R14-4 | A file is cut only where it is truly silent, where the next line begins, and never through a subtitle. Otherwise that language is refused and Sarvam's files are kept. The silence sent between lines is 2 s, so the price is now about ₹29 | `test_dubbing.py`: a first line 0.3, 0.6 and 1.0 s too long stays whole; 1.6 and 2.3 s are refused. `api-dubbing` hears a line 1.1 s too long whole. Control: a cut in a fixed place |
+| R14-5 | The same button pauses, plays on and plays again, and follows the player's own events | `ui-dubbed-moment` pauses, plays on and lets the dub end. Control: it cannot be paused |
+| R14-6 | Sign-in, "Play the moment" and the other buttons on `/`, `/demo` and `/login` stay disabled until the page can act on them | `src/lib/early.test.ts` draws every page. New leg `ui-before-the-page-is-ready` holds the scripts back, lets them go, signs in and plays. Controls: sign-in ready too early; Play ready too early |
+
+**The control that failed** is explained by R14-6: the form was pressed before the page could hear it. That this is what happened in that one run is still a conclusion, not something recorded.
+
+**As it will be after run C.** In a throwaway copy the real script made two dubs against the local stand-in, and the three edits it asks for were made. The 304 frontend tests, the 1,876 backend tests and the four legs that touch the demo passed.
+
+**Checks.** Backend tests on SQLite and on the D1 stand-in (1,876 each), frontend tests (304), lint, types and build, all 73 legs, and the public safety scan passed. Of the 141 controls and one self-check, 141 of 142 were seen to fail as they should in the full run at `2dbc73e`. The other, older than this work, pointed at a line that R14-1 had changed, so it could not break anything. It was pointed at the new line and run alone, and was caught.
+
+**Run C.**
+
+- `python scripts/dub_demo.py --languages hi-IN en-IN`, about ₹29.
+- If it stops after the yes: the same command with `--resume` instead. It spends nothing.
+- If a language is refused: Sarvam's files are in `.audit/dub/`, which is not committed. `--resume` puts them together again for free once the cause is dealt with.
+
+**Not shown.** No real dub has been made. How quiet Content Studio's silences are is not known: if they are noisier than the script allows, it refuses the language rather than cut through sound, and the files are kept.
+
+**Still open:** #117 to #120. #118 was met again while doing this: one control crashed before it reached the check it names. The leg was fixed; the control runner was left alone, as filed.
