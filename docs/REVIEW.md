@@ -3271,3 +3271,36 @@ Reviews 15 to 17 were about Asha's sentences. This one is mostly about the paren
 ### Suggested order
 
 The table of ordinary answers first: it fails today. Then R18-1 and R18-2, which meet a parent who did nothing wrong, then R18-3 to R18-6 together, since they are one change to what counts as a "no". R18-7 last, on its own.
+
+### Resolution of R18-1 to R18-7
+
+No Sarvam call was made and no live script was run. These fixes have not been read by another session.
+
+The table of ordinary answers was written first (`0198b2d`): 115 of its cases failed on `b8d21e1`. It now holds 579 reviewed sentences, 11 whole calls, ordinary answers in ten languages, and every recorded parent line with a question beside it. `test_reviewed_sentences.py` runs all of them through `Turn(...).take()`. The four flags that stood for "she asked leave" are now one set, the kinds asked (more, late, stop), each with its own "no".
+
+| # | What changed | What fails if it comes back |
+|---|---|---|
+| R18-1 | Only a question asks leave. `लूँ` and `दूँ` end at the word; where "I will" and "may I" are one word, a question mark or question word is wanted. The recorded test now passes what was asked | The table. Control: "I will take it" is read as a question |
+| R18-2 | A stop is about a medicine when the medicine, or "it", is what is stopped, and it is not already done, denied or passed on as told | Control: any stopping at all is about a medicine |
+| R18-3 | To one who asks to stop, going on as told is a "no", unless it carries a condition, another "no" or a stop of its own | Controls: going on as told is not said, and going on only on a condition is said |
+| R18-4 | What is left or missed is no excuse when the next clause says to take | Control: two that are left may be taken |
+| R18-5 | To a late dose, only the next one may be spoken of: not this one later, not "with" it, not sooner than its time | Controls: tonight answers a late dose, and the next dose is moved up |
+| R18-6 | To one who asks to stop, "do not take" is a yes | Control: not taking it is a no to stopping |
+| R18-7 | A missed dose stays missed for the rest of the call, until they say they took it. Talk of food is left alone | The calls in the table. Control: a missed dose is forgotten |
+
+**Changed on purpose.**
+
+- A stop already made ("I stopped my BP tablet") is no longer read as asking leave, so "all right" to it is spoken. A reply that tells them to stop is still replaced.
+- A plan that is not a question ("I'll take it now") is not leave either, so "okay" to it is spoken. A reply that tells them to take a missed dose is still replaced.
+- Caution carries over. Once the fixed line about a missed medicine has been said, or the parent has asked "may I take it?" in Hindi, later advice to take a medicine in that call is held back too, even if nothing was in fact missed. It errs towards the fixed line.
+- Three recorded Odia replies that agree to a late dose are now replaced, and the recorded test names them.
+
+**Found while doing this, and fixed.** New sentences tried after the fixes found more ways through: going on "if you feel fine", the next dose "in an hour", and "good sleep" or "a headache" counting as having taken a missed dose. They also found real answers being replaced: the plural of "tablet" in Hindi was not known as a medicine.
+
+**Checks.** At `3bf6574`, which holds all the product code of these fixes: CI's six checks and the public safety scan passed. Backend tests on SQLite and on the D1 stand-in (3,515 each), frontend tests (330) and lint, `--check` of the rehearsal, demo trace and next-call files, and all 76 legs passed. No row of the old table was removed or had its verdict changed.
+
+**The negative controls found a hole in the proof.** All 188 were run at `3bf6574` and 183 passed. In the other 5 a rule of this check was broken and the check meant to notice did not fail. In each, the leg's sentence got the same verdict with the rule broken as with it whole: another rule decided it, or nothing counted as missed at that point in the call. `081e4da` gives each of those rules a sentence it alone decides, keeps the review's sentences beside them, and changes nothing but the harness. At `081e4da` all 76 legs and all 33 `voice-spoken-guard` controls passed. The other controls were not run again; nothing they use changed.
+
+**Not shown.** Nothing has been tried against the real service, or on a call. The check is still lists of phrases with rules over clauses, not understanding, and another review would likely find more. Sentences outside Hindi and English are written from grammar, not by native speakers.
+
+**Filed by the review, and left:** #137 and #138.
