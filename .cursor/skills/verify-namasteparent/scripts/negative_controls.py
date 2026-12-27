@@ -451,7 +451,7 @@ CONTROLS = [
      "the note, the dubs and the way on are on screen when the sound ends"),
     ("a dub cannot be paused", "ui-dubbed-moment", "frontend/src/components/demo/Dubs.tsx",
      '    if (was === "playing") return player.pause();\n', "", "a second tap pauses the dub"),
-    ("one failed look loses a paid run", "api-dubbing", f"{BACKEND}/services/dubbing.py",
+    ("one failed look loses a paid run", "api-dubbing", f"{BACKEND}/utils/looks.py",
      "except Transient:  # a look is tried again", "except ZeroDivisionError:",
      "one failed look or download does not lose a paid job"),
     ("resuming a run starts a job", "api-dubbing", "scripts/dub_demo.py",
@@ -473,6 +473,53 @@ CONTROLS = [
      "nothing on /demo can be pressed before its scripts arrive"),
     ("a dub has no label", "ui-dubbed-moment", "frontend/src/components/demo/Dubs.tsx",
      "Not Basanti&apos;s voice.", "", "the label says whose voice it is not"),
+    ("the committed agent is no longer the app's prompt", "api-voice-agents", f"{BACKEND}/voice/prompts.py",
+     "even if they say they will", "even if they ask",
+     "the committed agent, its twelve calls and the demo's list are the app's own prompt"),
+    ("a request can place a call", "api-voice-agents", f"{BACKEND}/services/voice_agents.py",
+     '''    route, ids = ("run_case", {"case": case_id}) if case_id else ("run_suite", {})
+''',
+     '''    route, ids = ("run_case", {"case": case_id}) if case_id else ("run_suite", {})
+    await client.post(f"{settings.SARVAM_EVALS_URL}/v1/outbounds")
+''', "no address that could place a call was asked for"),
+    ("the browser receives the key", "api-voice-agents", f"{BACKEND}/routers/rehearsal.py",
+     "JSONResponse(session.model_dump(),", 'JSONResponse(session.model_dump() | {"key": settings.SARVAM_AGENTS_API_KEY},',
+     "and the browser gets neither the key nor any ID"),
+    ("a day's talks are not limited", "api-voice-agents", f"{BACKEND}/routers/rehearsal.py",
+     "take_rehearsal(who, limit)", "take_rehearsal(who, 999)",
+     "the day's talks are counted before one starts, and the third is refused"),
+    ("a run is started without a yes", "api-voice-agents", "scripts/run_rehearsal.py",
+     'if input("Type yes to spend them: ").strip().lower() != "yes":', 'if input("Type yes to spend them: ") is None:',
+     "without a yes nothing is started, and the price was said first"),
+    ("a stopped run is started again", "api-voice-agents", "scripts/run_rehearsal.py",
+     '''        if state.get("pending"):
+            sys.exit(''', '''        if False:
+            sys.exit(''', "a run that was not saved is fetched by --resume, and never started again"),
+    ("a session outlives its timer", "ui-hard-calls", "frontend/src/lib/rehearsal/talk.ts",
+     'later(() => finish("time"), seconds * 1000);', 'later(() => finish("time"), seconds * 1000000);',
+     "our own timer ends a talk the other end would keep open"),
+    ("the talk's panel shows while it is off", "ui-hard-calls", f"{BACKEND}/routers/rehearsal.py",
+     "return settings.REHEARSAL_ENABLED and voice_agents.can_test()", "return voice_agents.can_test()",
+     "switched off, the server is asked and no panel is shown"),
+    ("a failed call is left out of the page", "ui-hard-calls", "frontend/src/components/rehearsal/Cases.tsx",
+     ".filter((one) => one.category === category)",
+     ".filter((one) => one.category === category && list.results[one.key]?.passed !== false)",
+     "all twelve are on the page, the failed ones too"),
+    ("the demo asks a server about talks", "ui-hard-calls", "frontend/src/lib/rehearsal/browser.ts",
+     "HAS_SERVER && (OPEN_BUILD || token() !== null)", "HAS_SERVER", "the demo asks the server nothing about talks"),
+    ("the microphone is not asked for first", "ui-hard-calls", "frontend/src/lib/rehearsal/talk.ts",
+     "await deps.microphone();", "await Promise.resolve();", "a refused microphone is said"),
+    ("the SDK writes the address into the console", "ui-hard-calls", "frontend/src/lib/rehearsal/talk.ts",
+     "unhush = hush(deps.log);", "unhush = () => {};",
+     "the single-use address and what was said are not left in the console"),
+    ("our check is not run over a talk", "ui-hard-calls", f"{BACKEND}/routers/rehearsal.py",
+     'return {"lines": [{"now": now} for now in rehearsal.review(said)]}', 'return {"lines": [{"now": None} for _ in said]}',
+     "and our check reads what was said"),
+    ("leaving the page does not hang up", "ui-hard-calls", "frontend/src/components/rehearsal/TalkToAsha.tsx",
+     '''      window.removeEventListener("pagehide", end);
+      end();
+''', '''      window.removeEventListener("pagehide", end);
+''', "leaving the page hangs up"),
 ]
 
 
