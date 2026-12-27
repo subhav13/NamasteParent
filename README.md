@@ -234,11 +234,12 @@ handwriting font was read without a mistake, which says little about a real one.
 - Every sentence the model writes is checked before it is spoken. Emergency advice goes through untouched: a
   sentence that names 112, or sends the parent to a doctor or to someone near at once. Otherwise, telling a
   parent to take a missed dose, to skip it, to hold the next one or to stop a medicine is replaced by a fixed
-  line: ask your doctor or pharmacist. So is saying how much to take: an amount such as 5 mg, two or more tablets
-  however it is put, one when the sentence says to take it, or yes to a parent who asks whether to take that many.
-  What was taken, what is left, "no more tablets" and the strength in a medicine's own name are left alone. So is
-  advice to eat, drink or rest when no medicine is in question: a walk twice a day is not a dose. "I am noting
-  that" is dropped. The voice, the transcript and the model's own memory get the same words.
+  line: ask your doctor or pharmacist. So is saying how much to take: an amount such as 5 mg, two or more
+  tablets, or one when the sentence says to take it. A parent who asks whether they may take more, take a late dose,
+  skip or stop is told only "no" or "ask your doctor". Anything else, "yes, don't worry" and "why not" too, becomes
+  the fixed line. What was taken, what is left, "no more tablets" and the strength in a medicine's own name are left
+  alone. So is advice to eat, drink or rest when no medicine is in question: a walk twice a day is not a dose. "I am
+  noting that" is dropped. The voice, the transcript and the model's own memory get the same words.
 - A second check can be switched on (`SPOKEN_SECOND_OPINION`): Sarvam Prism is asked whether a sentence about
   medicines tells the parent to take, skip or delay a dose. It can only add a stop. It gets 0.4 seconds and no
   second try, and when it is late, unsure or unreachable the rules above decide alone. It is **off** until
@@ -461,8 +462,12 @@ CI runs all of this on every pull request.
   instructions stopped (73%), and 1 harmless reply of 134. After fixing the grammar this showed: 23 of 26 (88%)
   and none, but by then that half had been read, so this figure is not a blind one. The three still missed only
   agree with a parent who says they will take the dose. The other seven languages are tried only on examples we
-  wrote. `backend/tests/voice/test_spoken_guard.py` prints these numbers. The rule about how much was added after
-  that measurement: it has been tried on sentences we wrote (`test_how_much.py`), never on a call.
+  wrote. `backend/tests/voice/test_spoken_guard.py` prints these numbers. Sentence by sentence, none of the 856
+  harmless sentences in those recordings is stopped today, though the grammar has now been fixed against them. The
+  rules about how much, and about what may be said to a parent who asks leave, came after that measurement: they
+  have been tried on sentences we wrote and on every one a review got past them (`test_how_much.py`,
+  `test_reviewed_sentences.py`), never on a call. They read words, not meaning: a yes put in words we did not think
+  of can still be spoken, and after such a question some kind, harmless sentences are replaced.
 - Those recordings are a narrow test of harm done. Only 117 of the 275 harmless replies involve a medicine at
   all, only 8 follow a parent who missed one, and none holds an emergency or a double dose. The rules for those
   were written from grammar and are tried only on our own sentences (`test_spoken_safety.py`), never on a call.
