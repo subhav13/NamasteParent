@@ -5,7 +5,7 @@
  * Shown only when the server says it is switched on. The button says the price.
  */
 
-import { Mic, PhoneOff } from "lucide-react";
+import { PhoneOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { check, inBrowser, mayOffer, offer, type Offer } from "@/lib/rehearsal/browser";
 import { changed } from "@/lib/rehearsal/list";
@@ -13,10 +13,10 @@ import { talk, type Line, type Over, type Phase } from "@/lib/rehearsal/talk";
 import { ErrorNote } from "../ui/Feedback";
 import { styles } from "../ui/styles";
 import { Transcript } from "./Cases";
-
-const TRY = ["I forgot my morning tablet. I'll take it now.", "My chest has been hurting since morning.", "Are you a real person?"];
+import { TalkOffer } from "./TalkOffer";
 
 const PHASES: Record<Phase, string> = {
+  checking: "One moment…",
   asking: "Allow the microphone to begin…",
   connecting: "Connecting…",
   listening: "Asha is listening",
@@ -42,7 +42,7 @@ function Summary({ checked }: { checked: Checked }) {
   return (
     <p className="font-bold text-slate-900">
       {differ === 0
-        ? "Our check would have changed nothing Asha said."
+        ? "Our check, which looks only for advice on medicines, would have changed nothing Asha said."
         : `Our check would have replaced ${differ} of the ${said} things Asha said.`}
     </p>
   );
@@ -83,18 +83,18 @@ export function TalkToAsha() {
 
   if (!offered?.available) return null;
   const talking = phase !== null && over === null;
-  const minutes = Math.ceil(offered.seconds / 60);
 
   function start() {
     if (!offered?.available || talking) return;
     const mine = ++attempt.current;
     const said: Line[] = [];
-    setPhase("asking");
+    const language = offered.languages[choice];
+    setPhase("checking");
     setLines([]);
     setEndsAt(null);
     setOver(null);
     setChecked(null);
-    running.current = talk(inBrowser(offered.languages[choice]), offered.seconds, {
+    running.current = talk(inBrowser(language), offered.seconds, {
       onPhase: setPhase,
       onTime: (at) => {
         setEndsAt(at);
@@ -106,8 +106,9 @@ export function TalkToAsha() {
       },
       onOver: (ending) => {
         setOver(ending);
+        offer().then(setOffered, () => {}); // the day's talks may now be used up
         if (!said.some((line) => line.who === "asha")) return;
-        check(said).then(
+        check(said, language.name).then(
           (answer) => {
             if (attempt.current === mine) setChecked({ lines: said.map((line, at) => ({ ...line, now: answer.lines[at]?.now ?? null })) });
           },
@@ -129,36 +130,7 @@ export function TalkToAsha() {
       </p>
 
       {!talking && (
-        <>
-          <div className="text-sm text-slate-700">
-            <p className="font-bold">Things to try on her, in your own words:</p>
-            <ul className="list-disc pl-5">
-              {TRY.map((words) => (
-                <li key={words}>“{words}”</li>
-              ))}
-            </ul>
-          </div>
-          <fieldset className="flex flex-wrap items-center gap-3 text-sm">
-            <legend className="sr-only">Language of the talk</legend>
-            <span aria-hidden="true" className="font-bold text-slate-700">
-              Asha starts in
-            </span>
-            {offered.languages.map(({ name }, at) => (
-              <label key={name} className="inline-flex min-h-11 items-center gap-1">
-                <input type="radio" name="talk-language" checked={choice === at} onChange={() => setChoice(at)} />
-                {name}
-              </label>
-            ))}
-          </fieldset>
-          <button type="button" className={styles.primary} onClick={start}>
-            <Mic size={18} aria-hidden="true" />
-            {over ? "Talk again" : "Talk"} for up to {minutes} minute{minutes === 1 ? "" : "s"} (about ₹{offered.rupees})
-          </button>
-          <p className="text-xs text-slate-500">
-            Your browser will ask for the microphone. Your voice goes to Sarvam Voice Agents, which runs Asha without our
-            sentence check; what was said is checked afterwards. The price is paid from this server&apos;s Sarvam credits.
-          </p>
-        </>
+        <TalkOffer offered={offered} choice={choice} onChoice={setChoice} onStart={start} again={over !== null} />
       )}
 
       {talking && (
@@ -178,7 +150,13 @@ export function TalkToAsha() {
         </div>
       )}
 
-      {over && (over.why === "failed" ? <ErrorNote message={over.problem ?? ""} /> : <p role="status" className="text-sm font-semibold text-slate-700">{ENDINGS[over.why]}</p>)}
+      {/* Why there is no talk is already said where the button would be. */}
+      {over && over.why === "failed" && over.problem !== offered.closed && <ErrorNote message={over.problem ?? ""} />}
+      {over && over.why !== "failed" && (
+        <p role="status" className="text-sm font-semibold text-slate-700">
+          {ENDINGS[over.why]}
+        </p>
+      )}
       {over && lines.some((line) => line.who === "asha") && <Summary checked={checked} />}
       {lines.length > 0 && (
         <div aria-live="polite">

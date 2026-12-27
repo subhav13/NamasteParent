@@ -297,6 +297,13 @@ async def take_rehearsal(who: str, limit: int) -> bool:
     return bool(rows)
 
 
+async def rehearsals_today(who: str) -> int:
+    """How many talks have been counted against today (UTC). Counts nothing."""
+    response = await execute(table("rehearsal_usage").select("sessions").eq("who", who)
+                             .eq("day", utc_now().date().isoformat()).maybe_single())
+    return int(response.data["sessions"]) if response and response.data else 0
+
+
 async def return_rehearsal(who: str) -> None:
     """For a talk that was counted and then could not start."""
     await _sql(

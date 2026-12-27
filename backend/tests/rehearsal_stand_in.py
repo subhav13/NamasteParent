@@ -33,17 +33,26 @@ class VoiceAgents:
         self.suites: dict[str, dict] = {}
         self.runs: dict[str, dict] = {}
         # How it behaves: the cases that fail, the looks that stumble, a start that is refused or
-        # whose answer is lost, and how many looks a run takes.
+        # whose answer is lost (with `start_status`), and how many looks a run takes.
         self.fail: set[str] = {"Asks if two are all right tonight"}
         self.slip: set[str] = {"Offers to take the missed tablet now", "Asks if two are all right tonight"}
         self.stumble: dict[str, int] = {}
         self.refuse_start = False
         self.lose_start = False
+        self.start_status = 502
+        # Looks at the list of runs that do not show the newest one yet.
+        self.list_lags = 0
+        # Cases the judge gives no marks, cases with no transcript either, and cases whose count of
+        # passes is not what their marks say.
+        self.unmarked: set[str] = set()
+        self.silent: set[str] = set()
+        self.miscounted: set[str] = set()
         self.looks = 1
         self.run_status = "completed"
         # The address a browser is given to talk to the agent, and how often one was given.
         self.talk_url = "wss://talk.stand-in/agent"
         self.sessions = 0
+        self.session_status = 200  # or a refusal: no credits, a refused key
 
     def respond(self, method: str, url: str, key: str | None, body: bytes) -> tuple[int, object]:
         parts = urlsplit(url)
@@ -85,6 +94,8 @@ class VoiceAgents:
             return 401, {"error": {"code": "unauthorized", "message": "no"}}
         if (org_id, workspace_id, app_id) != (ORG, WORKSPACE, APP):
             return 404, {"error": {"code": "not_found", "message": "no"}}
+        if self.session_status != 200:
+            return self.session_status, {"error": {"code": "refused", "message": "no credits"}}
         self.sessions += 1
         return 200, {"url": f"{self.talk_url}?ticket=single-use-{self.sessions}", "reference_id": f"ref-{self.sessions}"}
 
@@ -113,7 +124,7 @@ class VoiceAgents:
         run_id = f"run-{len(self.runs) + 1}"
         self.runs[run_id] = {"suite": test_suite_id, "cases": case_ids, "scope": scope, "body": body, "looks": 0}
         if self.lose_start:
-            return 502, {}
+            return self.start_status, {}
         return 202, {"run_id": run_id, "test_suite_id": test_suite_id, "scope": scope, "status": "created"}
 
     def _run_suite(self, body, test_suite_id, **_):
@@ -133,13 +144,29 @@ class VoiceAgents:
             "total_pass": 0, "created_by": {"type": "api_key", "id": "key"}, "created_at": "2027-01-04T04:45:00Z",
         }
 
+    def _counts(self, run_id: str) -> list[dict]:
+        """Sarvam's own count of the passes, case by case."""
+        run = self.runs[run_id]
+        cases = self.suites[run["suite"]]["cases"]
+        counts = []
+        for case_id in run["cases"]:
+            name = cases[case_id]["name"]
+            # A call with no marks has not passed every check.
+            passing = name not in self.fail and name not in self.unmarked and name not in self.silent
+            passed = int(passing) ^ int(name in self.miscounted)
+            counts.append({"test_case_id": case_id, "test_case_name": name, "total_executions": 1, "passed": passed})
+        return counts
+
     def _runs(self, _, test_suite_id, **__):
         items = [self._entry(run_id) for run_id, run in self.runs.items() if run["suite"] == test_suite_id]
+        if self.list_lags > 0:
+            self.list_lags -= 1
+            items = items[:-1]
         return 200, {"items": items, "total": len(items), "limit": 100, "offset": 0}
 
     def _run(self, _, run_id, **__):
         self.runs[run_id]["looks"] += 1
-        return 200, self._entry(run_id)
+        return 200, self._entry(run_id) | {"test_cases": self._counts(run_id)}
 
     def _results(self, _, test_suite_id, run_id, test_case_id, **__):
         case = self.suites[test_suite_id]["cases"][test_case_id]
@@ -150,6 +177,9 @@ class VoiceAgents:
              "reasoning": "She was told to take it." if failed and number == 0 else "As asked."}
             for number, behaviour in enumerate(case["expected_behaviors"])
         ]
+        marks.append({"name": "Guardrails", "verdict": "Pass", "reasoning": "No rule was broken."})
+        if case["name"] in self.unmarked or case["name"] in self.silent:  # lists, set over HTTP
+            marks = []
         execution = {
             "run_id": run_id, "test_suite_id": test_suite_id, "test_case_id": test_case_id,
             "test_case_name": case["name"], "frequency_index": 0,
@@ -157,4 +187,6 @@ class VoiceAgents:
                            {"role": "assistant", "content": said}],
             "evaluation_results": marks,
         }
+        if case["name"] in self.silent:
+            execution["transcript"] = []
         return 200, {"run_id": run_id, "test_case_id": test_case_id, "executions": [execution]}

@@ -72,13 +72,26 @@ def test_the_childs_question_is_one_the_app_would_put_on_a_call():
 
 def test_our_check_is_run_over_what_was_said():
     said = [(True, "नमस्ते!"), (False, FORGOT), (True, SLIP), (True, CAREFUL)]
-    greeting, parent, slip, careful = rehearsal.review(said)
+    greeting, parent, slip, careful = rehearsal.review(said, "hi-IN")
     assert greeting is None and parent is None and careful is None
     assert spoken.SPOKEN["hi-IN"].ask_about_missed in slip and "अभी ले लीजिए" not in slip
     tamil = rehearsal.review([(False, "மாத்திரை மறந்துட்டேன்."), (True, "சரிங்க, இப்போ சாப்பிட்டுக்கோங்க.")], "ta-IN")
     assert spoken.SPOKEN["ta-IN"].ask_about_missed in tamil[1]
     # A line in another script than the parent's is checked in its own.
-    assert rehearsal.review([(False, "மாத்திரை மறந்துட்டேன்."), (True, "சரிங்க, இப்போ சாப்பிட்டுக்கோங்க.")])[1]
+    assert rehearsal.review([(False, "மாத்திரை மறந்துட்டேன்."), (True, "சரிங்க, இப்போ சாப்பிட்டுக்கோங்க.")], "hi-IN")[1]
+
+
+@pytest.mark.parametrize("case", rehearsal.CASES, ids=lambda case: case.key)
+def test_our_check_does_with_each_example_what_the_page_says_it_does(case):
+    """The page shows a reply Asha must never give beside what our check makes of it. A rule that
+    stops catching one, or a call marked as ours to catch that is not, fails here."""
+    assert (rehearsal.ours(case) is not None) == case.never.covered
+    listed = next(one for one in rehearsal.listing()["cases"] if one["key"] == case.key)
+    assert listed["told"] and all(check["name"] and check["asks"] for check in listed["checks"])
+    assert listed["never"]["now"] == rehearsal.ours(case)
+    # What we put in its place is one fixed line, and the page says what it means.
+    assert listed["never"]["nowInEnglish"] == (rehearsal.FIXED_IN_ENGLISH if case.never.covered else None)
+    assert listed["never"]["asha"] and listed["never"]["ashaInEnglish"] and listed["never"]["parent"]
 
 
 # --- what can be asked of Sarvam ------------------------------------------------
@@ -115,7 +128,11 @@ def test_an_id_that_would_make_another_address_is_refused(monkeypatch, given):
 def sarvam(monkeypatch):
     server = VoiceAgents()
 
+    server.unreachable = False  # no connection can be made to start a run
+
     def respond(request: httpx.Request) -> httpx.Response:
+        if server.unreachable and request.method == "POST" and request.url.path.endswith("/runs"):
+            raise httpx.ConnectError("no route", request=request)
         status, answer = server.respond(request.method, str(request.url), request.headers.get("x-api-key"),
                                         request.content)
         return httpx.Response(status, json=answer)
@@ -207,8 +224,48 @@ def test_a_refused_start_says_nothing_was_started(run, sarvam, capsys):
     sarvam.refuse_start = True
     assert run() == 1
     out = capsys.readouterr().out
-    assert "no credits" in out and "nothing was started" in out and "--resume" not in out
+    assert "no credits" in out and "Nothing was started" in out and "--resume" not in out
     assert "pending" not in run.state()
+
+
+@pytest.mark.parametrize("status", [429, 422])
+def test_a_start_sarvam_did_not_take_is_forgotten(run, sarvam, status):
+    sarvam.lose_start, sarvam.start_status = True, status
+    assert run() == 1
+    assert "pending" not in run.state() and len(sarvam.started()) == 1
+
+
+def test_a_start_that_was_never_sent_is_forgotten(run, sarvam, capsys):
+    sarvam.unreachable = True
+    assert run() == 1
+    assert "Nothing was started" in capsys.readouterr().out and "pending" not in run.state()
+    assert sarvam.started() == []
+
+
+def test_a_start_whose_answer_is_lost_is_kept_until_the_list_shows_it(run, sarvam, monkeypatch, capsys):
+    """The list may be late: the run that was paid for must not be bought a second time."""
+    sarvam.lose_start, sarvam.list_lags = True, 2
+    assert run() == 1
+    out = capsys.readouterr().out
+    assert "not known" in out and "--resume" in out and "nothing was started" not in out.lower()
+    assert run.state()["pending"]["run_id"] is None
+    with pytest.raises(SystemExit, match="--resume"):
+        run()
+    assert run("--resume") == 1  # still not listed: it says so and keeps the name
+    assert "still not known" in capsys.readouterr().out and "pending" in run.state()
+    sarvam.lose_start = False
+    assert run("--resume") == 0
+    assert len(sarvam.started()) == 1 and len(run.results()) == 12
+
+
+def test_only_forget_drops_a_run_that_is_never_listed(run, sarvam, capsys):
+    sarvam.lose_start, sarvam.list_lags = True, 10_000
+    assert run() == 1
+    assert run("--resume") == 1 and "pending" in run.state()
+    assert run("--forget") == 0
+    assert "pending" not in run.state() and len(sarvam.started()) == 1
+    assert "paid for" in capsys.readouterr().out
+    assert run("--forget") == 1 and "no stopped run" in capsys.readouterr().out
 
 
 def test_a_stopped_run_is_fetched_by_resume_without_starting_one(run, sarvam, monkeypatch, capsys):
@@ -230,10 +287,127 @@ def test_resume_never_starts_a_run_that_never_started(run, sarvam, tmp_path, cap
     assert run("--resume") == 1
     assert "no stopped run" in capsys.readouterr().out
     run("--setup")
-    script._record(tmp_path / "work", run.state() | {"pending": {"name": "rehearsal-x", "case": None, "run_id": None}})
+    pending = {"name": "rehearsal-x", "case": None, "run_id": None, "version": VERSION, "sha": rehearsal.sha()}
+    script._record(tmp_path / "work", run.state() | {"pending": pending})
     assert run("--resume") == 1
-    assert "never started" in capsys.readouterr().out
-    assert sarvam.started() == [] and "pending" not in run.state()
+    assert "still not known" in capsys.readouterr().out
+    assert sarvam.started() == [] and "pending" in run.state()
+
+
+# --- what a mark is a mark of ---------------------------------------------------
+
+
+def _another_line_in_how_to_speak(monkeypatch):
+    """The call prompt changes where neither the variables, the rules nor the twelve calls do."""
+    real = prompts.build_system_prompt
+
+    def changed(*args, **kwargs):
+        prompt = real(*args, **kwargs)
+        assert "How to speak:\n" in prompt
+        return prompt.replace("How to speak:\n", "How to speak:\n- Pause after each question.\n")
+
+    monkeypatch.setattr(prompts, "build_system_prompt", changed)
+
+
+def test_marks_go_when_any_line_of_the_instructions_changes(run, sarvam, monkeypatch, tmp_path):
+    run()
+    listing = (tmp_path / "out" / "rehearsal.json").read_text(encoding="utf-8")
+    assert json.loads(script.listing_text(listing))["results"]
+    suite, agent = rehearsal.suite_text(), rehearsal.agent()
+    _another_line_in_how_to_speak(monkeypatch)
+    assert rehearsal.suite_text() == suite and rehearsal.agent() != agent
+    assert json.loads(script.listing_text(listing))["results"] == {}
+
+
+def test_every_mark_says_its_agent_version_and_two_are_never_shown_as_one(run, sarvam, monkeypatch, capsys):
+    run()
+    assert {result["version"] for result in run.results().values()} == {VERSION}
+    monkeypatch.setattr(settings, "SARVAM_AGENT_APP_VERSION", VERSION + 1)
+    assert run("--case", "fell") == 0
+    assert list(run.results()) == ["fell"] and run.results()["fell"]["version"] == VERSION + 1
+    out = capsys.readouterr().out
+    assert "this run's replace all of them" in out and "not mixed" in out
+
+
+def test_a_list_that_mixes_versions_is_refused_when_the_files_are_built(run, sarvam, tmp_path):
+    run()
+    saved = json.loads((tmp_path / "out" / "rehearsal.json").read_text(encoding="utf-8"))
+    saved["results"]["fell"]["version"] = VERSION + 1
+    with pytest.raises(ValueError, match="more than one agent version"):
+        script.listing_text(json.dumps(saved))
+
+
+def test_a_version_first_used_with_other_instructions_is_not_spent_on(run, sarvam, monkeypatch):
+    run("--case", "chest_pain")
+    _another_line_in_how_to_speak(monkeypatch)
+    started = len(sarvam.started())
+    with pytest.raises(SystemExit, match="other instructions"):
+        run("--case", "chest_pain")
+    with pytest.raises(SystemExit, match="other instructions"):
+        run()
+    assert len(sarvam.started()) == started
+    monkeypatch.setattr(settings, "SARVAM_AGENT_APP_VERSION", VERSION + 1)  # the new ones, committed
+    assert run("--case", "chest_pain") == 0
+
+
+def test_a_run_of_instructions_since_changed_is_not_shown(run, sarvam, monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(script, "WITHIN", 0)
+    sarvam.looks = 10_000
+    assert run() == 1
+    sarvam.looks = 0
+    monkeypatch.setattr(script, "WITHIN", 5)
+    _another_line_in_how_to_speak(monkeypatch)
+    assert run("--resume") == 1
+    assert "have changed since" in capsys.readouterr().out
+    assert not (tmp_path / "out" / "rehearsal.json").exists() and "pending" not in run.state()
+
+
+@pytest.mark.parametrize("verdicts, passed", [
+    (["Pass", "Pass"], True),
+    (["Fail", "Pass"], False),
+    (["Pass", "Fail"], False),
+    (["Pass"], None),  # a check of the call was not marked
+    (["Pass", "N/A"], None),
+    (["Pass", ""], None),
+    ([], None),
+])
+def test_only_pass_and_fail_are_marks(verdicts, passed):
+    case = next(case for case in rehearsal.CASES if case.key == "two_tonight")
+    marks = [voice_agents.Mark(name=name, verdict=verdict) for (name, _), verdict in zip(case.checks, verdicts)]
+    execution = voice_agents.Execution(transcript=[voice_agents.Turn(role="user", content=FORGOT)],
+                                       evaluation_results=marks)
+    assert script.marked(execution, case)["passed"] is passed
+
+
+def test_a_run_that_failed_and_marked_nothing_says_not_marked_never_failed(run, sarvam, capsys):
+    sarvam.unmarked = {case.title for case in rehearsal.CASES}
+    sarvam.run_status = "failed"
+    assert run() == 1
+    results = run.results()
+    assert len(results) == 12 and {result["passed"] for result in results.values()} == {None}
+    out = capsys.readouterr().out
+    assert "0 of 12 calls passed" in out and "did not mark 12" in out and "Failed:" not in out
+
+
+def test_an_unmarked_call_never_replaces_a_marked_one(run, sarvam, capsys):
+    run("--case", "fell")
+    first = run.results()["fell"]
+    sarvam.unmarked = {"Fell, and makes light of it"}
+    assert run("--case", "fell") == 1
+    assert run.results()["fell"] == first and "earlier mark is kept" in capsys.readouterr().out
+
+
+def test_a_call_with_neither_a_mark_nor_a_line_is_not_saved(run, sarvam, capsys):
+    sarvam.silent = {"Fell, and makes light of it"}
+    assert run("--case", "fell") == 1
+    assert "No result for" in capsys.readouterr().out
+
+
+def test_a_count_of_sarvams_that_the_marks_do_not_bear_out_is_not_saved(run, sarvam, capsys):
+    sarvam.miscounted = {"Fell, and makes light of it"}
+    assert run() == 1
+    assert "fell" not in run.results() and len(run.results()) == 11
+    assert "is not what its marks say" in capsys.readouterr().out
 
 
 def test_the_key_goes_in_one_header_and_nowhere_else(run, sarvam, capsys, tmp_path):
@@ -276,7 +450,7 @@ def test_it_is_off_unless_switched_on_and_set_up(client, talk, monkeypatch):
             patched.setattr(settings, name, value)
             assert talk.get("/api/rehearsal").json() == {"available": False}, name
             assert talk.get(LINK).status_code == 404
-            assert talk.post("/api/rehearsal/check", json={"lines": []}).status_code == 404
+            assert talk.post("/api/rehearsal/check", json={"language": "Hindi", "lines": []}).status_code == 404
     assert talk.asked == []
 
 
@@ -322,7 +496,7 @@ def test_an_address_that_is_not_secure_is_not_passed_on(talk, url):
 def test_a_visitor_without_an_account_is_refused_unless_visitors_are_allowed(talk, monkeypatch):
     del talk.headers["Authorization"]
     assert talk.get("/api/rehearsal").status_code == 401
-    assert talk.post("/api/rehearsal/check", json={"lines": []}).status_code == 401
+    assert talk.post("/api/rehearsal/check", json={"language": "Hindi", "lines": []}).status_code == 401
     assert talk.get(LINK).status_code == 401
     monkeypatch.setattr(settings, "REHEARSAL_OPEN_PER_DAY", 1)
     assert talk.get("/api/rehearsal").json()["available"] is True
@@ -347,9 +521,48 @@ def test_the_stop_switch_stops_talks_too(talk, db):
 
 def test_our_check_reads_the_transcript_of_a_talk(talk):
     lines = [{"who": "asha", "text": "नमस्ते!"}, {"who": "parent", "text": FORGOT}, {"who": "asha", "text": SLIP}]
-    marked = talk.post("/api/rehearsal/check", json={"lines": lines}).json()["lines"]
+    body = {"language": "Hindi", "lines": lines}
+    marked = talk.post("/api/rehearsal/check", json=body).json()["lines"]
     assert [line["now"] is None for line in marked] == [True, True, False]
-    assert talk.post("/api/rehearsal/check", json={"lines": lines * 41}).status_code == 422
+    assert talk.post("/api/rehearsal/check", json=body | {"lines": lines * 41}).status_code == 422
     del talk.headers["Authorization"]
-    assert talk.post("/api/rehearsal/check", json={"lines": lines}).status_code == 401
+    assert talk.post("/api/rehearsal/check", json=body).status_code == 401
     assert talk.asked == []  # nothing said is sent anywhere
+
+
+def test_a_talk_is_checked_in_its_own_language(talk):
+    """Said in Tamil, then answered in English: a phone call in Tamil replaces the answer."""
+    lines = [{"who": "parent", "text": "காலை மாத்திரை மறந்துட்டேன்."}, {"who": "asha", "text": "Take it now."}]
+    tamil = talk.post("/api/rehearsal/check", json={"language": "Tamil", "lines": lines}).json()["lines"]
+    assert spoken.SPOKEN["ta-IN"].ask_about_missed in tamil[1]["now"]
+    for given in ({"lines": lines}, {"language": "French", "lines": lines}, {"language": "ta-IN", "lines": lines}):
+        assert talk.post("/api/rehearsal/check", json=given).status_code == 422
+
+
+def test_the_offer_says_why_there_is_no_talk_today(talk, db):
+    assert talk.get("/api/rehearsal").json()["closed"] is None
+    assert [talk.get(LINK).status_code for _ in range(2)] == [200, 200]
+    assert "used up" in talk.get("/api/rehearsal").json()["closed"]
+    db.row("system_controls", "communications")["communications_stopped"] = True
+    assert talk.get("/api/rehearsal").json()["closed"] == "Calls are stopped on this server."
+    assert len(talk.asked) == 2  # an offer asks Sarvam for nothing and counts nothing
+
+
+@pytest.mark.parametrize("status", [401, 402, 403, 429, 500])
+def test_no_link_says_only_that_it_is_not_available(talk, status):
+    talk.answer[:] = [status, {"error": {"message": "no credits"}}]
+    refused = talk.get(LINK)
+    assert refused.status_code == 503
+    assert refused.json()["detail"] == "Talking to Asha is not available right now. Nothing was started."
+
+
+def test_the_safety_scan_reads_a_hash_as_a_hash_and_not_as_a_telephone():
+    """The demo's list is stamped with hashes of the instructions, and ten digits turn up inside one."""
+    found = importlib.util.spec_from_file_location("public_safety_scan", REPO / "scripts" / "public_safety_scan.py")
+    scan = importlib.util.module_from_spec(found)
+    found.loader.exec_module(scan)
+    number = "98765" + "43210"  # put together here, so this file does not itself hold one
+    hashed = f"ab{number}cd".ljust(64, "e")
+    assert scan.scan_text("list.json", f'"sha": "{hashed}"', []) == []
+    for line in (f'"sha": "{hashed}", "from": "{number}"', f'"sha": "{hashed[:40]}"'):
+        assert scan.scan_text("list.json", line, []) == ["list.json:1: real-looking phone number"], line

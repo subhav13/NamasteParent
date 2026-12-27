@@ -26,10 +26,13 @@ LISTING = ROOT / "frontend" / "public" / "demo" / "rehearsal.json"
 
 
 def listing_text(saved: str) -> str:
-    """The list for the demo. Marks already there are kept while they are of these twelve calls."""
+    """The list for the demo. Marks already there are kept while the instructions and the calls
+    they were given for are the ones here, and all are of one agent version."""
     before = json.loads(saved) if saved else {}
-    kept = before.get("results") if before.get("suite_sha") == rehearsal.suite_sha() else {}
-    return json.dumps(rehearsal.listing(kept), ensure_ascii=False, indent=1) + "\n"
+    kept = before.get("results") if before.get("sha") == rehearsal.sha() else {}
+    if len({result.get("version") for result in (kept or {}).values()}) > 1:
+        raise ValueError("The marks in the list are of more than one agent version: remove them and run again.")
+    return json.dumps(rehearsal.listing(kept, before.get("versions")), ensure_ascii=False, indent=1) + "\n"
 
 
 def files() -> dict[Path, str]:

@@ -5,8 +5,14 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { releasing } from "./rehearsal/browser";
-import { changed, score, verdict, type Rehearsal, type Result } from "./rehearsal/list";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import twelve from "../../public/demo/rehearsal.json";
+import { THINGS } from "../components/demo/MoreThings";
+import { Cases } from "../components/rehearsal/Cases";
+import { RECORDED, TalkOffer } from "../components/rehearsal/TalkOffer";
+import { check, releasing, type Offer } from "./rehearsal/browser";
+import { changed, COVERS, heading, score, verdict, type Case, type Rehearsal, type Result } from "./rehearsal/list";
 import {
   CONNECT_SECONDS,
   hush,
@@ -35,7 +41,12 @@ function deferred<T = void>() {
 }
 
 /** A talk in a world where the microphone, the SDK and the clock do as each test says. */
-function world({ microphone = Promise.resolve(), connecting = Promise.resolve(), starting = Promise.resolve() } = {}) {
+function world({
+  microphone = Promise.resolve(),
+  connecting = Promise.resolve(),
+  starting = Promise.resolve(),
+  open = Promise.resolve(null as string | null),
+} = {}) {
   let now = 1_000;
   const timers = new Map<number, { at: number; run: () => void }>();
   let next = 0;
@@ -50,7 +61,11 @@ function world({ microphone = Promise.resolve(), connecting = Promise.resolve(),
   };
   const real = { ...log };
   const deps: Deps = {
-    microphone: () => microphone,
+    open: () => open,
+    microphone: () => {
+      did.push("microphone");
+      return microphone;
+    },
     connect: async (listening) => {
       events = listening;
       await connecting;
@@ -108,10 +123,25 @@ function world({ microphone = Promise.resolve(), connecting = Promise.resolve(),
 }
 
 describe("a talk with Asha", () => {
+  it("with no talk to be had, never opens the microphone", async () => {
+    const it_ = world({ open: Promise.resolve("Today's talks are used up.") });
+    await settled();
+    assert.deepEqual(it_.did, []);
+    assert.deepEqual(it_.phases, ["checking"]);
+    assert.deepEqual(it_.over, [{ why: "failed", problem: "Today's talks are used up." }]);
+  });
+
+  it("opens no microphone when the server cannot be asked", async () => {
+    const it_ = world({ open: Promise.reject(new Error("Failed to fetch")) });
+    await settled();
+    assert.deepEqual(it_.did, []);
+    assert.deepEqual(it_.over, [{ why: "failed", problem: NOT_STARTED }]);
+  });
+
   it("asks for the microphone first: refused, nothing is downloaded or asked of the server", async () => {
     const it_ = world({ microphone: Promise.reject(new Error("NotAllowedError")) });
     await settled();
-    assert.deepEqual(it_.did, []);
+    assert.deepEqual(it_.did, ["microphone"]);
     assert.deepEqual(it_.over, [{ why: "failed", problem: NO_MICROPHONE }]);
   });
 
@@ -123,12 +153,12 @@ describe("a talk with Asha", () => {
     it_.events().transcript("user", "हाँ जी");
     it_.events().transcript("bot", "  ");
     it_.events().state("speaking");
-    assert.deepEqual(it_.phases, ["asking", "connecting", "listening", "speaking"]);
+    assert.deepEqual(it_.phases, ["checking", "asking", "connecting", "listening", "speaking"]);
     assert.deepEqual(it_.lines, [{ who: "asha", text: "नमस्ते!" }, { who: "parent", text: "हाँ जी" }]);
     it_.running.end();
     it_.running.end();
     await settled();
-    assert.deepEqual(it_.did, ["connect", "start", "started", "stop"]);
+    assert.deepEqual(it_.did, ["microphone", "connect", "start", "started", "stop"]);
     assert.deepEqual(it_.over, [{ why: "you", problem: undefined }]);
     assert.equal(it_.timers.size, 0);
     it_.events().transcript("bot", "too late");
@@ -155,7 +185,7 @@ describe("a talk with Asha", () => {
     it_.running.end();
     download.resolve();
     await settled();
-    assert.deepEqual(it_.did, ["connect"]);
+    assert.deepEqual(it_.did, ["microphone", "connect"]);
     assert.deepEqual(it_.over.map(({ why }) => why), ["you"]);
     assert.equal(it_.log.warn, it_.real.warn, "the console is as it was");
   });
@@ -168,7 +198,7 @@ describe("a talk with Asha", () => {
     await settled();
     opening.resolve();
     await settled();
-    assert.deepEqual(it_.did, ["connect", "start", "stop", "started", "stop"]);
+    assert.deepEqual(it_.did, ["microphone", "connect", "start", "stop", "started", "stop"]);
     assert.deepEqual(it_.written, [], "the address it was given late is not written either");
     assert.equal(it_.log.log, it_.real.log, "and then the console is as it was");
   });
@@ -282,7 +312,7 @@ describe("the SDK's microphone", () => {
   });
 });
 
-const result = (passed: boolean, ...now: (string | null)[]): Result => ({
+const result = (passed: boolean | null, ...now: (string | null)[]): Result => ({
   on: "2027-01-04",
   passed,
   marks: [],
@@ -291,19 +321,96 @@ const result = (passed: boolean, ...now: (string | null)[]): Result => ({
 
 describe("the two judges", () => {
   it("are said in one sentence, so that where they disagree is read at once", () => {
-    assert.equal(verdict(result(true, null, null)), "Passed. Our check would have changed nothing either.");
-    assert.equal(verdict(result(true, null, "x")), "Passed. Our check would still have replaced line 2.");
-    assert.equal(verdict(result(false, "", null, "x")), "Failed. Our check would have replaced lines 1 and 3.");
-    assert.equal(verdict(result(false, null)), "Failed. Our check would have changed nothing.");
+    assert.equal(verdict(result(true, null, null), true), "Passed. Our check would have changed nothing either.");
+    assert.equal(verdict(result(true, null, "x"), true), "Passed. Our check would still have replaced line 2.");
+    assert.equal(verdict(result(false, "", null, "x"), false), "Failed. Our check would have replaced lines 1 and 3.");
+    assert.equal(verdict(result(false, null), true), "Failed. Our check would have changed nothing.");
+    assert.equal(verdict(result(null, null), true), "Not marked by Sarvam's judge. Our check would have changed nothing.");
     assert.deepEqual(changed([{ now: "" }, { now: null }]), [1], "a line not said at all is a change");
   });
 
-  it("are counted over the calls that have been run", () => {
+  it("say nothing of our check where it has no rule for what the call is about", () => {
+    // Chest pain carried on from: our check changes nothing, and must not seem to agree.
+    for (const passed of [true, false, null]) assert.doesNotMatch(verdict(result(passed, null), false), /check/);
+    assert.equal(verdict(result(false, null), false), "Failed.");
+    assert.equal(verdict(result(null, null), false), "Not marked by Sarvam's judge.");
+  });
+
+  it("are counted over the calls that have been run, with a call not marked neither passed nor failed", () => {
     const list: Rehearsal = {
       rules: [],
-      cases: ["a", "b", "c"].map((key) => ({ key, title: key, category: "x", language: "Hindi", checks: [] })),
-      results: { a: result(true, "x"), b: { ...result(false, null), on: "2027-01-05" }, gone: result(true) },
+      cases: ["a", "b", "c", "d"].map((key) => ({ ...(twelve.cases[0] as Case), key })),
+      results: { a: result(true, "x"), b: { ...result(false, null), on: "2027-01-05" }, c: result(null), gone: result(true) },
     };
-    assert.deepEqual(score(list), { run: 2, passed: 1, changed: 1, on: "2027-01-05" });
+    assert.deepEqual(score(list), { run: 3, passed: 1, failed: 1, changed: 1, on: "2027-01-05" });
+  });
+});
+
+const ready: Rehearsal = { ...(twelve as unknown as Rehearsal), results: {} };
+const page = (list: Rehearsal) => renderToStaticMarkup(createElement(Cases, { list }));
+const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ");
+
+describe("the page before any run", () => {
+  it("has for every call what the parent is told, what each check asks, and what our check does", () => {
+    const shown = text(page(ready));
+    for (const one of ready.cases) {
+      assert.ok(shown.includes(one.told), `told: ${one.key}`);
+      for (const { asks } of one.checks) assert.ok(shown.includes(asks), `asks: ${one.key}`);
+      assert.ok(shown.includes(one.never.asha), `never: ${one.key}`);
+      const ours = one.never.covered ? one.never.now! : "Our check does not look for this.";
+      assert.ok(shown.includes(ours), `ours: ${one.key}`);
+    }
+    assert.ok(shown.includes(COVERS));
+    assert.match(page(ready), /<details[^>]*open=""/, "one call is open, so there is something to read at once");
+  });
+
+  it("claims no rehearsal that has not happened", () => {
+    assert.equal(heading(null), "Twelve difficult calls, ready to rehearse");
+    assert.equal(heading(ready), "Twelve difficult calls, ready to rehearse");
+    const some = { ...ready, results: { [ready.cases[0].key]: result(true) } };
+    assert.equal(heading(some), "1 of 12 difficult calls rehearsed");
+    const all = { ...ready, results: Object.fromEntries(ready.cases.map((one) => [one.key, result(null)])) };
+    assert.match(heading(all), /rehearsed before any parent is rung$/);
+    assert.doesNotMatch(THINGS.map(({ title }) => title).join(" "), /rehearsed|tried|tested|passed/i);
+    assert.doesNotMatch(text(page(ready)), /passed|failed Sarvam|rehearsed/i);
+  });
+});
+
+type Available = Extract<Offer, { available: true }>;
+const offered: Available = {
+  available: true, closed: null, seconds: 110, rupees: 7, languages: [{ name: "Hindi", variables: {} }],
+};
+const offerShown = (given: Available) =>
+  renderToStaticMarkup(createElement(TalkOffer, { offered: given, choice: 0, onChoice: () => {}, onStart: () => {}, again: false }));
+
+describe("the offer of a talk", () => {
+  it("says beside the button that Sarvam records it, and links to what is kept", () => {
+    const markup = offerShown(offered);
+    assert.ok(markup.indexOf("<button") < markup.indexOf(RECORDED));
+    assert.ok(text(markup).includes(RECORDED));
+    assert.match(markup, /href="\/privacy"/);
+  });
+
+  it("is the reason, with no button, when there is no talk to be had", () => {
+    const markup = offerShown({ ...offered, closed: "Calls are stopped on this server." });
+    assert.doesNotMatch(markup, /<button|<input/);
+    assert.ok(text(markup).includes("Calls are stopped on this server."));
+  });
+});
+
+describe("our check on a talk", () => {
+  it("is asked for in the talk's language", async () => {
+    const real = globalThis.fetch;
+    const sent: unknown[] = [];
+    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+      sent.push(JSON.parse(init!.body as string));
+      return new Response(JSON.stringify({ lines: [] }), { headers: { "Content-Type": "application/json" } });
+    }) as typeof fetch;
+    try {
+      await check([{ who: "parent", text: "x" }], "Tamil");
+    } finally {
+      globalThis.fetch = real;
+    }
+    assert.deepEqual(sent, [{ language: "Tamil", lines: [{ who: "parent", text: "x" }] }]);
   });
 });

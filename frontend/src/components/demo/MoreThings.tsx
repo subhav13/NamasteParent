@@ -13,7 +13,7 @@ export const THINGS: { title: string; sound: number; Exhibit: ComponentType }[] 
   { title: "Ask her for me", sound: askForMe.sound_seconds, Exhibit: AskForMeExample },
   { title: "Two readers check a prescription", sound: 0, Exhibit: TwoReadersExample },
   { title: "Hear her in your language", sound: 0, Exhibit: DubExample },
-  { title: "Twelve hard calls, rehearsed first", sound: 0, Exhibit: RehearsalExample },
+  { title: "Twelve hard calls for Asha", sound: 0, Exhibit: RehearsalExample },
 ];
 
 const NUMBERS = ["One", "Two", "Three", "Four", "Five"];

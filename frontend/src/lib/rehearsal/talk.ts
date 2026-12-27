@@ -3,7 +3,8 @@
  * or Sarvam's SDK is passed in, so each way a talk can end is tested without either.
  *
  * Its rules:
- * - the microphone is asked for first: refused, nothing is requested, counted or billed;
+ * - whether there is a talk to be had is asked first: with none, the microphone is never opened;
+ * - then the microphone is asked for: refused, nothing is requested, counted or billed;
  * - our own timer ends it, whatever the other end does;
  * - however it ends, the session is stopped once, and stopped again if it was still starting;
  * - Asha's own goodbye is allowed to finish playing.
@@ -33,7 +34,7 @@ export interface Line {
   text: string;
 }
 
-export type Phase = "asking" | "connecting" | "listening" | "speaking" | "goodbye";
+export type Phase = "checking" | "asking" | "connecting" | "listening" | "speaking" | "goodbye";
 export type Ending = "you" | "asha" | "time" | "lost" | "failed";
 
 export interface Over {
@@ -43,6 +44,8 @@ export interface Over {
 }
 
 export interface Deps {
+  /** Why there is no talk to be had now, or null. Counts nothing. */
+  open(): Promise<string | null>;
   /** Asks to use the microphone and lets it go again. */
   microphone(): Promise<void>;
   /** Downloads the SDK and makes a session. Nothing is requested of the server yet. */
@@ -158,6 +161,10 @@ export function talk(deps: Deps, seconds: number, listeners: Listeners): { end()
   };
 
   async function run() {
+    listeners.onPhase("checking");
+    const closed = await deps.open();
+    if (closed) return finish("failed", closed);
+    if (over) return;
     listeners.onPhase("asking");
     try {
       await deps.microphone();

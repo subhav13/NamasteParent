@@ -8,7 +8,7 @@ import { createApiClient } from "../apiClient";
 import { demo } from "../demo/mode";
 import { HAS_SERVER } from "../hosting";
 import { session } from "../session";
-import type { Deps, Line, SessionEvents } from "./talk";
+import { NOT_STARTED, type Deps, type Line, type SessionEvents } from "./talk";
 
 const API = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/+$/, "");
 /** Set when the site is built for a server that lets visitors talk without an account. */
@@ -21,7 +21,7 @@ export interface Language {
 
 export type Offer =
   | { available: false }
-  | { available: true; seconds: number; rupees: number; languages: Language[] };
+  | { available: true; closed: string | null; seconds: number; rupees: number; languages: Language[] };
 
 /** The demo's people have no token: a visitor is a visitor, whatever else the browser remembers. */
 const token = () => (demo.isOn() ? null : session.get());
@@ -38,10 +38,11 @@ export const mayOffer = () => HAS_SERVER && (OPEN_BUILD || token() !== null);
 
 export const offer = () => client.request<Offer>("");
 
-export const check = (lines: Line[]) =>
+/** `language` is the talk's: our check reads the words by its rules, as a phone call would. */
+export const check = (lines: Line[], language: string) =>
   client.request<{ lines: { now: string | null }[] }>("/check", {
     method: "POST",
-    body: { lines: lines.slice(0, 120).map(({ who, text }) => ({ who, text: text.slice(0, 1000) })) },
+    body: { language, lines: lines.slice(0, 120).map(({ who, text }) => ({ who, text: text.slice(0, 1000) })) },
   });
 
 /**
@@ -104,6 +105,10 @@ async function connect(language: Language, events: SessionEvents) {
 }
 
 export const inBrowser = (language: Language): Deps => ({
+  async open() {
+    const now = await offer();
+    return now.available ? now.closed : NOT_STARTED;
+  },
   async microphone() {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     stream.getTracks().forEach((track) => track.stop());

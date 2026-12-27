@@ -44,8 +44,17 @@ class VoiceAgentsFailed(RuntimeError):
     """What to tell the maintainer. It holds no key, ID or address."""
 
 
+class Refused(VoiceAgentsFailed):
+    """Sarvam did not take the request: whatever it would have spent was not spent. Any other
+    failure of a request that spends leaves it unknown whether it did."""
+
+
 class _Passing(VoiceAgentsFailed, Transient):
     """A bad moment: `look` tries it again."""
+
+
+class _Busy(Refused, Transient):
+    """Not taken, and worth trying again: it was never sent, or Sarvam said to wait."""
 
 
 class _Suite(BaseModel):
@@ -65,12 +74,21 @@ class _Accepted(BaseModel):
     run_id: str
 
 
+class CaseCount(BaseModel):
+    """Sarvam's own count of one test case's executions, and of those that passed."""
+
+    test_case_id: str
+    total_executions: int
+    passed: int
+
+
 class Run(BaseModel):
     run_id: str
     run_name: str | None = None
     status: str
     total_executions: int = 0
     completed_executions: int = 0
+    test_cases: list[CaseCount] | None = None
 
 
 class _Runs(BaseModel):
@@ -118,7 +136,7 @@ def address(route: str, **ids: str) -> tuple[str, str]:
              "app": settings.SARVAM_AGENT_APP_ID, **ids}
     for part in re.findall(r"{(\w+)}", path):
         if not _ID.fullmatch(named.get(part) or ""):
-            raise VoiceAgentsFailed(f"That is not an ID Sarvam could have given ({part}).")
+            raise Refused(f"That is not an ID Sarvam could have given ({part}).")
     return method, _base(service) + path.format(**named)
 
 
@@ -129,7 +147,9 @@ async def _ask(client: httpx.AsyncClient, route: str, model: type[BaseModel] | N
         response = await client.request(method, url, json=body, params=query,
                                         headers={"X-API-Key": settings.SARVAM_AGENTS_API_KEY or ""})
     except httpx.HTTPError as e:
-        raise _Passing(f"Sarvam could not be reached ({type(e).__name__}).") from e
+        # Without a connection nothing was sent. After one, the answer may only be lost.
+        failure = _Busy if isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout)) else _Passing
+        raise failure(f"Sarvam could not be reached ({type(e).__name__}).") from e
     try:
         answer = response.json()
     except ValueError:
@@ -138,7 +158,8 @@ async def _ask(client: httpx.AsyncClient, route: str, model: type[BaseModel] | N
         said = {401: "it did not accept SARVAM_AGENTS_API_KEY", 403: "it did not accept SARVAM_AGENTS_API_KEY",
                 402: "the workspace has no credits left", 404: "it has nothing at these IDs",
                 422: "it did not understand the request"}.get(response.status_code, "")
-        failure = _Passing if passing(response.status_code) else VoiceAgentsFailed
+        refused, again = 400 <= response.status_code < 500, passing(response.status_code)
+        failure = (_Busy if again else Refused) if refused else (_Passing if again else VoiceAgentsFailed)
         raise failure(f"Sarvam returned {response.status_code}{': ' + said if said else ''}.")
     if model is None:
         return None

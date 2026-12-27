@@ -150,7 +150,7 @@ describe("the twelve calls' exhibit", () => {
       const markup = renderToStaticMarkup(createElement(RehearsalExample, { list }));
       assert.match(markup.replaceAll("&#x27;", "'").replace(/<[^>]+>/g, ""), says);
       assert.match(markup, /href="\/demo\/rehearsal"/);
-      assert.ok(seconds("Twelve hard calls, rehearsed first", markup, 0) <= 20);
+      assert.ok(seconds("Twelve hard calls for Asha", markup, 0) <= 20);
     });
   }
 });
