@@ -3471,3 +3471,41 @@ R18-7 asked for memory, and memory was added to rules written for one exchange. 
 ### Suggested order
 
 The ordinary whole calls first. Then R19-1 and R19-4 together: they are what most calls would meet. Then R19-3 and R19-6, which are about a missed dose, and R19-2 and R19-5, which are about not taking one. R19-7 and R19-8 last.
+
+### Resolution of R19-1 to R19-8
+
+No Sarvam call was made and no live script was run. These fixes have not been read by another session.
+
+The review's probes, and whole calls that go on past the dose, went into the table first (`c961c9c`): 122 cases failed there, on the code of `918d6c4`. It now holds 671 sentences and 69 whole calls, and a new kind of case: after a missed dose, talk of other things, where every reply must be spoken. The fixes follow the review's three suggestions.
+
+- **Two states.** A miss lasts the call only when it is clear: forgot, left or not taken. "Late", "shall I take it now?" and "I never forget" colour one reply at most.
+- **A short list of what may be said.** Once a dose is missed, a sentence that says to take something is spoken only if it names the next dose, says to go on as told, or is tonight's after last night's.
+- **"Not take" is read.** Not wanting to, or asking whether one must, asks to skip.
+
+| # | What changed | What fails if it comes back |
+|---|---|---|
+| R19-1 | "May I?" is about a dose only when the verb is to take. With no medicine named, nothing else may stand before the verb, which covers the helping "take" of Bengali, Marathi and Gujarati | The calls after a miss. Control: "may I?" of anything asks about the dose |
+| R19-2 | A stop already made, with a question after it, asks leave. Without one, praise, "that's fine" and "don't take it" are replaced, and "all right" is spoken | The table. Control: a stop of her own may be praised |
+| R19-3 | After a miss a take is on the short list or it is replaced | The table. Controls: any other time will do, and last night's miss is not known |
+| R19-4 | A miss is kept only without the loose forms and the "never" ones. "No" to "did you miss any?" is none, and "yes" to "did you take it?" ends it | The calls. Controls: "late" is remembered, and "yes" says nothing |
+| R19-5 | Each language has its words for not wanting to take it. To "do I still need it?" a "no" is no answer | The table. Control: not wanting it is not heard |
+| R19-6 | "Haven't" and "not yet" end nothing, nor does another medicine. "With your next one" is stopped, missed or not | The calls. Control: another medicine clears the miss |
+| R19-7 | A bare count in a clause that says to take is of the medicine, unless something else follows it | The table. Control: a bare count needs its take beside it |
+| R19-8 | "Keep taking it" is a "no" only if nothing is taken from it: no "but", less, or number of days | The table. Control: going on may take something away |
+
+**Found while doing this, and fixed.** Fresh sentences tried after the fixes found more.
+
+- "I forgot to ring Ravi" was a missed dose in every Indian language, because the forget stem itself counts there as talk of a medicine.
+- The fix for R19-1 as first written held in Hindi and English only: "shall I nap?" was still replaced in five other languages.
+- After a miss, "have it after dinner" was spoken, and "I won't be taking it" was not heard as asking to skip.
+
+**Changed on purpose.**
+
+- The short list holds back some safe advice, such as "yes, please take it" to "do I still need it?". After a real miss, "take an umbrella" is replaced too. Both are #142.
+- The row added for R19-6 in Marathi asked its question in Hindi. It now asks in Marathi. No row from an earlier review was removed or had its verdict changed.
+
+**Checks.** At `0f12b69`, which holds all the product code of these fixes: CI's six checks and the public safety scan passed. Backend tests on SQLite and on the D1 stand-in (3,837 each), frontend tests (330) and lint, `--check` of the rehearsal, demo trace and next-call files, all 76 legs and all 43 `voice-spoken-guard` controls passed. The other negative controls were last run at `3bf6574`. Since then only this check, its tests, its harness rows and a paragraph of the README have changed.
+
+**Not shown.** Nothing has been tried against the real service, or on a call. The check is still lists of phrases with rules over clauses, not understanding, and another review would likely find more. Sentences outside Hindi and English are written from grammar, not by native speakers. That matters most for the words that may stand before "may I take": a parent's own wording may fall outside them, and then only the rules on what Asha says apply.
+
+**Filed, and left:** #139, #140 and #141 by the review, and #142.
