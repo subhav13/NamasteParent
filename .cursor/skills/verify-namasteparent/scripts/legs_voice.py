@@ -197,7 +197,7 @@ async def medicine_reminders() -> None:
         finally:
             await server.stop()
         record.check("the confirmed medicine that is due is asked aloud in our words", "Metformin" in aloud, aloud)
-        record.check("never one nobody confirmed",
+        record.check("never of one nobody confirmed",
                      not any(name in told or name in aloud for name in ("Draftamol", "Readonlymol")))
         record.check("nor one that has not started", "Laterol" not in told and "Laterol" not in aloud)
         record.check("nor any strength", "500 mg" not in told and "500 mg" not in aloud)
