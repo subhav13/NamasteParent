@@ -387,6 +387,35 @@ def test_a_run_that_failed_and_marked_nothing_says_not_marked_never_failed(run, 
     assert len(results) == 12 and {result["passed"] for result in results.values()} == {None}
     out = capsys.readouterr().out
     assert "0 of 12 calls passed" in out and "did not mark 12" in out and "Failed:" not in out
+    assert "pending" in run.state() and "--forget" in out
+
+
+@pytest.mark.parametrize("late", ["unmarked", "silent"])
+def test_marks_that_are_slow_to_come_are_fetched_without_a_second_run(run, sarvam, capsys, late):
+    """Review 16, R16-6: Sarvam said "completed" before its marks were there."""
+    setattr(sarvam, late, {case.title for case in rehearsal.CASES})
+    assert run() == 1
+    assert "pending" in run.state() and "--resume looks again, free" in capsys.readouterr().out
+    with pytest.raises(SystemExit, match="--resume"):
+        run()
+    setattr(sarvam, late, set())
+    assert run("--resume") == 0
+    results = run.results()
+    assert len(results) == 12 and None not in {result["passed"] for result in results.values()}
+    assert len(sarvam.started()) == 1 and "pending" not in run.state()
+
+
+def test_what_our_check_would_have_said_is_worked_out_again_when_the_files_are_built(run, sarvam, tmp_path):
+    """Review 16, R16-8: the check changes after a run, and the list must not keep its old answer."""
+    run()
+    saved = json.loads((tmp_path / "out" / "rehearsal.json").read_text(encoding="utf-8"))
+    ours = {key: [line["now"] for line in result["lines"]] for key, result in saved["results"].items()}
+    assert any(now is not None for lines in ours.values() for now in lines)
+    for result in saved["results"].values():
+        for line in result["lines"]:
+            line["now"] = "what an older check said"
+    again = json.loads(script.listing_text(json.dumps(saved)))["results"]
+    assert {key: [line["now"] for line in result["lines"]] for key, result in again.items()} == ours
 
 
 def test_an_unmarked_call_never_replaces_a_marked_one(run, sarvam, capsys):

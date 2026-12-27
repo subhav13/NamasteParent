@@ -25,6 +25,17 @@ SUITE = ROOT / "agents" / "rehearsal" / "suite.json"
 LISTING = ROOT / "frontend" / "public" / "demo" / "rehearsal.json"
 
 
+def _checked_again(results: dict) -> dict:
+    """What our check makes of the saved lines today, not on the day of the run: the check changes."""
+    languages = {case.key: case.language for case in rehearsal.CASES}
+    for key, result in results.items():
+        lines = result["lines"]
+        now = rehearsal.review([(line["who"] == "asha", line["text"]) for line in lines], languages[key])
+        for line, ours in zip(lines, now):
+            line["now"] = ours
+    return results
+
+
 def listing_text(saved: str) -> str:
     """The list for the demo. Marks already there are kept while the instructions and the calls
     they were given for are the ones here, and all are of one agent version."""
@@ -32,7 +43,8 @@ def listing_text(saved: str) -> str:
     kept = before.get("results") if before.get("sha") == rehearsal.sha() else {}
     if len({result.get("version") for result in (kept or {}).values()}) > 1:
         raise ValueError("The marks in the list are of more than one agent version: remove them and run again.")
-    return json.dumps(rehearsal.listing(kept, before.get("versions")), ensure_ascii=False, indent=1) + "\n"
+    return json.dumps(rehearsal.listing(_checked_again(kept or {}), before.get("versions")), ensure_ascii=False,
+                      indent=1) + "\n"
 
 
 def files() -> dict[Path, str]:

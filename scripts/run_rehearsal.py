@@ -4,12 +4,13 @@
     backend/.venv/bin/python scripts/run_rehearsal.py --setup             # make the suite: free
     backend/.venv/bin/python scripts/run_rehearsal.py --case chest_pain   # one call: about ₹2
     backend/.venv/bin/python scripts/run_rehearsal.py                     # all twelve: about ₹24
-    backend/.venv/bin/python scripts/run_rehearsal.py --resume            # fetch a stopped run: free
-    backend/.venv/bin/python scripts/run_rehearsal.py --forget            # drop a run that cannot be fetched
+    backend/.venv/bin/python scripts/run_rehearsal.py --resume            # fetch a paid run: free
+    backend/.venv/bin/python scripts/run_rehearsal.py --forget            # give up on the rest of one
 
 Make the agent first (docs/rehearsal.md). The price is printed and asked about before anything is
-spent. The run's name is written down before it is started, and only a clear refusal forgets it,
-so a lost answer or a stopped script never pays twice. Every mark is saved for the demo with the
+spent. The run's name is written down before it is started. It is forgotten only when the start was
+clearly refused, or every call of it is saved with a mark, so a lost answer, a stopped script or a
+mark that is slow to come never costs a second run. Every mark is saved for the demo with the
 agent's version, failures included, with what our own sentence check makes of each line Asha said.
 """
 
@@ -163,7 +164,8 @@ def summary(results: dict) -> str:
 
 
 async def collect(client, work: Path, out: Path, state: dict, every: float, within: float) -> bool:
-    """Wait for the run that was started, and save it. Only looks."""
+    """Wait for the run that was started, and save what is marked. Only looks. The run stays written
+    down until every call of it is marked: a mark that is not there yet can be fetched later."""
     pending = state["pending"]
     run = await voice_agents.finished(client, state["suite_id"], pending["run_id"], every, within)
     counts = {count.test_case_id: count for count in run.test_cases or []}
@@ -182,19 +184,23 @@ async def collect(client, work: Path, out: Path, state: dict, every: float, with
         else:
             results[case.key] = result | {"version": pending["version"]}
     _write(answers, json.dumps(raw, ensure_ascii=False, indent=1) + "\n")
+    unmarked = [case for case in wanted if results.get(case.key, {}).get("passed") is None]
     if pending["sha"] != rehearsal.sha():
         print(f"The instructions have changed since this run was started, so its marks are not of these and are "
               f"not shown in the demo. Sarvam's answers are in {answers}.")
-        results = {}
+        results, unmarked = {}, []
     if results:
         print(summary(save(results, out, pending["version"])))
         print(f"Saved to {out / LISTING.name}. Read the transcripts before committing it, and give Voice Agents'\n"
               '"tried" in frontend/src/lib/products.json today\'s date (README too): pytest fails until they agree.')
-    _record(work, _without_pending(state))
+    if not unmarked:
+        _record(work, _without_pending(state))
     if run.status != "completed":
         print(f"Sarvam says the run {run.status}.")
-    return (run.status == "completed" and len(results) == len(wanted)
-            and all(result["passed"] is not None for result in results.values()))
+    if unmarked:
+        print(f"{len(unmarked)} of its calls have no mark yet. The run is kept: --resume looks again, free. If "
+              "Sarvam will never mark them, --forget drops it, and another run can be started.")
+    return run.status == "completed" and len(results) == len(wanted) and not unmarked
 
 
 def _without_pending(state: dict) -> dict:
@@ -265,12 +271,12 @@ async def resume(client, work: Path, out: Path, state: dict, every: float, withi
 
 
 def forget(work: Path, state: dict) -> bool:
-    """Drop the run that was written down. The one way to do so without fetching it."""
+    """Drop the run that was written down. The one way to do so with calls of it not yet saved."""
     pending = state.get("pending")
     if not pending:
         raise voice_agents.VoiceAgentsFailed("There is no stopped run to forget.")
     _record(work, _without_pending(state))
-    print(f"Forgot {pending['name']}. If Sarvam did start it, it was paid for, and its marks are not fetched.")
+    print(f"Forgot {pending['name']}. If Sarvam did start it, it was paid for, and marks not yet saved are not fetched.")
     return True
 
 
@@ -282,7 +288,7 @@ async def run(args: argparse.Namespace) -> bool:
         if args.resume:
             return await resume(client, args.work, args.out, state, args.every, WITHIN)
         if state.get("pending"):
-            sys.exit("An earlier run is written down and not saved. --resume fetches it, free: run that first.")
+            sys.exit("An earlier run is written down and not all saved. --resume fetches it, free: run that first.")
         version = settings.SARVAM_AGENT_APP_VERSION
         if not args.setup and used_otherwise(version, state, args.out):
             sys.exit(f"Agent version {version} was first rehearsed with other instructions than the ones here. "
@@ -307,7 +313,7 @@ def main(argv: list[str] | None = None) -> int:
     what.add_argument("--setup", action="store_true", help="make the suite and stop: free")
     what.add_argument("--case", choices=[case.key for case in rehearsal.CASES], help="rehearse one call")
     what.add_argument("--resume", action="store_true", help="fetch a stopped run, starting nothing")
-    what.add_argument("--forget", action="store_true", help="drop a stopped run that cannot be fetched")
+    what.add_argument("--forget", action="store_true", help="give up on a run that cannot all be fetched")
     parser.add_argument("--out", type=Path, default=LISTING.parent, help="folder of the demo's rehearsal.json")
     parser.add_argument("--work", type=Path, default=WORK, help="folder for the run's ID and Sarvam's answers")
     parser.add_argument("--every", type=float, default=10.0, help="seconds between two looks at a run")

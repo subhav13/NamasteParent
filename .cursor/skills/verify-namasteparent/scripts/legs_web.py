@@ -3486,7 +3486,12 @@ def rehearsal(run, api):
         unmarked = _rehearse(api, work, "--case", "fell", answer="yes\n")
         record.check("a call the judge did not mark keeps its earlier mark, and is not called failed",
                      unmarked.returncode != 0 and _marks_saved(work)["fell"]["passed"] is True, unmarked.stdout[-300:])
+        bought = len(starts())
         api.control("agents", {"unmarked": []})
+        late = _rehearse(api, work, "--resume")
+        record.check("a mark that was slow to come is fetched by --resume, with no second run",
+                     late.returncode == 0 and len(starts()) == bought and _marks_saved(work)["fell"]["passed"] is True,
+                     late.stdout[-300:] + late.stderr[-200:])
         newer = _rehearse(api, work, "--case", "fell", answer="yes\n", version="4")
         record.equal("marks of two agent versions are never shown together",
                      [(key, result["version"]) for key, result in _marks_saved(work).items()], [("fell", 4)])

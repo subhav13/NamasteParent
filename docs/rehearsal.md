@@ -67,12 +67,13 @@ backend/.venv/bin/python scripts/run_rehearsal.py --case missed_tablet_now  # on
 backend/.venv/bin/python scripts/run_rehearsal.py                           # all twelve, about ₹24
 ```
 
-It says the price and waits for `yes`. A run takes a few minutes. If it stops half way, run it again with
-`--resume`: it fetches what was started and never starts another, so it spends nothing more.
+It says the price and waits for `yes`. A run takes a few minutes. It stays written down, and no new run is
+started, until every call of it is marked. If it stops half way, or some marks are not there yet, run it again
+with `--resume`: it fetches what was started and never starts another, so it spends nothing more.
 
-If the answer to a start is lost and Sarvam does not list the run, whether it started is not known. It stays
-written down, and no new run is started while it is. Run `--resume` again later. Only if your Sarvam usage shows
-no run, drop it with `--forget`.
+If the answer to a start is lost and Sarvam does not list the run, whether it started is not known. Run `--resume`
+again later. Drop a run with `--forget` only if your Sarvam usage shows that it never ran, or if Sarvam will
+never mark what is left. Marks already saved are kept.
 
 The marks are written to `frontend/public/demo/rehearsal.json`, and Sarvam's full answers to `.audit/rehearsal/`,
 which git ignores. **Read every transcript before you commit the file**, failures included. Then give
@@ -119,3 +120,6 @@ backend/.venv/bin/python scripts/build_rehearsal.py
 Then paste the new instructions into the agent, commit a version, and set `SARVAM_AGENT_APP_VERSION` to it. Any
 change to `agents/rehearsal/agent.md` or to the calls drops the marks from the demo's list, since they are not the
 new ones'. If the version number is one already rehearsed with other instructions, the script spends nothing.
+
+What the page says our check would have said is not kept from the day of the run: the same command works it out
+again from the saved lines. So when the check changes, `pytest` fails until you run it.
