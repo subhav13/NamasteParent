@@ -2421,3 +2421,33 @@ No problems found in the range.
 ### Suggested order
 
 R13-4 first, as a table that fails. Then R13-1, R13-3, R13-5 and R13-7 in one piece of work, until it passes. R13-6 and R13-9 are both in `prescriptions.py`. Then R13-2, R13-8 and R13-10. Run B comes after all of them.
+
+### Resolution of R13-1 to R13-10
+
+Fixed in `49ee941`, with one harness check corrected in `af51193`, by the session that wrote the code, so it is not an independent check. No Sarvam call was made and no live script was run.
+
+The cause shared by R13-1, R13-3 and R13-5 is turned round. Two readings now agree only where their words are the same, or where every word and number of both was understood and comes to the same. Anything left over is a difference.
+
+| Finding | What changed | Proof that the fix holds |
+|---|---|---|
+| R13-1 | `comparison.py` reads the frequency and the food together, from a closed list of words. How much each time (tablets, ml, units, puffs, drops), how often, and before or after food are all part of what is compared. A word outside the list leaves the whole field unread, and unread words agree only with the same words. | The review's pairs are rows of `test_comparison.py`. `api-second-reader` shows 10 and 40 units apart, and "1-2 tabs" apart from "1 tab". Controls stop the times being compared, and let what is not understood agree. |
+| R13-2 | `second_reading.json` keeps two readings. `--save-demo` writes only the recorded one, which the demo shows first in one sentence, and then our labelled example with its choice. | `things.test.ts` draws the exhibit with nothing recorded and with four kinds of recording, each with three choices and within 20 seconds. The longest is 79 words. |
+| R13-3 | A number is read whole or not at all: ".5", "1,000", and "2,5", which is not read. mgm, mgs, gram, microgram, K, IU and Hindi units are known. The strength in a name counts beside the strength field. | The table, and 25 mcg against 25 mgm in `api-second-reader`. |
+| R13-4 | `tests/test_comparison.py`: 117 cases. | On `c0d859a` 36 of them fail. The review's probe: 37 of 37 pairs that must differ do, and 13 of 13 that must agree do. The ten breakages the review found unnoticed were made again, in the new code: the table catches all ten. |
+| R13-5 | A duration is read whole ("x 14 days", "2 weeks", "1 month") or compared as written. "x 5" and "x 15" differ, and so do "1 year" and "till review". | The table. |
+| R13-6 | The row is saved, marked as waiting, as soon as Document AI has the page. The upload is answered, and the second reader is asked after that. The form waits for its 20 seconds and 5 more to save what it saw, then opens with one reading. A reading that comes later changes nothing. | Tests look at the row while the second reader works, and check the upload is answered first. `api-second-reader` restarts the server in between and confirms the one reading left. Controls make the upload wait, stop the form waiting, and make it wait for ever. |
+| R13-7 | `dose_times.western_digits` turns every script's digits into 0 to 9 before frequency, food, duration or a date is read. | A test in Hindi, Bengali, Tamil and Arabic digits, one leg check and one control. |
+| R13-8 | A JPEG or PNG that carries a note to turn it is turned before it is sent. One without is sent byte for byte. Run B has a sideways page. `Pillow`, already installed for `piopiy-ai`, is now listed. | Tests decode the picture that was sent. A leg check and a control. |
+| R13-9 | If comparing fails, the first reading is kept with the reason `failed`. No count can divide by zero: only halves and quarters are read as fractions. | A test makes the comparison raise three kinds of error, and confirms the one reading. |
+| R13-10 | The notice and the privacy page say: "The second model has not been tried live yet, and we do not know how long Sarvam keeps that copy." | `ui-two-readers` looks for it before a file is chosen. |
+
+- **Choices to know about:**
+  - The rules lean to asking. "1 tab a day" against "OD", or "one month" against "1 month", is now shown as a difference. A wrong alarm costs a tap. How often real readings raise one is not known before run B.
+  - Because the upload no longer waits, "Sending the page. This can take 20 seconds." became "Sending the page…", and the wait is under "Reading the page. This can take half a minute…".
+  - The second read is a background task of the server, not a queued job: the page is not stored, so there is nothing to retry from. A restart loses the second reading and keeps the first.
+- **Not covered:** nothing on Sarvam's real services. A sideways picture with no note of how to turn it is sent as it is, and whether Document AI turns such a page from its contents alone is not known.
+- **Proof:**
+  - On `49ee941`: 1827 backend tests on SQLite and the same on the D1 stand-in, 291 frontend tests, lint, types and build, 69 of 69 legs, the public safety scan, and 6 of 6 CI checks.
+  - Negative controls on `49ee941`: 126 of 127. The one missed was "the form does not wait for the second reader": the leg asked once, and the Document AI stand-in says "running" the first time, waited for or not. `af51193` asks twice.
+  - On `af51193`, which changes only that leg's script: 69 of 69 legs, all 12 controls of `api-second-reader` caught, and the scan. The other 115 were not run again: neither their legs nor the code changed.
+- **Still open:** #113 to #115, all below 5.
