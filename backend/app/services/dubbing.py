@@ -6,7 +6,10 @@ tried with a key: `scripts/dub_demo.py` is how the maintainer does that.
 No route of the app imports this, so a family's recording cannot reach it. A job is one speaker in
 one of Sarvam's ready-made voices. **There is no argument for cloning a voice**: every request says
 no, and an answer that says a job will clone is where the job stops, before anything is uploaded.
-Nothing is retried, and no request, audio or answer is logged.
+
+A request that makes, fills or starts a job is sent once. A request that only reads (where a job has
+got to, what files it has, a file) is tried again when the network or the service stumbles, because
+by then the job has been paid for. No request, audio or answer is logged.
 """
 
 import asyncio
@@ -33,6 +36,14 @@ TIMEOUT_SECONDS = 60
 
 class DubbingFailed(RuntimeError):
     """What to tell the maintainer who ran the script."""
+
+
+class Transient(DubbingFailed):
+    """A failure that the next try may not meet: the network, or the service having a bad moment."""
+
+
+def _passing(status: int) -> bool:
+    return status == 429 or status >= 500
 
 
 class _Created(BaseModel):
@@ -97,7 +108,7 @@ async def _ask(client: httpx.AsyncClient, method: str, path: str, **options) -> 
             **options,
         )
     except httpx.HTTPError as e:
-        raise DubbingFailed(f"Sarvam could not be reached ({type(e).__name__}).") from e
+        raise Transient(f"Sarvam could not be reached ({type(e).__name__}).") from e
     try:
         answer = response.json()
     except ValueError:
@@ -106,7 +117,8 @@ async def _ask(client: httpx.AsyncClient, method: str, path: str, **options) -> 
         error = answer.get("error") if isinstance(answer, dict) else None
         said = (error or {}).get("message") if isinstance(error, dict) else None
         said = said or (answer.get("message") if isinstance(answer, dict) else None)
-        raise DubbingFailed(f"Sarvam returned {response.status_code}: {str(said or '')[:200]}")
+        failure = Transient if _passing(response.status_code) else DubbingFailed
+        raise failure(f"Sarvam returned {response.status_code}: {str(said or '')[:200]}")
     return answer.get("data") if isinstance(answer.get("data"), dict) else {}
 
 
@@ -156,6 +168,26 @@ async def start(client: httpx.AsyncClient, job: Job) -> None:
     await _ask(client, "POST", f"/jobs/{job.id}/start")
 
 
+async def _look(read, every: float, deadline: float):
+    """Try a request that only reads until it answers or the time is up. Never one that spends."""
+    while True:
+        try:
+            return await read()
+        except Transient:  # a look is tried again
+            if time.monotonic() > deadline:
+                raise
+            await asyncio.sleep(every)
+
+
+async def status(client: httpx.AsyncClient, job: Job, every: float, within: float) -> _Status:
+    """Where a job has got to."""
+
+    async def read() -> _Status:
+        return _read(_Status, await _ask(client, "GET", f"/jobs/{job.id}/live-status"))
+
+    return await _look(read, every, time.monotonic() + within)
+
+
 async def finished(client: httpx.AsyncClient, job: Job, languages: list[str], every: float, within: float) -> dict:
     """Wait for a job and its files, and give each file's address by (language, kind).
 
@@ -163,27 +195,26 @@ async def finished(client: httpx.AsyncClient, job: Job, languages: list[str], ev
     when the time is up is left out too: the others were paid for, and are kept.
     """
     deadline = time.monotonic() + within
-
-    async def pause() -> None:
+    while True:
+        now = await status(client, job, every, deadline - time.monotonic())
+        if now.status in FINAL:
+            break
         if time.monotonic() > deadline:
             raise DubbingFailed(f"Job {job.id} was not finished in time.")
         await asyncio.sleep(every)
+    if now.status in ("failed", "deleted"):
+        raise DubbingFailed(f"Job {job.id} {now.status}: {(now.error_message or '')[:200]}")
 
-    while True:
-        status = _read(_Status, await _ask(client, "GET", f"/jobs/{job.id}/live-status"))
-        if status.status in FINAL:
-            break
-        await pause()
-    if status.status in ("failed", "deleted"):
-        raise DubbingFailed(f"Job {job.id} {status.status}: {(status.error_message or '')[:200]}")
+    async def exports() -> _Exports:
+        answer = await _ask(client, "GET", f"/jobs/{job.id}/export-status", params={"limit": EXPORT_LIMIT})
+        return _read(_Exports, answer)
 
     wanted = {(language, kind) for language in languages for kind in EXPORTS}
     while True:  # the files are made after the job is done
-        data = await _ask(client, "GET", f"/jobs/{job.id}/export-status", params={"limit": EXPORT_LIMIT})
-        listed = {(e.target_language, e.export_type): e for e in _read(_Exports, data).exports}
+        listed = {(e.target_language, e.export_type): e for e in (await _look(exports, every, deadline)).exports}
         settled = {key for key, export in listed.items() if export.status in ("completed", "failed")}
         # A language that the job could not dub may never be listed.
-        partial = status.status == "partial_failure" and listed and set(listed) <= settled
+        partial = now.status == "partial_failure" and listed and set(listed) <= settled
         if wanted <= settled or partial or time.monotonic() > deadline:
             break
         await asyncio.sleep(every)
@@ -194,11 +225,17 @@ async def finished(client: httpx.AsyncClient, job: Job, languages: list[str], ev
     }
 
 
-async def fetch(client: httpx.AsyncClient, url: str) -> bytes:
-    try:
-        response = await client.get(_signed(url), follow_redirects=True)
-    except httpx.HTTPError as e:
-        raise DubbingFailed(f"A file could not be downloaded ({type(e).__name__}).") from e
-    if response.status_code >= 300 or len(response.content) > MAX_DOWNLOAD_BYTES:
-        raise DubbingFailed(f"A file could not be downloaded ({response.status_code}).")
-    return response.content
+async def fetch(client: httpx.AsyncClient, url: str, every: float, within: float) -> bytes:
+    address = _signed(url)
+
+    async def read() -> bytes:
+        try:
+            response = await client.get(address, follow_redirects=True)
+        except httpx.HTTPError as e:
+            raise Transient(f"A file could not be downloaded ({type(e).__name__}).") from e
+        if response.status_code >= 300 or len(response.content) > MAX_DOWNLOAD_BYTES:
+            failure = Transient if _passing(response.status_code) else DubbingFailed
+            raise failure(f"A file could not be downloaded ({response.status_code}).")
+        return response.content
+
+    return await _look(read, every, time.monotonic() + within)

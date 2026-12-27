@@ -20,9 +20,10 @@ export function downBy(height: number, keep: number, reach: number, must = -Infi
 
 /**
  * `list` holds the stages in order, the last one being what the call left behind, and `step` is the
- * one now. At the last, the way on is brought up too where there is room for it.
+ * one now. At the last, what is under the note (`[data-onward]`) is brought up too where there is
+ * room for it. `below` changes when that grows, after the sound has ended, and it is followed again.
  */
-export function useFollow(list: RefObject<HTMLOListElement | null>, step: number, wanted: boolean) {
+export function useFollow(list: RefObject<HTMLOListElement | null>, step: number, wanted: boolean, below: number) {
   const watching = useRef(true);
 
   useEffect(() => {
@@ -68,5 +69,5 @@ export function useFollow(list: RefObject<HTMLOListElement | null>, step: number
       top = downBy(height, reply.top - MARGIN, onward ? box(onward).bottom : note.bottom, note.bottom);
     }
     if (top > 0) window.scrollBy({ top });
-  }, [list, step, wanted]);
+  }, [list, step, wanted, below]);
 }

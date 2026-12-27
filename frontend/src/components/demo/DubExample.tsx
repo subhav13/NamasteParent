@@ -2,18 +2,22 @@ import Link from "next/link";
 import saved from "../../../public/demo/dubs.json";
 import { offers, type DubList } from "@/lib/demo/dubs";
 import moment from "@/lib/demo/moment.json";
+import { useDubs } from "@/lib/demo/useDubs";
 import { Provenance } from "./Provenance";
 
 const inWords = new Intl.ListFormat("en", { type: "conjunction" });
 
 /** How the moment is dubbed, drawn from the clip's own clock, and what there is to hear. */
-export function DubExample({ list = saved as unknown as DubList }: { list?: DubList }) {
-  const { turns } = list;
+export function DubExample({ list }: { list?: DubList }) {
+  const fetched = useDubs(list === undefined);
+  const made = list ?? fetched;
+  // Who speaks when is the clip's, and is drawn at once. What there is to hear is asked for.
+  const turns = (made ?? (saved as unknown as DubList)).turns;
   const length = moment.to - moment.from;
   // The silence before her first answer, where she is working out what to say.
   const answer = turns.findIndex((turn) => !turn.asha);
   const pause = (turns[answer].start - turns[answer - 1].end).toFixed(1);
-  const heard = offers(list, moment.sha256);
+  const heard = offers(made, moment.sha256);
   return (
     <div className="space-y-2 text-sm text-slate-700">
       <div role="img" aria-label="Asha's turns and Basanti's turns on the clip's clock" className="space-y-1">
@@ -46,7 +50,8 @@ export function DubExample({ list = saved as unknown as DubList }: { list?: DubL
           , then hear it in {inWords.format(heard.map(({ language }) => language))}.
         </p>
       )}
-      <Provenance by={heard.length ? "Content Studio" : "hand"} on={heard[0]?.on} />
+      {/* Nothing is said of whether it has been run until the list has been read. */}
+      {(made || list) && <Provenance by={heard.length ? "Content Studio" : "hand"} on={heard[0]?.on} />}
     </div>
   );
 }

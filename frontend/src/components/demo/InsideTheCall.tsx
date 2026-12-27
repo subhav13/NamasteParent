@@ -21,7 +21,7 @@ const BAR: Record<string, string> = { Bulbul: "bg-brand-navy", Saaras: "bg-brand
  * and ends). The call is older than the sentence check, so the check's verdicts are not part of the
  * call: they are today's check run on it, through scripts/build_demo_trace.py, and said as that.
  */
-export function InsideTheCall({ at, follow }: { at: number; follow: boolean }) {
+export function InsideTheCall({ at, follow, below }: { at: number; follow: boolean; below: number }) {
   const [swapped, setSwapped] = useState(false);
   const { name, language, lines } = captionedRecording(moment.call);
   const [asked, answered, replied] = moment.turns.map((turn) => lines[turn]);
@@ -30,7 +30,7 @@ export function InsideTheCall({ at, follow }: { at: number; follow: boolean }) {
   const list = useRef<HTMLOListElement>(null);
   // Which stage it is now: the last is the note, once the reply has been said.
   const step = [answered.start, answered.end, replied.start, replied.end].filter((from) => at >= from).length;
-  useFollow(list, step, follow);
+  useFollow(list, step, follow, below);
   const spans = [
     { who: "Bulbul", from: asked.start, to: asked.end },
     { who: "Saaras", from: answered.start, to: answered.end },

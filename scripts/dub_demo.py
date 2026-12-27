@@ -1,11 +1,18 @@
 #!/usr/bin/env python3
-"""Dub the landing page's 22 seconds with Sarvam Content Studio. Opt-in: about ₹28 for two languages.
+"""Dub the landing page's 22 seconds with Sarvam Content Studio. Opt-in: about ₹29 for two languages.
 
     backend/.venv/bin/python scripts/dub_demo.py                          # Hindi and English
     backend/.venv/bin/python scripts/dub_demo.py --languages ta-IN bn-IN  # any others, later
 
 Run on a Mac, which has `afconvert`. It uses SARVAM_API_KEY from the environment or .env, prints the
 price and sends nothing until you type yes.
+
+If a run stops after the jobs have started, they are not lost: the job IDs are printed, and kept with
+every downloaded file in `.audit/dub/`, which is not committed.
+
+    backend/.venv/bin/python scripts/dub_demo.py --resume
+
+finishes the newest such run. It creates and starts nothing, so it spends nothing.
 
 It takes one input, which it cannot be told otherwise: the demo's own clip, checked by its checksum.
 Both people in it are synthetic voices. A job with more than one speaker is always cloned, so Asha's
@@ -15,7 +22,7 @@ stays. Only `ishita` is named as a voice in Sarvam's documentation: if the other
 has been billed, and `--parent-voice` names another.
 
 Writes `frontend/public/demo/basanti-1-moment.<language>.m4a` and lists it in `dubs.json`, which is
-what makes the demo offer it. Then run `npm test`, and take out of the README that no dub has been made.
+what makes the demo offer it. It ends by saying what else to change now that there is a dub.
 """
 
 import argparse
@@ -48,14 +55,27 @@ from app.services import dubbing  # noqa: E402
 from config import settings  # noqa: E402
 
 RATE = 24_000  # samples a second, mono, everywhere below
-GAP = 0.8  # digital silence between two turns in one speaker's file, and where the dub is cut again
+GAP = 2.0  # digital silence between two turns in one speaker's file: room for a dubbed line to run long
+SILENCE = 0.4  # a dub is cut into its turns again only in a silence at least this long
+EARLY = 1.0  # how much sooner than in our file a dubbed line may begin
+LATE = 2.0  # and how much later
+STRADDLE = 0.25  # how far a subtitle's time may reach past a cut: they are not exact
 PAD = 0.15  # taken with each turn, so that no first or last sound is clipped
 SPILL = 2.0  # how far past the clip's end a dubbed last word may run
 QUIET = 400  # a sample this small is not speech
+WITHIN = 900.0  # seconds a job, a look or a download is given before the run stops
+WORK = REPO / ".audit" / "dub"  # job IDs and Sarvam's own files: ignored by git, kept after the run
+SPEAKERS = {True: "asha", False: "parent"}
+THEN = """
+A dub is in the demo now. Before you commit it, say so everywhere the site says Content Studio is untried:
+  - frontend/src/lib/products.json: give Content Studio's "tried" today's date
+  - README.md: give its row that date, count one product fewer as not yet tried live, and take out
+    "No dub of the moment has been made yet, so the demo offers none."
+  - then run `npm test` in frontend/ and `pytest` in backend/: they fail until all of these agree."""
 
 
 class Overlapping(ValueError):
-    """A dubbed turn would be heard over the next speaker's."""
+    """A dubbed turn cannot be put back whole and in its own place."""
 
 
 def _samples(seconds: float) -> int:
@@ -126,18 +146,49 @@ def one_speaker(clip: array.array, turns: list[dict], asha: bool) -> tuple[array
     return file, places
 
 
-def _cuts(places: list[Place], length: int) -> list[tuple[int, int, Place]]:
-    """Where a dubbed file is cut into its turns again: in the middle of each silence."""
-    edges = [0, *(place.to + _samples(GAP) // 2 for place in places[:-1]), length]
+def _silences(samples: array.array, start: int, end: int) -> list[tuple[int, int]]:
+    """Every stretch of at least SILENCE with no speech in it, between two points."""
+    found, since = [], None
+    for at in range(start, end):
+        if abs(samples[at]) <= QUIET:
+            since = at if since is None else since
+            continue
+        if since is not None and at - since >= _samples(SILENCE):
+            found.append((since, at))
+        since = None
+    if since is not None and end - since >= _samples(SILENCE):
+        found.append((since, end))
+    return found
+
+
+def cuts(dubbed: array.array, places: list[Place], cues: list) -> list[tuple[int, int, Place]]:
+    """Where a dubbed file is cut into its turns again: in real silence between two lines, or not at
+    all. The silence has to end where the second line should begin, so that a pause inside the first
+    line is not taken for the space after it."""
+    edges = [0]
+    for place, after in zip(places, places[1:]):
+        earliest, latest = after.from_ - _samples(EARLY), after.from_ + _samples(LATE)
+        quiet = _silences(dubbed, max(edges[-1], place.from_), min(latest, len(dubbed)))
+        reaching = [(start, end) for start, end in quiet if end >= earliest]
+        if not reaching:
+            raise Overlapping("there is no silence between two of its lines, so neither can be cut out whole")
+        start, end = min(reaching, key=lambda found: (abs(found[1] - after.from_), found[0] - found[1]))
+        edges.append((start + end) // 2)
+    for edge in edges[1:]:
+        if any(_samples(start + STRADDLE) < edge < _samples(end - STRADDLE) for start, end, _ in cues):
+            raise Overlapping("a subtitle runs across the space between two lines, so they cannot be told apart")
+    edges.append(len(dubbed))
     return list(zip(edges, edges[1:], places))
 
 
-def put_back(dubbed: dict[bool, array.array], places: dict[bool, list[Place]], turns: list[dict], length: int) -> array.array:
+def put_back(
+    dubbed: dict[bool, array.array], pieces: dict[bool, list], turns: list[dict], length: int
+) -> array.array:
     """Both speakers' dubbed turns, each where its original was, on the clip's clock."""
     track = array.array("h", bytes(2 * (length + _samples(SPILL))))
     last = 0
     for asha, file in dubbed.items():
-        for start, end, place in _cuts(places[asha], len(file)):
+        for start, end, place in pieces[asha]:
             piece, at = file[start:end], place.at - (place.from_ - start)
             heard = [i for i, value in enumerate(piece) if abs(value) > QUIET]
             if not heard:
@@ -170,13 +221,12 @@ def subtitles(srt: str) -> list[tuple[float, float, str]]:
     ]
 
 
-def moved(cues: list, places: list[Place], length: int, asha: bool) -> list[dict]:
+def moved(cues: list, pieces: list, asha: bool) -> list[dict]:
     """A job's subtitles, moved from its own file's clock to the clip's."""
     lines = []
-    cuts = _cuts(places, length)
     for start, end, text in cues:
         middle = _samples((start + end) / 2)
-        for cut_from, cut_to, place in cuts:
+        for cut_from, cut_to, place in pieces:
             if cut_from <= middle < cut_to and text:
                 shift = (place.at - place.from_) / RATE
                 lines.append({"asha": asha, "start": round(max(start + shift, 0), 2),
@@ -185,67 +235,161 @@ def moved(cues: list, places: list[Place], length: int, asha: bool) -> list[dict
     return lines
 
 
-async def dub(wanted: list[str], voices: dict[bool, str], out: Path, every: float, within: float) -> bool:
-    """Both jobs, and a file for each language that came back whole. False if any did not."""
+def _keep(path: Path, content: bytes) -> None:
+    """Whole or not at all: a half-written file is not taken for a downloaded one."""
+    part = path.with_suffix(path.suffix + ".part")
+    part.write_bytes(content)
+    part.replace(path)
+
+
+def _record(folder: Path, state: dict) -> None:
+    _keep(folder / "jobs.json", (json.dumps(state, indent=1) + "\n").encode())
+
+
+def _file(folder: Path, language: str, asha: bool, kind: str) -> Path:
+    return folder / f"{language}-{SPEAKERS[asha]}.{'wav' if kind == 'audio' else kind}"
+
+
+def _missing(folder: Path, languages: list[str], asha: bool) -> list[tuple[str, str]]:
+    return [(language, kind) for language in languages for kind in dubbing.EXPORTS
+            if not _file(folder, language, asha, kind).exists()]
+
+
+def runs(work: Path) -> list[Path]:
+    """The folders of runs whose jobs may have been started and whose dubs are not all saved, newest last."""
+    found = []
+    for path in sorted(work.glob("*/jobs.json"), key=lambda p: p.stat().st_mtime):
+        state = json.loads(path.read_text(encoding="utf-8"))
+        if state.get("started") and not state.get("done"):
+            found.append(path.parent)
+    return found
+
+
+async def download(client, folder: Path, jobs: dict, languages: list[str], every: float, within: float) -> None:
+    """Every file of every job that is not here yet, before any is worked on."""
+    for asha, job in jobs.items():
+        wanted = _missing(folder, languages, asha)
+        if not wanted:
+            continue
+        ready = await dubbing.finished(client, job, languages, every, within)
+        for language, kind in wanted:
+            if (language, kind) in ready:
+                content = await dubbing.fetch(client, ready[language, kind], every, within)
+                _keep(_file(folder, language, asha, kind), content)
+
+
+def assemble(folder: Path, out: Path) -> bool:
+    """A dub for each language whose files are all here, from the kept files: nothing is sent."""
+    state = json.loads((folder / "jobs.json").read_text(encoding="utf-8"))
+    sound, moment, turns, _ = the_clip()
+    clip = decode(sound, ".m4a")
+    voices = {asha: state["voices"][name] for asha, name in SPEAKERS.items()}
+    places = {asha: one_speaker(clip, turns, asha)[1] for asha in SPEAKERS}
+    data = json.loads(rebuild_demo.DATA.read_text(encoding="utf-8"))
+    manifest = out / rebuild_demo.DUBS.name
+    saved = json.loads(manifest.read_text(encoding="utf-8")) if manifest.exists() else {}
+    saved = json.loads(rebuild_demo.dubs(data, saved))
+    out.mkdir(parents=True, exist_ok=True)
+    whole, made = True, False
+    for language in state["languages"]:
+        if any(_missing(folder, [language], asha) for asha in SPEAKERS):
+            print(f"{language}: not dubbed for both speakers. Nothing was saved for it.")
+            whole = False
+            continue
+        dubbed, pieces, lines = {}, {}, []
+        try:
+            for asha in SPEAKERS:
+                dubbed[asha] = decode(_file(folder, language, asha, "audio").read_bytes(), ".wav")
+                cues = subtitles(_file(folder, language, asha, "srt").read_bytes().decode("utf-8-sig"))
+                pieces[asha] = cuts(dubbed[asha], places[asha], cues)
+                lines += moved(cues, pieces[asha], asha)
+            track = put_back(dubbed, pieces, turns, len(clip))
+        except Overlapping as e:
+            print(f"{language}: {e}. Nothing was saved for it. Sarvam's files are in {folder}")
+            whole = False
+            continue
+        name = f"{moment['call']}-moment.{language}.m4a"
+        encode(track, out / name)
+        saved["dubs"][language] = {
+            "file": name,
+            "sha256": sha256((out / name).read_bytes()).hexdigest(),
+            "on": state["made"],
+            "voices": {"asha": voices[True], "parent": voices[False]},
+            "lines": sorted(lines, key=lambda line: line["start"]),
+        }
+        manifest.write_text(json.dumps(saved, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        print(f"{language}: saved {name}")
+        made = True
+    if whole:
+        _record(folder, state | {"done": True})
+    if made:
+        print(THEN)
+    return whole
+
+
+async def start(client, job: dubbing.Job, every: float, within: float) -> None:
+    """Sent once. If the answer is lost, the job is looked at: it may have started."""
+    try:
+        await dubbing.start(client, job)
+    except dubbing.DubbingFailed as e:
+        if (await dubbing.status(client, job, every, within)).status == "not_started":
+            raise
+        print(f"The answer to starting {job.id} was lost ({e}), but it is running.")
+
+
+async def dub(wanted: list[str], voices: dict[bool, str], work: Path, out: Path, every: float, within: float) -> bool:
+    """The paid run: both jobs, then every file, then the dubs. False if any language was missed."""
     sound, moment, turns, source = the_clip()
     clip = decode(sound, ".m4a")
-    files, places = {}, {}
-    for asha in voices:
-        files[asha], places[asha] = one_speaker(clip, turns, asha)
+    files = {asha: one_speaker(clip, turns, asha)[0] for asha in voices}
     async with httpx.AsyncClient(timeout=dubbing.TIMEOUT_SECONDS) as client:
         # Both are made before either is uploaded: a refused voice then costs nothing.
         jobs = {
-            asha: await dubbing.create(client, source, wanted, voice, "demo-asha" if asha else "demo-parent")
+            asha: await dubbing.create(client, source, wanted, voice, f"demo-{SPEAKERS[asha]}")
             for asha, voice in voices.items()
         }
+        folder = work / re.sub(r"[^A-Za-z0-9_-]", "_", jobs[True].id)
+        folder.mkdir(parents=True, exist_ok=True)
+        state = {
+            "made": date.today().isoformat(),
+            "clip_sha256": moment["sha256"],
+            "languages": wanted,
+            "voices": {SPEAKERS[asha]: voice for asha, voice in voices.items()},
+            "jobs": {SPEAKERS[asha]: job.id for asha, job in jobs.items()},
+        }
+        _record(folder, state)
+        print(f"Jobs {jobs[True].id} (Asha) and {jobs[False].id} (the parent) are made, and written to {folder}")
         with tempfile.TemporaryDirectory() as scratch:
             for asha, job in jobs.items():
                 path = Path(scratch) / "turns.wav"
                 wav(files[asha], path)
                 await dubbing.upload(client, job, path.read_bytes())
+        # Said before the first one is sent: from here a job may have been paid for, whatever answers.
+        _record(folder, state | {"started": True})
         for job in jobs.values():
-            await dubbing.start(client, job)
+            await start(client, job, every, within)
         print("Both jobs are running. This takes a few minutes.")
-        ready = {asha: await dubbing.finished(client, job, wanted, every, within) for asha, job in jobs.items()}
+        await download(client, folder, jobs, wanted, every, within)
+    return assemble(folder, out)
 
-        manifest = out / rebuild_demo.DUBS.name
-        data = json.loads(rebuild_demo.DATA.read_text(encoding="utf-8"))
-        saved = json.loads(manifest.read_text(encoding="utf-8")) if manifest.exists() else {}
-        saved = json.loads(rebuild_demo.dubs(data, saved))
-        kept = Path(tempfile.mkdtemp(prefix="namasteparent-dub-"))  # outside the repository
-        print(f"Sarvam's own files are kept in {kept}")
-        whole = True
-        for language in wanted:
-            if any((language, kind) not in ready[asha] for asha in voices for kind in dubbing.EXPORTS):
-                print(f"{language}: not dubbed for both speakers. Nothing was saved for it.")
-                whole = False
+
+async def resume(folder: Path, out: Path, every: float, within: float) -> bool:
+    """Finish a run that stopped. It looks and downloads: it never makes or starts a job."""
+    state = json.loads((folder / "jobs.json").read_text(encoding="utf-8"))
+    if state["clip_sha256"] != the_clip()[1]["sha256"]:
+        sys.exit("The clip has been cut again since that run. Its files are of another clip.")
+    jobs = {asha: dubbing.Job(state["jobs"][name], "") for asha, name in SPEAKERS.items()}
+    async with httpx.AsyncClient(timeout=dubbing.TIMEOUT_SECONDS) as client:
+        for asha, job in jobs.items():
+            if not _missing(folder, state["languages"], asha):
                 continue
-            dubbed, lines = {}, []
-            for asha in voices:
-                got = {kind: await dubbing.fetch(client, ready[asha][language, kind]) for kind in dubbing.EXPORTS}
-                speaker = "asha" if asha else "parent"
-                for kind, content in got.items():
-                    (kept / f"{language}-{speaker}.{'wav' if kind == 'audio' else kind}").write_bytes(content)
-                dubbed[asha] = decode(got["audio"], ".wav")
-                lines += moved(subtitles(got["srt"].decode("utf-8-sig")), places[asha], len(dubbed[asha]), asha)
-            try:
-                track = put_back(dubbed, places, turns, len(clip))
-            except Overlapping as e:
-                print(f"{language}: {e}. Nothing was saved for it.")
-                whole = False
-                continue
-            name = f"{moment['call']}-moment.{language}.m4a"
-            encode(track, out / name)
-            saved["dubs"][language] = {
-                "file": name,
-                "sha256": sha256((out / name).read_bytes()).hexdigest(),
-                "on": date.today().isoformat(),
-                "voices": {"asha": voices[True], "parent": voices[False]},
-                "lines": sorted(lines, key=lambda line: line["start"]),
-            }
-            manifest.write_text(json.dumps(saved, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-            print(f"{language}: saved {name}")
-    return whole
+            if (await dubbing.status(client, job, every, within)).status == "not_started":
+                raise dubbing.DubbingFailed(
+                    f"Job {job.id} was never started, so it cost nothing, and nothing is started here. To make the "
+                    "dub, run without --resume: that pays for both jobs again."
+                )
+        await download(client, folder, jobs, state["languages"], every, within)
+    return assemble(folder, out)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -253,33 +397,46 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--languages", nargs="+", default=["hi-IN", "en-IN"], choices=dubbing.TARGETS)
     parser.add_argument("--asha-voice", default="ishita", help="Asha's ready-made voice")
     parser.add_argument("--parent-voice", default="ritu", help="the parent's, which must be another one")
+    parser.add_argument("--resume", nargs="?", const="", metavar="FOLDER",
+                        help="finish a stopped run (the newest, or FOLDER) without spending anything")
     parser.add_argument("--out", type=Path, default=rebuild_demo.SOUNDS, help="folder for the sound and dubs.json")
+    parser.add_argument("--work", type=Path, default=WORK, help="folder for job IDs and Sarvam's own files")
     parser.add_argument("--every", type=float, default=15.0, help="seconds between two looks at a job")
     args = parser.parse_args(argv)
     if not settings.SARVAM_API_KEY:
         sys.exit("Set SARVAM_API_KEY in the environment or .env first.")
-    if args.asha_voice == args.parent_voice:
-        sys.exit("The two speakers need two voices.")
-    wanted = list(dict.fromkeys(args.languages))
-    sound, _, turns, _ = the_clip()
-    lengths = [
-        sum(t["end"] - t["start"] + 2 * PAD for t in turns if t["asha"] == asha)
-        + GAP * (sum(t["asha"] == asha for t in turns) - 1)
-        for asha in (True, False)
-    ]
-    print(
-        f"This dubs {sum(lengths):.0f} seconds of the demo's own clip into {len(wanted)} language(s), as two "
-        f"jobs: about ₹{dubbing.rupees(lengths, len(wanted)):.0f} of your Sarvam credits, before tax."
-    )
-    if input("Type yes to spend them: ").strip().lower() != "yes":
-        print("Nothing was sent.")
-        return 0
-    args.out.mkdir(parents=True, exist_ok=True)
-    voices = {True: args.asha_voice, False: args.parent_voice}
+    if args.resume is not None:
+        found = [Path(args.resume)] if args.resume else runs(args.work)[-1:]
+        if not found or not (found[0] / "jobs.json").is_file():
+            sys.exit("There is no stopped run to finish.")
+        run = resume(found[0], args.out, args.every, WITHIN)
+    else:
+        if args.asha_voice == args.parent_voice:
+            sys.exit("The two speakers need two voices.")
+        wanted = list(dict.fromkeys(args.languages))
+        sound, _, turns, _ = the_clip()
+        lengths = [
+            sum(t["end"] - t["start"] + 2 * PAD for t in turns if t["asha"] == asha)
+            + GAP * (sum(t["asha"] == asha for t in turns) - 1)
+            for asha in (True, False)
+        ]
+        if unfinished := runs(args.work):
+            print(f"An earlier run was paid for and not saved. --resume finishes it, free: {unfinished[-1]}")
+        print(
+            f"This dubs {sum(lengths):.0f} seconds of the demo's own clip into {len(wanted)} language(s), as two "
+            f"jobs: about ₹{dubbing.rupees(lengths, len(wanted)):.0f} of your Sarvam credits, before tax."
+        )
+        if input("Type yes to spend them: ").strip().lower() != "yes":
+            print("Nothing was sent.")
+            return 0
+        voices = {True: args.asha_voice, False: args.parent_voice}
+        run = dub(wanted, voices, args.work, args.out, args.every, WITHIN)
     try:
-        return 0 if asyncio.run(dub(wanted, voices, args.out, args.every, within=900)) else 1
+        return 0 if asyncio.run(run) else 1
     except dubbing.DubbingFailed as e:
         print(f"Stopped: {e}")
+        if args.resume is None and (stopped := runs(args.work)):
+            print(f"The jobs are kept in {stopped[-1]}. Run again with --resume: it makes and starts nothing, so it costs nothing.")
         return 1
 
 

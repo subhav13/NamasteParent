@@ -8,7 +8,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import dubList from "../../public/demo/dubs.json";
 import LandingPage from "../app/page";
 import { DubExample } from "../components/demo/DubExample";
 import { Dubs } from "../components/demo/Dubs";
@@ -76,8 +75,14 @@ describe("the two readers' exhibit, whatever a model reads", () => {
   }
 });
 
+// Lists of the tests' own, never `public/demo/dubs.json`: they hold before a run and after it.
 const made = (...codes: string[]): DubList => ({
-  ...(dubList as unknown as DubList),
+  clip_sha256: moment.sha256,
+  turns: [
+    { asha: true, start: 0.2, end: 4.66 },
+    { asha: false, start: 6.04, end: 9.64 },
+    { asha: true, start: 11.14, end: 21.32 },
+  ],
   dubs: Object.fromEntries(
     codes.map((code) => [code, { file: `moment.${code}.m4a`, on: "2027-01-04", lines: [{ asha: true, start: 0.2, end: 4.6, text: `${code} line` }] }]),
   ),
@@ -85,12 +90,18 @@ const made = (...codes: string[]): DubList => ({
 
 describe("the dubbed moment", () => {
   it("offers nothing until a run has made something", () => {
-    assert.deepEqual(offers(dubList as unknown as DubList, moment.sha256), []);
+    assert.deepEqual(offers(made(), moment.sha256), []);
     assert.equal(renderToStaticMarkup(createElement(Dubs, { offers: [] })), "");
-    const example = renderToStaticMarkup(createElement(DubExample));
+    const example = renderToStaticMarkup(createElement(DubExample, { list: made() }));
     assert.match(example, /Not tried live yet/);
     assert.doesNotMatch(example, /coming soon|Play the moment/i);
     assert.match(example, /Her 1\.4 second pause before answering stays/);
+  });
+
+  it("says nothing of having been run or not before the list has been read", () => {
+    const unread = renderToStaticMarkup(createElement(DubExample));
+    assert.doesNotMatch(unread, /Not tried live yet|Recorded from|Play the moment/);
+    assert.match(unread, /pause before answering stays/);
   });
 
   it("offers Hindi and English first, and says whose voices they are not", () => {

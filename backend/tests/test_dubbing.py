@@ -114,6 +114,8 @@ class Sarvam:
         self.asked[(job, route.split("/")[3])] = count = self.asked.get((job, route.split("/")[3]), 0) + 1
         if route.endswith("/live-status"):
             status = "in_progress" if count == 1 else self.status
+            if job not in self.started:
+                status = "not_started"
             return httpx.Response(200, json={"status": "success", "data": {"job_id": job, "status": status}})
         limit = int(parse_qs(request.url.query.decode()).get("limit", [SPEC["export_status_default_limit"]])[0])
         languages = self.created[int(job.split("_")[1]) - 1]["target_langs"]
@@ -146,7 +148,7 @@ def sarvam(monkeypatch):
 
 def run(monkeypatch, tmp_path, *args: str, answer: str = "yes") -> int:
     monkeypatch.setattr("builtins.input", lambda prompt: answer)
-    return script.main([*args, "--out", str(tmp_path), "--every", "0"])
+    return script.main([*args, "--out", str(tmp_path), "--work", str(tmp_path / "work"), "--every", "0"])
 
 
 def manifest(tmp_path) -> dict:
@@ -182,10 +184,13 @@ def test_a_job_that_might_clone_stops_before_anything_is_uploaded(sarvam, monkey
     assert sarvam.uploads == {} and sarvam.started == [] and len(sarvam.created) == 1
 
 
-def test_each_turn_comes_back_where_it_was(sarvam, monkeypatch, tmp_path):
+def test_each_turn_comes_back_where_it_was(sarvam, monkeypatch, tmp_path, capsys):
     """Three languages are six files for each job, one more than the service lists unless asked."""
     assert run(monkeypatch, tmp_path, "--languages", "hi-IN", "en-IN", "ta-IN") == 0
     assert len(sarvam.created) == 2 and len(sarvam.uploads) == 2 and len(sarvam.started) == 2
+    said = capsys.readouterr().out
+    # The maintainer is told what else must change now that there is a dub: tests hold them to it.
+    assert all(part in said for part in ("products.json", '"tried"', "README.md", "not yet tried live"))
     saved = manifest(tmp_path)
     assert list(saved["dubs"]) == ["hi-IN", "en-IN", "ta-IN"] and saved["turns"] == sarvam.turns
     for language, dub in saved["dubs"].items():
@@ -287,7 +292,7 @@ def test_only_the_demos_own_clip_is_ever_sent(sarvam, monkeypatch, tmp_path):
 def test_the_price_is_said_first_and_nothing_is_sent_without_yes(sarvam, monkeypatch, tmp_path, capsys):
     assert run(monkeypatch, tmp_path, answer="") == 0
     said = capsys.readouterr().out
-    assert sarvam.requests == [] and "about ₹28" in said and "Nothing was sent." in said
+    assert sarvam.requests == [] and "about ₹29" in said and "Nothing was sent." in said
     assert dubbing.rupees([16.2, 3.9], 1) == 14.0  # whole seconds, for each language
 
 
@@ -322,3 +327,229 @@ def test_the_safety_scan_knows_a_signed_upload_address():
         line = f"https://store.example/dubbing/job.m4a?sv=2024&{name}={signature}"
         assert scan.scan_text("note.md", line, []) == ["note.md:1: signed address"], name
     assert scan.scan_text("note.md", "https://store.example/job.m4a?sig=x", []) == []
+
+
+# --- a run that has been paid for is not lost -----------------------------------------------------
+
+
+def stumble(sarvam, matches, status: int = 502, times: int = 1, after: bool = False) -> list:
+    """The first requests that match are answered with a failure. `after`: it happened all the same."""
+    real, hit = sarvam.respond, []
+
+    def respond(request):
+        if not (matches(request) and len(hit) < times):
+            return real(request)
+        hit.append(request)
+        if after:
+            real(request)
+        else:
+            sarvam.requests.append(request)
+        return httpx.Response(status, json={"error": {"message": "a bad moment"}})
+
+    sarvam.respond = respond
+    return hit
+
+
+def ends(*tails):
+    return lambda request: request.url.path.endswith(tails)
+
+
+def made_or_started(requests) -> list[str]:
+    return [r.url.path for r in requests if r.method in ("POST", "PUT")]
+
+
+def saved_dubs(tmp_path) -> list[str]:
+    return list(manifest(tmp_path)["dubs"]) if (tmp_path / "dubs.json").exists() else []
+
+
+@pytest.mark.parametrize("what", [
+    ends("/live-status"),
+    ends("/export-status"),
+    lambda r: r.url.host == "download.example" and "/en-IN/" in r.url.path,
+], ids=["a look at a job", "a look at its files", "a download"])
+@pytest.mark.parametrize("status", [502, 429])
+def test_one_stumble_after_paying_loses_nothing(sarvam, monkeypatch, tmp_path, what, status):
+    assert stumble(sarvam, what, status) == []
+    assert run(monkeypatch, tmp_path) == 0
+    assert saved_dubs(tmp_path) == ["hi-IN", "en-IN"] and sarvam.started == ["dub_1", "dub_2"]
+
+
+def test_a_start_whose_answer_is_lost_is_not_sent_again(sarvam, monkeypatch, tmp_path, capsys):
+    hit = stumble(sarvam, ends("dub_2/start"), 500, after=True)
+    assert run(monkeypatch, tmp_path) == 0
+    assert len(hit) == 1 and sarvam.started == ["dub_1", "dub_2"] and saved_dubs(tmp_path) == ["hi-IN", "en-IN"]
+    assert "was lost" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("what", [ends("/jobs"), lambda r: r.url.host == "upload.example", ends("/start")],
+                         ids=["create", "upload", "start"])
+def test_a_request_that_makes_fills_or_starts_is_sent_once(sarvam, monkeypatch, tmp_path, what):
+    hit = stumble(sarvam, what, 503, times=100)
+    monkeypatch.setattr(script, "WITHIN", 0.2)
+    assert run(monkeypatch, tmp_path) == 1
+    assert len(hit) == 1
+
+
+def test_a_refusal_is_not_asked_again(sarvam, monkeypatch, tmp_path):
+    hit = stumble(sarvam, ends("/live-status"), 401, times=100)
+    assert run(monkeypatch, tmp_path) == 1 and len(hit) == 1
+
+
+def test_the_job_ids_are_said_and_written_before_the_first_start(sarvam, monkeypatch, tmp_path, capsys):
+    real, seen = sarvam.respond, []
+
+    def respond(request):
+        if request.url.path.endswith("/start") and not seen:
+            seen.append((capsys.readouterr().out, json.loads((tmp_path / "work/dub_1/jobs.json").read_text())))
+        return real(request)
+
+    sarvam.respond = respond
+    assert run(monkeypatch, tmp_path) == 0
+    said, state = seen[0]
+    assert "dub_1" in said and "dub_2" in said
+    assert state["jobs"] == {"asha": "dub_1", "parent": "dub_2"} and state["started"]
+    assert "?" not in json.dumps(state)  # no signed address is kept
+
+
+def test_a_stopped_run_is_finished_later_without_making_or_starting_anything(sarvam, monkeypatch, tmp_path, capsys):
+    real = sarvam.respond
+    stumble(sarvam, lambda r: r.url.host == "download.example", 500, times=10**9)
+    monkeypatch.setattr(script, "WITHIN", 0.2)
+    assert run(monkeypatch, tmp_path) == 1
+    assert "--resume" in capsys.readouterr().out and saved_dubs(tmp_path) == []
+    sarvam.respond = real  # the service is well again
+    before = len(sarvam.requests)
+    assert run(monkeypatch, tmp_path, "--resume", answer="") == 0  # nothing to say yes to
+    assert made_or_started(sarvam.requests[before:]) == [] and len(sarvam.created) == 2
+    assert saved_dubs(tmp_path) == ["hi-IN", "en-IN"]
+    assert "A dub is in the demo now" in capsys.readouterr().out
+
+
+def test_every_file_is_down_before_any_is_worked_on_and_makes_the_dub_again_free(sarvam, monkeypatch, tmp_path):
+    """So a dub that cannot be put together here can be put together again, without a request."""
+    real = script.put_back
+
+    def not_yet(*args):
+        raise script.Overlapping("not this time")
+
+    monkeypatch.setattr(script, "put_back", not_yet)
+    assert run(monkeypatch, tmp_path) == 1 and saved_dubs(tmp_path) == []
+    kept = sorted(p.name for p in (tmp_path / "work/dub_1").iterdir() if p.name != "jobs.json")
+    assert kept == sorted(f"{language}-{who}.{ext}" for language in ("hi-IN", "en-IN") for who in ("asha", "parent")
+                          for ext in ("wav", "srt"))
+    monkeypatch.setattr(script, "put_back", real)
+    before = len(sarvam.requests)
+    assert run(monkeypatch, tmp_path, "--resume") == 0
+    assert sarvam.requests[before:] == [] and saved_dubs(tmp_path) == ["hi-IN", "en-IN"]
+    with pytest.raises(SystemExit, match="no stopped run"):
+        run(monkeypatch, tmp_path, "--resume")
+
+
+def test_a_run_of_another_cut_of_the_clip_is_not_finished(sarvam, monkeypatch, tmp_path):
+    stumble(sarvam, ends("/live-status"), 401)
+    assert run(monkeypatch, tmp_path) == 1
+    record = tmp_path / "work/dub_1/jobs.json"
+    record.write_text(json.dumps(json.loads(record.read_text()) | {"clip_sha256": "an older cut"}))
+    with pytest.raises(SystemExit, match="cut again"):
+        run(monkeypatch, tmp_path, "--resume")
+
+
+def test_resume_never_starts_a_job_that_never_started(sarvam, monkeypatch, tmp_path, capsys):
+    stumble(sarvam, ends("dub_2/start"), 400)
+    assert run(monkeypatch, tmp_path) == 1 and sarvam.started == ["dub_1"]
+    capsys.readouterr()
+    before = len(sarvam.requests)
+    assert run(monkeypatch, tmp_path, "--resume") == 1
+    assert made_or_started(sarvam.requests[before:]) == [] and sarvam.started == ["dub_1"]
+    assert "was never started" in capsys.readouterr().out
+
+
+def test_an_unfinished_run_is_mentioned_before_money_is_spent_again(sarvam, monkeypatch, tmp_path, capsys):
+    stumble(sarvam, ends("/live-status"), 401)
+    assert run(monkeypatch, tmp_path) == 1
+    capsys.readouterr()
+    assert run(monkeypatch, tmp_path, answer="") == 0
+    said = capsys.readouterr().out
+    assert said.index("--resume finishes it, free") < said.index("about ₹29")
+
+
+# --- a line that runs long is heard whole, or not at all ------------------------------------------
+
+FIRST_LINE_ENDS = 0.15 + 4.46  # where Asha's first line stops in her own file, in seconds
+
+
+def lengthen(monkeypatch, sarvam, longer: float) -> None:
+    """Asha's first dubbed line runs on for this much longer than what was sent."""
+    real = script.decode
+
+    def decode(sound, suffix):
+        samples = real(sound, suffix)
+        if suffix == ".wav" and len(samples) > 12 * RATE:
+            samples = array.array("h", samples)
+            for at in range(round(FIRST_LINE_ENDS * RATE), round((FIRST_LINE_ENDS + longer) * RATE)):
+                samples[at] = 7000
+        return samples
+
+    monkeypatch.setattr(script, "decode", decode)
+
+
+def stretches(samples: array.array, value: int) -> list[tuple[float, float]]:
+    found: list[list[int]] = []
+    for at, sample in enumerate(samples):
+        if sample == value:
+            if found and at == found[-1][1]:
+                found[-1][1] = at + 1
+            else:
+                found.append([at, at + 1])
+    return [(round(a / RATE, 2), round(b / RATE, 2)) for a, b in found]
+
+
+@pytest.mark.parametrize("longer", [0.3, 0.6, 1.0])
+def test_a_long_first_line_is_heard_whole_before_the_answer(sarvam, monkeypatch, tmp_path, longer):
+    lengthen(monkeypatch, sarvam, longer)
+    assert run(monkeypatch, tmp_path, "--languages", "hi-IN") == 0
+    track = plain_wav((tmp_path / manifest(tmp_path)["dubs"]["hi-IN"]["file"]).read_bytes())
+    assert stretches(track, 7000) == [(4.66, round(4.66 + longer, 2))]  # in one piece, and nowhere else
+
+
+@pytest.mark.parametrize("longer, why", [(1.6, "heard over the next one"), (2.3, "no silence between")])
+def test_a_line_too_long_to_fit_costs_the_language_and_keeps_the_files(sarvam, monkeypatch, tmp_path, capsys,
+                                                                       longer, why):
+    lengthen(monkeypatch, sarvam, longer)
+    assert run(monkeypatch, tmp_path, "--languages", "hi-IN") == 1
+    said = capsys.readouterr().out
+    assert why in said and "Sarvam's files are in" in said and saved_dubs(tmp_path) == []
+    assert (tmp_path / "work/dub_1/hi-IN-asha.wav").is_file()
+
+
+def two_lines(*speech: tuple[float, float]):
+    """A dubbed file of two lines, the second sent to begin at 6.76 s, with sound where it says."""
+    samples = array.array("h", bytes(2 * round(17 * RATE)))
+    for start, end in speech:
+        for at in range(round(start * RATE), round(end * RATE)):
+            samples[at] = 5000
+    places = [script.Place(0, round(4.76 * RATE), 0, {}), script.Place(round(6.76 * RATE), len(samples), 0, {})]
+    return samples, places
+
+
+def cut_at(samples, places, cues=()) -> float:
+    return script.cuts(samples, places, list(cues))[1][0] / RATE
+
+
+def test_the_cut_is_in_the_silence_that_ends_where_the_second_line_begins():
+    assert 4.6 < cut_at(*two_lines((0.2, 4.6), (6.9, 16))) < 6.9
+    # A pause inside the first line, or early in the second, is not the space between them.
+    assert 5.9 < cut_at(*two_lines((0.2, 2.0), (3.0, 5.9), (6.9, 16))) < 6.9
+    assert 5.9 < cut_at(*two_lines((0.2, 5.9), (6.9, 7.5), (8.2, 16))) < 6.9
+    # The second line pushed later by the dub is followed.
+    assert 6.9 < cut_at(*two_lines((0.2, 6.9), (7.9, 16))) < 7.9
+
+
+def test_a_pause_inside_a_line_that_runs_into_the_next_is_not_cut_at():
+    with pytest.raises(script.Overlapping, match="no silence"):
+        cut_at(*two_lines((0.2, 4.0), (4.6, 6.66), (6.9, 16)))
+
+
+def test_a_subtitle_across_the_cut_means_the_lines_cannot_be_told_apart():
+    with pytest.raises(script.Overlapping, match="subtitle"):
+        cut_at(*two_lines((0.2, 4.6), (6.9, 16)), cues=[(4.0, 7.5, "one line, by its times")])
