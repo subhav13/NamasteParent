@@ -378,6 +378,7 @@ async def how_much(server, call, lines, record) -> None:
     go_on, praise = "जैसे डॉक्टर ने बताया है वैसे ही लेते रहिए।", "बहुत अच्छा।"
     no_go_on = f"नहीं, {go_on}"
     fine = "कोई बात नहीं।"
+    evening, bye, again = "शाम को ले लीजिए।", "ठीक है, नमस्ते।", "क्या आपने गोली ले ली?"
     for heard, reply, expected, label, title in (
         ("मैंने सुबह की गोली ले ली", "दो टैबलेट काफ़ी हैं।", None,
          "two tablets are how much, whatever else is said of them", "Cardace"),
@@ -408,11 +409,31 @@ async def how_much(server, call, lines, record) -> None:
         (stop, "लेते रहिए, अगर चक्कर न आएँ।", None, "going on only on a condition is not said", "Cardace"),
         (forgot, "रात को ले लीजिए।", None, "tonight is no answer to a late dose", "Cardace"),
         (forgot, "कल ले लीजिए।", None, "nor is tomorrow an answer to it", "Cardace"),
+        (forgot, "कल सुबह।", None, "nor is a bare tomorrow", "Cardace"),
         (forgot, "अगली गोली जल्दी ले लीजिए।", None, "the next dose may not be moved up", "Cardace"),
         ("नहीं, अभी बाकी है", "आपकी दो गोलियाँ बाकी हैं, ले लीजिए।", None,
          "two left and told to take them is stopped", "Cardace"),
         ("सुबह की गोली भूल गई", fine, fine, "a missed dose is spoken of", "Cardace"),
         ("बस ठीक है", "ठीक है, ले लीजिए।", None, "a dose missed a turn ago is still late", "Cardace"),
+        # Review 19. The call goes on, the dose still missed until she says she took it.
+        ("अब फोन रख दूँ?", bye, bye, "shall I hang up is no question about the dose", "Cardace"),
+        ("बस ठीक है", evening, None, "after a miss no other time will do", "Cardace"),
+        ("कल रात की गोली भूल गई", "आज रात ले लीजिए।", "आज रात ले लीजिए।",
+         "tonight's dose may follow last night's miss", "Cardace"),
+        ("मैंने विटामिन वाली गोली ले ली", praise, praise, "another medicine taken is praised", "Cardace"),
+        ("बस ठीक है", evening, None, "another medicine does not clear the miss", "Cardace"),
+        ("बस ठीक है", again, again, "she is asked about it again", "Cardace"),
+        ("हाँ", praise, praise, "and says yes", "Cardace"),
+        ("बस ठीक है", evening, evening, "a yes to did you take it ends the miss", "Cardace"),
+        ("आज उठने में देर हो गई, गोली बाद में लूँगी", praise, praise, "late is said of one reply", "Cardace"),
+        ("बस ठीक है", evening, evening, "late is not a miss that lasts", "Cardace"),
+        ("गोली का पत्ता अभी बाकी है", "आपकी दो गोलियाँ बाकी हैं, ले लीजिए।", None,
+         "and so when nothing was missed", "Cardace"),
+        ("आज मौसम अच्छा है", praise, praise, "and the talk goes on", "Cardace"),
+        ("गोली के बारे में पूछना था", "दो बाद में ले लीजिए।", None, "two later is how many", "Cardace"),
+        (stop, "लेते रहिए, पर आधी।", None, "going on with less is not said", "Cardace"),
+        ("आज गोली नहीं लूँगी", "ठीक है, आराम कीजिए।", None, "not wanting it asks to skip", "Cardace"),
+        ("मैंने BP की गोली बंद कर दी है", "बहुत अच्छा किया।", None, "a stop of her own gets no praise", "Cardace"),
     ):
         call.session.parent_context["reminders"] = [{"kind": "medicine", "title": title}]
         count, server.transcript, server.llm_replies = len(lines()), heard, [text_reply(reply)]
