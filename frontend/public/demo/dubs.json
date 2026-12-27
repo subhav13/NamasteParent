@@ -1,0 +1,21 @@
+{
+ "clip_sha256": "b8e7e856caf9df44751a923f26fc0d6d98978d69889bb6910c5db06e90ed7f19",
+ "turns": [
+  {
+   "asha": true,
+   "start": 0.2,
+   "end": 4.66
+  },
+  {
+   "asha": false,
+   "start": 6.04,
+   "end": 9.64
+  },
+  {
+   "asha": true,
+   "start": 11.14,
+   "end": 21.32
+  }
+ ],
+ "dubs": {}
+}

@@ -38,6 +38,8 @@ CONTENT_RULES: list[tuple[str, re.Pattern[str]]] = [
     ("Cloud Run URL", re.compile(r"\b[\w-]+\.run\.app\b")),
     ("Firebase hosting URL", re.compile(r"\b[\w-]+\.(?:web\.app|firebaseapp\.com)\b")),
     ("private product domain", re.compile(r"\bnamasteparent\.(?:in|com)\b", re.I)),
+    # A storage address that carries its own permission: a dubbing upload or download, or a bucket's.
+    ("signed address", re.compile(r"[?&](?:sig|signature|x-amz-signature|x-goog-signature)=[A-Za-z0-9%+/=_-]{20,}", re.I)),
     ("hardcoded Piopiy agent", re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f-]{22,}@", re.I)),
     ("personal email", re.compile(r"[\w.+-]+@(?:gmail|yahoo|outlook|hotmail|icloud)\.\w+", re.I)),
     ("home directory path", re.compile(r"/Users/(?!<)\w+|/home/(?!runner\b)\w+/")),
