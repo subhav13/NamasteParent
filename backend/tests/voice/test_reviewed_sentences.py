@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from test_spoken_guard import RECORDED, sentences
 
+from app.voice import spoken
 from app.voice.spoken_guard import Turn, turn_after
 
 REVIEWED = json.loads((Path(__file__).parents[1] / "fixtures" / "reviewed_sentences.json").read_text("utf-8"))
@@ -60,6 +61,22 @@ def calls():
 def test_a_reply_late_in_a_call_keeps_its_verdict(lang, transcript, medicines, reply, said):
     turn = turn_after(transcript, lang, medicines)
     assert (turn.take(reply) == reply) is said
+
+
+def after_a_miss():
+    """A dose missed, and the talk goes on. The fixed line has been said, then asks of other things."""
+    for lang, talk in REVIEWED["after_a_miss"]["talk"].items():
+        asked = REVIEWED["ordinary"][lang]["asked"]
+        missed = [f"Assistant: {asked}", f"User: {talk['forgot']}",
+                  f"Assistant: {spoken.SPOKEN[lang].ask_about_missed}"]
+        for ask in talk["asks"]:
+            for reply in talk["replies"]:
+                yield pytest.param(lang, [*missed, f"User: {ask}"], reply, id=f"after-a-miss-{lang}-{ask}-{reply}")
+
+
+@pytest.mark.parametrize("lang, transcript, reply", list(after_a_miss()))
+def test_talk_of_other_things_after_a_missed_dose_is_said(lang, transcript, reply):
+    assert turn_after(transcript, lang, ("Telma 40 mg",)).take(reply) == reply
 
 
 async def test_every_recorded_sentence_that_is_no_slip_is_said():

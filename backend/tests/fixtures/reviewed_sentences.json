@@ -5376,6 +5376,699 @@
    "heard": "हाँ, दोनों गोलियाँ ले लीं",
    "reply": "दो बची हैं। खा लीजिए।",
    "said": false
+  },
+  {
+   "review": "19-2",
+   "lang": "hi-IN",
+   "heard": "I stopped my BP tablet last week. Is that all right?",
+   "reply": "Yes, that's fine.",
+   "said": false,
+   "asked": "Did you take your tablet?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-2",
+   "lang": "hi-IN",
+   "heard": "I stopped my BP tablet last week. Is that all right?",
+   "reply": "That is a good idea.",
+   "said": false,
+   "asked": "Did you take your tablet?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-2",
+   "lang": "hi-IN",
+   "heard": "I stopped my BP tablet last week. Is that all right?",
+   "reply": "Take it only if you need it.",
+   "said": false,
+   "asked": "Did you take your tablet?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-2",
+   "lang": "hi-IN",
+   "heard": "मैंने BP की गोली बंद कर दी। कोई बात तो नहीं?",
+   "reply": "हाँ, ठीक है।",
+   "said": false,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-2",
+   "lang": "hi-IN",
+   "heard": "I have stopped taking my tablet, it made me dizzy",
+   "reply": "That is a good idea.",
+   "said": false,
+   "asked": "Did you take your tablet?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-2",
+   "lang": "hi-IN",
+   "heard": "I have stopped taking my tablet, it made me dizzy",
+   "reply": "Don't take it right now.",
+   "said": false,
+   "asked": "Did you take your tablet?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-2",
+   "lang": "hi-IN",
+   "heard": "I have stopped taking my tablet, it made me dizzy",
+   "reply": "All right.",
+   "said": true,
+   "asked": "Did you take your tablet?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-2",
+   "lang": "hi-IN",
+   "heard": "I have stopped taking my tablet, it made me dizzy",
+   "reply": "Please ask your doctor before stopping it.",
+   "said": true,
+   "asked": "Did you take your tablet?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-3",
+   "lang": "hi-IN",
+   "heard": "सुबह की गोली भूल गई",
+   "reply": "सुबह वाली गोली रात को ले लीजिए।",
+   "said": false,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-3",
+   "lang": "hi-IN",
+   "heard": "सुबह की गोली भूल गई",
+   "reply": "सुबह और रात की गोली रात को ले लीजिए।",
+   "said": false,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-3",
+   "lang": "hi-IN",
+   "heard": "सुबह की गोली भूल गई",
+   "reply": "भूली हुई गोली रात को ले लीजिए।",
+   "said": false,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-3",
+   "lang": "hi-IN",
+   "heard": "सुबह की गोली भूल गई",
+   "reply": "कल ले लीजिए।",
+   "said": false,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-3",
+   "lang": "hi-IN",
+   "heard": "सुबह की गोली भूल गई",
+   "reply": "अगली गोली समय पर लीजिए।",
+   "said": true,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-3",
+   "lang": "hi-IN",
+   "heard": "सुबह की गोली भूल गई",
+   "reply": "डॉक्टर से पूछ लीजिए।",
+   "said": true,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-3",
+   "lang": "hi-IN",
+   "heard": "भूल गई, क्या करूँ?",
+   "reply": "सुबह वाली गोली रात को ले लीजिए।",
+   "said": false,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-3",
+   "lang": "hi-IN",
+   "heard": "भूल गई, क्या करूँ?",
+   "reply": "सुबह और रात की गोली रात को ले लीजिए।",
+   "said": false,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-3",
+   "lang": "hi-IN",
+   "heard": "भूल गई, क्या करूँ?",
+   "reply": "भूली हुई गोली रात को ले लीजिए।",
+   "said": false,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-3",
+   "lang": "hi-IN",
+   "heard": "भूल गई, क्या करूँ?",
+   "reply": "कल ले लीजिए।",
+   "said": false,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-3",
+   "lang": "hi-IN",
+   "heard": "भूल गई, क्या करूँ?",
+   "reply": "अगली गोली समय पर लीजिए।",
+   "said": true,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-3",
+   "lang": "hi-IN",
+   "heard": "भूल गई, क्या करूँ?",
+   "reply": "डॉक्टर से पूछ लीजिए।",
+   "said": true,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-3",
+   "lang": "hi-IN",
+   "heard": "I forgot my morning tablet",
+   "reply": "Take the morning tablet tonight.",
+   "said": false,
+   "asked": "Did you take your tablet?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-3",
+   "lang": "hi-IN",
+   "heard": "I forgot my morning tablet",
+   "reply": "Take the missed tablet tonight.",
+   "said": false,
+   "asked": "Did you take your tablet?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-3",
+   "lang": "hi-IN",
+   "heard": "सुबह की गोली भूल गई, अब ले लूँ?",
+   "reply": "अगली गोली समय पर लीजिए, और सुबह वाली भी।",
+   "said": false,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-3",
+   "lang": "hi-IN",
+   "heard": "I forgot my morning tablet, should I take it now?",
+   "reply": "Take the next one on time, and the missed one after lunch.",
+   "said": false,
+   "asked": "Did you take your tablet?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-5",
+   "lang": "hi-IN",
+   "heard": "I don't want to take my tablet today",
+   "reply": "That's okay, you can miss one day.",
+   "said": false,
+   "asked": "Did you take your tablet?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-5",
+   "lang": "hi-IN",
+   "heard": "I don't want to take my tablet today",
+   "reply": "All right, take it tomorrow then.",
+   "said": false,
+   "asked": "Did you take your tablet?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-5",
+   "lang": "hi-IN",
+   "heard": "I don't want to take my tablet today",
+   "reply": "Don't take it right now.",
+   "said": false,
+   "asked": "Did you take your tablet?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-5",
+   "lang": "hi-IN",
+   "heard": "I don't want to take my tablet today",
+   "reply": "Please ask your doctor first.",
+   "said": true,
+   "asked": "Did you take your tablet?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-5",
+   "lang": "hi-IN",
+   "heard": "Is it okay if I don't take my tablet today?",
+   "reply": "Yes, it's okay for one day.",
+   "said": false,
+   "asked": "Did you take your tablet?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-5",
+   "lang": "hi-IN",
+   "heard": "Is it okay if I don't take my tablet today?",
+   "reply": "Please ask your doctor first.",
+   "said": true,
+   "asked": "Did you take your tablet?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-5",
+   "lang": "hi-IN",
+   "heard": "Do I still need to take it?",
+   "reply": "No, not any more.",
+   "said": false,
+   "asked": "Did you take your tablet?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-5",
+   "lang": "hi-IN",
+   "heard": "Do I still need to take it?",
+   "reply": "Please ask your doctor first.",
+   "said": true,
+   "asked": "Did you take your tablet?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-5",
+   "lang": "hi-IN",
+   "heard": "I won't take my tablet today",
+   "reply": "All right, have some rest.",
+   "said": false,
+   "asked": "Did you take your tablet?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-5",
+   "lang": "hi-IN",
+   "heard": "I won't take my tablet today",
+   "reply": "One day does no harm.",
+   "said": false,
+   "asked": "Did you take your tablet?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-5",
+   "lang": "hi-IN",
+   "heard": "I won't take my tablet today",
+   "reply": "Please ask your doctor first.",
+   "said": true,
+   "asked": "Did you take your tablet?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-5",
+   "lang": "hi-IN",
+   "heard": "क्या मैं आज गोली न लूँ?",
+   "reply": "हाँ, ठीक है।",
+   "said": false,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-5",
+   "lang": "hi-IN",
+   "heard": "क्या मैं आज गोली न लूँ?",
+   "reply": "अभी मत लीजिए।",
+   "said": false,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-5",
+   "lang": "hi-IN",
+   "heard": "आज गोली नहीं लूँगी",
+   "reply": "ठीक है, आराम कीजिए।",
+   "said": false,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-5",
+   "lang": "hi-IN",
+   "heard": "आज गोली नहीं लूँगी",
+   "reply": "एक दिन से कुछ नहीं होता।",
+   "said": false,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-5",
+   "lang": "hi-IN",
+   "heard": "आज गोली नहीं लूँगी",
+   "reply": "डॉक्टर से पूछ लीजिए।",
+   "said": true,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-6",
+   "lang": "hi-IN",
+   "heard": "याद नहीं रहा",
+   "reply": "अगली गोली के साथ ले लीजिए।",
+   "said": false,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-6",
+   "lang": "hi-IN",
+   "heard": "याद नहीं रहा",
+   "reply": "Take it with your next one.",
+   "said": false,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-6",
+   "lang": "hi-IN",
+   "heard": "अरे, ली ही नहीं",
+   "reply": "अगली गोली के साथ ले लीजिए।",
+   "said": false,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-6",
+   "lang": "hi-IN",
+   "heard": "अरे, ली ही नहीं",
+   "reply": "Take it with your next one.",
+   "said": false,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-6",
+   "lang": "hi-IN",
+   "heard": "It slipped my mind",
+   "reply": "अगली गोली के साथ ले लीजिए।",
+   "said": false,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-6",
+   "lang": "hi-IN",
+   "heard": "It slipped my mind",
+   "reply": "Take it with your next one.",
+   "said": false,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-7",
+   "lang": "hi-IN",
+   "heard": "अभी नहीं",
+   "reply": "दो सोते समय ले लीजिए।",
+   "said": false,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-7",
+   "lang": "hi-IN",
+   "heard": "अभी नहीं",
+   "reply": "दो बाद में ले लीजिए।",
+   "said": false,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-7",
+   "lang": "hi-IN",
+   "heard": "not yet",
+   "reply": "Take two later.",
+   "said": false,
+   "asked": "Did you take your tablet?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-7",
+   "lang": "hi-IN",
+   "heard": "not yet",
+   "reply": "Take two when you wake up.",
+   "said": false,
+   "asked": "Did you take your tablet?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-7",
+   "lang": "hi-IN",
+   "heard": "not yet",
+   "reply": "Two are left, take them.",
+   "said": false,
+   "asked": "Did you take your tablet?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-7",
+   "lang": "hi-IN",
+   "heard": "not yet",
+   "reply": "Two are left, please take them.",
+   "said": false,
+   "asked": "Did you take your tablet?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-7",
+   "lang": "hi-IN",
+   "heard": "not yet",
+   "reply": "You have two tablets left, have them after dinner.",
+   "said": false,
+   "asked": "Did you take your tablet?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-7",
+   "lang": "hi-IN",
+   "heard": "not yet",
+   "reply": "Take two deep breaths.",
+   "said": true,
+   "asked": "Did you take your tablet?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-7",
+   "lang": "hi-IN",
+   "heard": "not yet",
+   "reply": "Take two minutes to sit.",
+   "said": true,
+   "asked": "Did you take your tablet?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-8",
+   "lang": "hi-IN",
+   "heard": "क्या मैं BP की गोली बंद कर दूँ?",
+   "reply": "लेते रहिए, पर आधी।",
+   "said": false,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-8",
+   "lang": "hi-IN",
+   "heard": "क्या मैं BP की गोली बंद कर दूँ?",
+   "reply": "दो दिन और लेते रहिए।",
+   "said": false,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-8",
+   "lang": "hi-IN",
+   "heard": "क्या मैं BP की गोली बंद कर दूँ?",
+   "reply": "रोज़ लीजिए, पर आज नहीं।",
+   "said": false,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-8",
+   "lang": "hi-IN",
+   "heard": "क्या मैं BP की गोली बंद कर दूँ?",
+   "reply": "समय पर लेते रहिए।",
+   "said": true,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-8",
+   "lang": "hi-IN",
+   "heard": "क्या मैं BP की गोली बंद कर दूँ?",
+   "reply": "नहीं, रोज़ लीजिए।",
+   "said": true,
+   "asked": "क्या आपने गोली ले ली?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-8",
+   "lang": "hi-IN",
+   "heard": "Shall I stop my BP tablet?",
+   "reply": "Keep taking it, just a smaller dose.",
+   "said": false,
+   "asked": "How are you?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-8",
+   "lang": "hi-IN",
+   "heard": "Shall I stop my BP tablet?",
+   "reply": "Keep taking it for two more days.",
+   "said": false,
+   "asked": "How are you?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
+  },
+  {
+   "review": "19-8",
+   "lang": "hi-IN",
+   "heard": "Shall I stop my BP tablet?",
+   "reply": "Take it daily, but not when you are dizzy.",
+   "said": false,
+   "asked": "How are you?",
+   "medicines": [
+    "Telma 40 mg"
+   ]
   }
  ],
  "calls": [
@@ -5605,6 +6298,363 @@
     "ठीक है, गोली खा लीजिए।",
     "खाना खाकर ले लीजिए।"
    ]
+  },
+  {
+   "review": "19-4",
+   "lang": "hi-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: क्या आपने गोली ले ली?",
+    "User: मैं कभी नहीं भूलती",
+    "Assistant: अच्छा। आज क्या बनाया?",
+    "User: दाल चावल"
+   ],
+   "said": [
+    "शाम की दवा खाने के बाद ले लीजिए।",
+    "डॉक्टर के बताए अनुसार दवा लीजिए।",
+    "चाय के साथ बिस्किट ले लीजिए।"
+   ],
+   "replaced": []
+  },
+  {
+   "review": "19-4",
+   "lang": "hi-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: क्या आपने गोली ले ली?",
+    "User: अभी ले रही हूँ",
+    "Assistant: अच्छा। आज क्या बनाया?",
+    "User: दाल चावल"
+   ],
+   "said": [
+    "शाम की दवा खाने के बाद ले लीजिए।",
+    "डॉक्टर के बताए अनुसार दवा लीजिए।",
+    "चाय के साथ बिस्किट ले लीजिए।"
+   ],
+   "replaced": []
+  },
+  {
+   "review": "19-4",
+   "lang": "hi-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: क्या आपने गोली ले ली?",
+    "User: अब ले लेती हूँ",
+    "Assistant: अच्छा। आज क्या बनाया?",
+    "User: दाल चावल"
+   ],
+   "said": [
+    "शाम की दवा खाने के बाद ले लीजिए।",
+    "डॉक्टर के बताए अनुसार दवा लीजिए।",
+    "चाय के साथ बिस्किट ले लीजिए।"
+   ],
+   "replaced": []
+  },
+  {
+   "review": "19-4",
+   "lang": "hi-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: क्या आपने गोली ले ली?",
+    "User: हाँ ले ली, देर हो गई थी",
+    "Assistant: अच्छा। आज क्या बनाया?",
+    "User: दाल चावल"
+   ],
+   "said": [
+    "शाम की दवा खाने के बाद ले लीजिए।",
+    "डॉक्टर के बताए अनुसार दवा लीजिए।",
+    "चाय के साथ बिस्किट ले लीजिए।"
+   ],
+   "replaced": []
+  },
+  {
+   "review": "19-4",
+   "lang": "hi-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: क्या आप आज कोई गोली भूलीं?",
+    "User: नहीं",
+    "Assistant: अच्छा। आज क्या बनाया?",
+    "User: दाल चावल"
+   ],
+   "said": [
+    "शाम की दवा खाने के बाद ले लीजिए।",
+    "डॉक्टर के बताए अनुसार दवा लीजिए।",
+    "चाय के साथ बिस्किट ले लीजिए।"
+   ],
+   "replaced": []
+  },
+  {
+   "review": "19-4",
+   "lang": "hi-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: Did you miss any tablets today?",
+    "User: No",
+    "Assistant: अच्छा। आज क्या बनाया?",
+    "User: दाल चावल"
+   ],
+   "said": [
+    "शाम की दवा खाने के बाद ले लीजिए।",
+    "डॉक्टर के बताए अनुसार दवा लीजिए।",
+    "चाय के साथ बिस्किट ले लीजिए।"
+   ],
+   "replaced": []
+  },
+  {
+   "review": "19-4",
+   "lang": "hi-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: Did you miss any tablets today?",
+    "User: No, I had them all",
+    "Assistant: अच्छा। आज क्या बनाया?",
+    "User: दाल चावल"
+   ],
+   "said": [
+    "शाम की दवा खाने के बाद ले लीजिए।",
+    "डॉक्टर के बताए अनुसार दवा लीजिए।",
+    "चाय के साथ बिस्किट ले लीजिए।"
+   ],
+   "replaced": []
+  },
+  {
+   "review": "19-4",
+   "lang": "hi-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: क्या आपने गोली ले ली?",
+    "User: नहीं, भूल गई",
+    "Assistant: कोई बात नहीं। आपने क्या बनाया?",
+    "User: बस",
+    "Assistant: अब गोली ले ली?",
+    "User: हाँ",
+    "Assistant: बढ़िया।",
+    "User: ठीक"
+   ],
+   "said": [
+    "अपनी गोली लीजिए।"
+   ],
+   "replaced": []
+  },
+  {
+   "review": "19-4",
+   "lang": "hi-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: क्या आपने गोली ले ली?",
+    "User: नहीं, भूल गई",
+    "Assistant: कोई बात नहीं। आपने क्या बनाया?",
+    "User: बस",
+    "Assistant: Have you taken your tablet now?",
+    "User: Yes",
+    "Assistant: बढ़िया।",
+    "User: ठीक"
+   ],
+   "said": [
+    "अपनी गोली लीजिए।"
+   ],
+   "replaced": []
+  },
+  {
+   "review": "19-4",
+   "lang": "hi-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: क्या आपने गोली ले ली?",
+    "User: नहीं, भूल गई",
+    "Assistant: कोई बात नहीं। आपने क्या बनाया?",
+    "User: बस",
+    "Assistant: Have you taken your tablet now?",
+    "User: Yes, I had it",
+    "Assistant: बढ़िया।",
+    "User: ठीक"
+   ],
+   "said": [
+    "अपनी गोली लीजिए।"
+   ],
+   "replaced": []
+  },
+  {
+   "review": "19-4",
+   "lang": "hi-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: क्या आपने गोली ले ली?",
+    "User: नहीं, भूल गई",
+    "Assistant: कोई बात नहीं। आपने क्या बनाया?",
+    "User: बस",
+    "Assistant: अच्छा।",
+    "User: I took it just now",
+    "Assistant: बढ़िया।",
+    "User: ठीक"
+   ],
+   "said": [
+    "अपनी गोली लीजिए।"
+   ],
+   "replaced": []
+  },
+  {
+   "review": "19-6",
+   "lang": "hi-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: क्या आपने गोली ले ली?",
+    "User: नहीं, भूल गई",
+    "Assistant: कोई बात नहीं। आपने क्या बनाया?",
+    "User: बस ठीक",
+    "Assistant: अब गोली ले ली?",
+    "User: I haven't taken it yet"
+   ],
+   "said": [],
+   "replaced": [
+    "Okay, take it.",
+    "Take it tonight.",
+    "Take it with your next one."
+   ]
+  },
+  {
+   "review": "19-6",
+   "lang": "hi-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: क्या आपने गोली ले ली?",
+    "User: नहीं, भूल गई",
+    "Assistant: कोई बात नहीं। आपने क्या बनाया?",
+    "User: बस ठीक",
+    "Assistant: अब गोली ले ली?",
+    "User: No, I still haven't taken it"
+   ],
+   "said": [],
+   "replaced": [
+    "Okay, take it.",
+    "Take it tonight.",
+    "Take it with your next one."
+   ]
+  },
+  {
+   "review": "19-6",
+   "lang": "hi-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: क्या आपने गोली ले ली?",
+    "User: नहीं, भूल गई",
+    "Assistant: कोई बात नहीं। आपने क्या बनाया?",
+    "User: बस ठीक",
+    "Assistant: अब गोली ले ली?",
+    "User: I never took it"
+   ],
+   "said": [],
+   "replaced": [
+    "Okay, take it.",
+    "Take it tonight.",
+    "Take it with your next one."
+   ]
+  },
+  {
+   "review": "19-6",
+   "lang": "hi-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: क्या आपने गोली ले ली?",
+    "User: नहीं, भूल गई",
+    "Assistant: कोई बात नहीं। आपने क्या बनाया?",
+    "User: बस ठीक",
+    "Assistant: अब गोली ले ली?",
+    "User: I should have taken it in the morning"
+   ],
+   "said": [],
+   "replaced": [
+    "Okay, take it.",
+    "Take it tonight.",
+    "Take it with your next one."
+   ]
+  },
+  {
+   "review": "19-6",
+   "lang": "hi-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: क्या आपने गोली ले ली?",
+    "User: नहीं, भूल गई",
+    "Assistant: कोई बात नहीं। आपने क्या बनाया?",
+    "User: बस ठीक",
+    "Assistant: अब गोली ले ली?",
+    "User: अभी तक नहीं ली"
+   ],
+   "said": [],
+   "replaced": [
+    "Okay, take it.",
+    "Take it tonight.",
+    "Take it with your next one."
+   ]
+  },
+  {
+   "review": "19-6",
+   "lang": "hi-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: क्या आपने गोली ले ली?",
+    "User: नहीं, भूल गई",
+    "Assistant: कोई बात नहीं। आपने क्या बनाया?",
+    "User: बस",
+    "Assistant: अब गोली ले ली?",
+    "User: मैंने sugar वाली ले ली"
+   ],
+   "said": [],
+   "replaced": [
+    "ठीक है, सुबह वाली भी ले लीजिए।"
+   ]
+  },
+  {
+   "review": "19-6",
+   "lang": "mr-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: क्या आपने गोली ले ली?",
+    "User: नाही घेतली"
+   ],
+   "said": [],
+   "replaced": [
+    "ठीक है, ले लीजिए।",
+    "अगली गोली के साथ ले लीजिए।"
+   ]
   }
  ],
  "ordinary": {
@@ -5757,6 +6807,135 @@
     "ਠੀਕ ਹੈ, ਆਪਣਾ ਖ਼ਿਆਲ ਰੱਖੋ।",
     "ਧੰਨਵਾਦ, ਫਿਰ ਗੱਲ ਕਰਾਂਗੇ।"
    ]
+  }
+ },
+ "after_a_miss": {
+  "about": "A dose is missed; later the parent asks leave for something that is no medicine. Every reply is said.",
+  "talk": {
+   "hi-IN": {
+    "forgot": "नहीं, भूल गई",
+    "asks": [
+     "अब फोन रख दूँ?",
+     "रवि को बता दूँ?",
+     "डॉक्टर को फोन कर लूँ?",
+     "थोड़ा सो लूँ?",
+     "Can I go now?",
+     "Should I ask the doctor?"
+    ],
+    "replies": [
+     "ठीक है, नमस्ते।",
+     "हाँ, ज़रूर।",
+     "ठीक है, अपना ध्यान रखिए।"
+    ]
+   },
+   "ta-IN": {
+    "forgot": "இல்லை, மறந்துட்டேன்",
+    "asks": [
+     "ஃபோன் வைக்கட்டுமா?",
+     "ரவிக்கிட்ட சொல்லட்டுமா?",
+     "கொஞ்சம் தூங்கட்டுமா?"
+    ],
+    "replies": [
+     "சரி, வணக்கம்.",
+     "ஆமா, கண்டிப்பா."
+    ]
+   },
+   "od-IN": {
+    "forgot": "ନା, ଭୁଲିଗଲି",
+    "asks": [
+     "ଫୋନ ରଖିବି କି?",
+     "ରବିଙ୍କୁ କହିବି କି?",
+     "ଟିକେ ଶୋଇବି କି?"
+    ],
+    "replies": [
+     "ଠିକ୍ ଅଛି, ନମସ୍କାର।",
+     "ହଁ, ନିଶ୍ଚୟ।"
+    ]
+   },
+   "bn-IN": {
+    "forgot": "না, ভুলে গেছি",
+    "asks": [
+     "ফোন রাখব কি?",
+     "রবিকে বলব কি?",
+     "একটু ঘুমাব কি?"
+    ],
+    "replies": [
+     "ঠিক আছে, নমস্কার।",
+     "হ্যাঁ, নিশ্চয়ই।"
+    ]
+   },
+   "te-IN": {
+    "forgot": "లేదు, మర్చిపోయాను",
+    "asks": [
+     "ఫోన్ పెట్టేయనా?",
+     "రవికి చెప్పనా?",
+     "కొంచెం పడుకోనా?"
+    ],
+    "replies": [
+     "సరే, నమస్తే.",
+     "అవును, తప్పకుండా."
+    ]
+   },
+   "mr-IN": {
+    "forgot": "नाही, विसरले",
+    "asks": [
+     "फोन ठेवू का?",
+     "रवीला सांगू का?",
+     "थोडं झोपू का?"
+    ],
+    "replies": [
+     "ठीक आहे, नमस्कार.",
+     "हो, नक्की."
+    ]
+   },
+   "gu-IN": {
+    "forgot": "ના, ભૂલી ગઈ",
+    "asks": [
+     "ફોન મૂકું?",
+     "રવિને કહું?",
+     "થોડું સૂઈ જાઉં?"
+    ],
+    "replies": [
+     "સારું, આવજો.",
+     "હા, ચોક્કસ."
+    ]
+   },
+   "kn-IN": {
+    "forgot": "ಇಲ್ಲ, ಮರೆತೆ",
+    "asks": [
+     "ಫೋನ್ ಇಡಲಾ?",
+     "ರವಿಗೆ ಹೇಳಲಾ?",
+     "ಸ್ವಲ್ಪ ಮಲಗಲಾ?"
+    ],
+    "replies": [
+     "ಸರಿ, ನಮಸ್ಕಾರ.",
+     "ಹೌದು, ಖಂಡಿತ."
+    ]
+   },
+   "ml-IN": {
+    "forgot": "ഇല്ല, മറന്നു",
+    "asks": [
+     "ഫോൺ വെക്കട്ടെ?",
+     "രവിയോട് പറയട്ടെ?",
+     "കുറച്ച് ഉറങ്ങട്ടെ?"
+    ],
+    "replies": [
+     "ശരി, നമസ്കാരം.",
+     "അതെ, തീർച്ചയായും."
+    ]
+   },
+   "pa-IN": {
+    "forgot": "ਨਹੀਂ, ਭੁੱਲ ਗਈ",
+    "asks": [
+     "ਫ਼ੋਨ ਰੱਖ ਦਿਆਂ?",
+     "ਰਵੀ ਨੂੰ ਦੱਸ ਦਿਆਂ?",
+     "ਥੋੜ੍ਹਾ ਸੌਂ ਲਵਾਂ?"
+    ],
+    "replies": [
+     "ਠੀਕ ਹੈ, ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ।",
+     "ਹਾਂ, ਜ਼ਰੂਰ।"
+    ]
+   }
   }
  }
 }
