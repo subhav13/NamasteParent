@@ -218,17 +218,17 @@ None is needed for a PR to merge. Prices are Sarvam's, read on 26 December, befo
 | --- | --- | --- | --- |
 | **A.** `check_dictate_live.py --save-demo`: a sample note, and one short note in each of the 11 languages | PR 1 | Dictate, for real, and the demo's own voice note | ₹2 |
 | **B.** `check_second_reader_live.py --save-demo`: five test papers, two models | PR 2 | How often two readers agree, and which model stays | ₹2 |
-| **C.** `dub_demo.py --languages hi-IN en-IN`: 20 seconds each | PR 3 | The moment, in Hindi and English | ₹27 |
+| **C.** `dub_demo.py --languages hi-IN en-IN`: 20 seconds each | PR 3 | The moment, in Hindi and English | ₹29 |
 | **D.** Create the agent, run one case (₹2), then all twelve | PR 4 | Twelve marks from a judge that is not ours | ₹26 |
 | **E.** `deploy_weekly_agent.py`, then one draft. Its price is not published. The limits keep it near ₹1 at the model's token price, and the script prints what the session cost. | PR 5 | The weekly draft on real notes | ₹1 |
 | **F.** Record Sunita's first call again, with a question in it (this was M4's run 5) | PR 1 | A question asked and answered, in her words. **The only test of the changed prompt.** | ₹10 |
-| **The six above** | | | **₹68** |
+| **The six above** | | | **₹70** |
 | M4's runs 1 to 4, still to do | | One of them is a real phone call for the video | ₹54 |
 | Optional: the other eight languages for C | C sounds right | "Hear it in your language", for all eleven | ₹107 |
 | Optional: all twelve calls again after a fix · two minutes of "Talk to Asha", filmed | D | | ₹24 · ₹7 |
-| **Everything** | | | **₹260** |
+| **Everything** | | | **₹262** |
 
-That is ₹307 if tax of 18% is taken from the credits too, and leaves about ₹170 of 480. **If only two are run, make them F and C.** F is the one that could show M5 to be wrong, and C is what a judge will hear.
+That is ₹309 if tax of 18% is taken from the credits too, and leaves about ₹170 of 480. **If only two are run, make them F and C.** F is the one that could show M5 to be wrong, and C is what a judge will hear.
 
 ### Order, and what to cut
 
