@@ -1,12 +1,19 @@
 """Two readers of one photo, through the API and a real database: what each line is marked, what
 the family must answer before it is confirmed, and that the second reader can add nothing."""
 
+import asyncio
+from datetime import timedelta
+
 import pytest
+from fastapi.testclient import TestClient
 from test_prescriptions import PNG, confirm, pages_used, parent, pdf, read, reminders, sarvam, send, url  # noqa: F401
 
-from app.services import document_ai
+from app import database
+from app.services import comparison, document_ai, prescriptions, second_reader
 from app.services.document_ai import DocumentFailed, Reading
+from app.utils.scheduling import utc_now
 from config import settings
+from main import app
 
 METFORMIN = {"name": "Metformin", "strength": "500 mg", "frequency": "1-0-1", "food": "After food", "duration": "30 days"}
 AMLODIPINE = {"name": "Amlodipine", "strength": "5 mg", "frequency": "OD", "food": "After food", "duration": "30 days"}
@@ -149,3 +156,96 @@ def test_the_second_reader_is_given_the_page_once_document_ai_has_it(client, two
     assert send(client, parent).status_code == 202
     assert two.looked == [(PNG, "image/png")] and two.sent[0][:2] == (PNG, "image/png")
     assert client.get(url(parent)).json()[0]["status"] == "reading"
+
+
+def one_reading_only(client, parent, shown, why_not):
+    """The form is open on the first reading, says why there is one, and can be confirmed."""
+    assert shown["status"] == "review"
+    assert shown["draft"]["second"] == {"by": "gemma4", "why_not": why_not, "also": []}
+    assert all("check" not in row for row in shown["draft"]["medicines"])
+    assert confirm(client, parent, shown, medicines=[CONFIRMED]).status_code == 200
+
+
+async def saved_rows() -> list[dict]:
+    return (await database.execute(database.table("prescriptions").select("*"))).data
+
+
+def test_the_page_is_saved_before_the_second_reader_is_asked(client, two, parent, monkeypatch):
+    """What Document AI was paid to read is not lost by anything that happens afterwards."""
+    while_reading = []
+
+    async def look(document, media_type):
+        (row,) = await saved_rows()
+        while_reading.append((row["status"], row["job_id"], row["second_reading"]["why_not"]))
+        return second_reader.Reading("gemma4", medicines=SECOND)
+
+    monkeypatch.setattr(second_reader, "read", look)
+    shown = read(client, parent)
+    assert while_reading == [("reading", "job-1", "waiting")]
+    assert shown["draft"]["medicines"][1]["check"] == "differ"  # and what it saw was kept
+
+
+def test_the_upload_is_answered_before_the_second_reader_is_asked(client, two, parent, monkeypatch):
+    events = []
+
+    async def look(document, media_type):
+        events.append("second reader asked")
+        return second_reader.Reading("gemma4", medicines=SECOND)
+
+    async def noting(scope, receive, send):
+        async def noted(message):
+            if message["type"] == "http.response.body" and not message.get("more_body"):
+                events.append("upload answered")
+            await send(message)
+
+        await app(scope, receive, noted)
+
+    monkeypatch.setattr(second_reader, "read", look)
+    assert send(TestClient(noting, headers=client.headers), parent).status_code == 202
+    assert events == ["upload answered", "second reader asked"]
+
+
+def test_a_restart_between_the_two_leaves_one_reading_to_confirm(client, two, parent, monkeypatch):
+    async def never_ran(row_id, document, form):
+        pass  # the server stopped here
+
+    monkeypatch.setattr(prescriptions, "_read_again", never_ran)
+    sent = send(client, parent).json()
+    asked = []
+    check = document_ai.check
+
+    async def noted(job_id):
+        asked.append(job_id)
+        return await check(job_id)
+
+    monkeypatch.setattr(document_ai, "check", noted)
+    waiting = client.get(url(parent, f"/{sent['id']}")).json()
+    assert (waiting["status"], waiting["draft"], asked) == ("reading", None, [])
+    later = utc_now() + timedelta(seconds=second_reader.TIMEOUT_SECONDS + prescriptions.SAVE_SECONDS + 1)
+    monkeypatch.setattr(prescriptions, "utc_now", lambda: later)
+    one_reading_only(client, parent, client.get(url(parent, f"/{sent['id']}")).json(), "late")
+
+
+def test_a_second_reading_that_comes_too_late_changes_nothing(client, two, parent, monkeypatch):
+    held = []
+
+    async def hold(row_id, document, form):
+        held.append((row_id, document, form))
+
+    again = prescriptions._read_again
+    monkeypatch.setattr(prescriptions, "_read_again", hold)
+    sent = send(client, parent).json()
+    monkeypatch.setattr(prescriptions, "utc_now", lambda: utc_now() + timedelta(minutes=1))
+    shown = client.get(url(parent, f"/{sent['id']}")).json()
+    assert shown["draft"]["second"]["why_not"] == "late"
+    asyncio.run(again(*held[0]))
+    assert client.get(url(parent, f"/{sent['id']}")).json() == shown
+
+
+@pytest.mark.parametrize("error", [ZeroDivisionError, RecursionError, KeyError])
+def test_an_error_in_the_rules_never_leaves_a_page_being_read(client, two, parent, monkeypatch, error):
+    def broken(first, second):
+        raise error("in the rules")
+
+    monkeypatch.setattr(comparison, "compare", broken)
+    one_reading_only(client, parent, read(client, parent), "failed")

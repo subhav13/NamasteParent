@@ -122,7 +122,7 @@ export function Medicines({ parentId, parentName, timeZone, care, onChanged }: P
               </Disclosure>
             )}
 
-            {document.status === "reading" && <Loading label="Reading the page. This usually takes a few seconds…" />}
+            {document.status === "reading" && <Loading label="Reading the page. This can take half a minute…" />}
             {document.status === "failed" && (
               <ErrorNote message="We could not read this. Try a sharper, straight photo in good light." />
             )}

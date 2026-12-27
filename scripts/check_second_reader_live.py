@@ -5,15 +5,16 @@
     backend/.venv/bin/python scripts/check_second_reader_live.py               # the pages, printed
     backend/.venv/bin/python scripts/check_second_reader_live.py --save-demo   # and keep the sample
 
-It uses SARVAM_API_KEY from the environment or .env. Every page is invented and says SAMPLE. Each
+It uses SARVAM_API_KEY from the environment or .env. Every page is invented and says SAMPLE. One of
+them is the printed page saved on its side with a note of how to turn it, as a phone saves a photo. Each
 is sent the way the app sends a second reading, to gemma4 and to glm5.3-flash, and what comes back is
 compared with what was written by the rules the dashboard uses. A model that takes over 20 seconds
 is reported as late, because that is what a family would see. The price is printed first, and
 nothing is sent until you type yes.
 
 `--save-demo` also sends the demo's own picture and writes what the configured model read into
-`frontend/src/lib/demo/second_reading.json`, in place of our example. Then run `npm test`, which
-counts that the exhibit still fits twenty seconds.
+`frontend/src/lib/demo/second_reading.json`. The demo shows it first, then our own example of a
+difference, which stays. Then run `npm test`, which counts that the exhibit still fits twenty seconds.
 """
 
 import argparse
@@ -39,7 +40,8 @@ from config import settings  # noqa: E402
 
 DEMO = rebuild_demo.SECOND
 DEMO_PICTURE = REPO / "frontend" / "public" / "demo" / "prescription.png"
-PAGES = ("printed", "table", "hindi", "handwritten", "blurred")
+DRAWN = ("printed", "table", "hindi", "handwritten", "blurred")
+PAGES = (*DRAWN, "sideways")
 PRINTED = ("printed", "table", "hindi")  # nine in ten of these have to be found
 # Rupees for a million tokens in and out, as published on 27 December 2026, before tax.
 PRICES = {"gemma4": (35.0, 90.0), "glm5.3-flash": (13.5, 45.0)}
@@ -66,7 +68,7 @@ def estimate(extra: int = 0) -> tuple[float, float]:
 def written(name: str) -> list[dict]:
     """What is on the page, tidied as a reading is."""
     fields = check_documents_live.FIELDS
-    rows = check_documents_live.DOCUMENTS[name][3]
+    rows = check_documents_live.DOCUMENTS["printed" if name == "sideways" else name][3]
     return [prescriptions.tidy_row("prescription", dict(zip(fields, row))) for row in rows]
 
 
@@ -74,11 +76,24 @@ def rows_of(looked: second_reader.Reading) -> list[dict]:
     return [row for read in looked.medicines or [] if (row := prescriptions.tidy_row("prescription", read))]
 
 
+def sideways(page: Path) -> Path:
+    """The page as a phone held upright often saves it: on its side, with a note to turn it back."""
+    from PIL import ExifTags, Image
+
+    note = Image.Exif()
+    note[ExifTags.Base.Orientation] = 6  # show it turned a quarter turn clockwise
+    saved = page.with_name("sideways.jpg")
+    with Image.open(page) as picture:
+        picture.convert("RGB").transpose(Image.Transpose.ROTATE_90).save(saved, quality=92, exif=note)
+    return saved
+
+
 async def read(model: str, path: Path) -> tuple[second_reader.Reading, float]:
     """One reading, made exactly as the app makes it."""
     settings.SARVAM_SECOND_READER_MODEL = model
     started = time.perf_counter()
-    looked = await second_reader.read(path.read_bytes(), "image/png")
+    form = "image/jpeg" if path.suffix == ".jpg" else "image/png"
+    looked = await second_reader.read(path.read_bytes(), form)
     return looked, time.perf_counter() - started
 
 
@@ -137,13 +152,14 @@ async def save(demo: Path, out: Path) -> bool:
         print(f"    no reading: {looked.why_not or 'no medicine'} ({seconds:.0f} s). Nothing was saved.")
         return False
     data = json.loads(rebuild_demo.DATA.read_text(encoding="utf-8"))
-    saved = {"by": model, "on": date.today().isoformat(), "medicines": looked.medicines}
+    saved = json.loads(demo.read_text(encoding="utf-8"))
+    saved["recorded"] = {"by": model, "on": date.today().isoformat(), "medicines": looked.medicines}
     demo.write_text(rebuild_demo.compared(data, saved), encoding="utf-8")
-    after = json.loads(demo.read_text(encoding="utf-8"))
+    after = json.loads(demo.read_text(encoding="utf-8"))["recorded"]
     differing = [row["name"] for row in after["compared"] if row["check"] != "same"] + after["also"]
     print(f"    {seconds:.0f} s. Lines to settle: {', '.join(differing) or 'none'}")
     print(
-        f"Saved to {demo}. Now: run `npm test`; take the line about our own example out of the README;\n"
+        f"Saved to {demo}. Now: run `npm test`; take out of the README that no second model has read it;\n"
         "and put today's date as `tried` for Token Factory in products.json and in the README's table."
     )
     return True
@@ -177,7 +193,8 @@ def main(argv: list[str] | None = None) -> int:
     if input("Type yes to spend them: ").strip().lower() != "yes":
         print("Nothing was sent.")
         return 0
-    drawn = check_documents_live.draw(list(PAGES), out, pictures=True)
+    drawn = check_documents_live.draw(list(DRAWN), out, pictures=True)
+    drawn["sideways"] = sideways(drawn["printed"])
     return asyncio.run(run(drawn, out, args.save_demo))
 
 

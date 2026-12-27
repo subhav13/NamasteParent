@@ -9,6 +9,7 @@ import { describe, it } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { THINGS } from "../components/demo/MoreThings";
+import { readings, TwoReadersExample, type Second } from "../components/demo/TwoReadersExample";
 
 /** The pace the story's two minutes are counted at. */
 const WORDS_A_MINUTE = 238;
@@ -21,14 +22,49 @@ const words = (markup: string) =>
     .split(/\s+/)
     .filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
 
+const seconds = (title: string, markup: string, sound: number) => {
+  const count = words(markup) + title.split(/\s+/).length;
+  const time = (count / WORDS_A_MINUTE) * 60 + sound;
+  console.log(`${title}: ${count} words, ${Math.round(time)} s`);
+  return time;
+};
+
 describe("the demo's short exhibits", () => {
   it("takes each at most twenty seconds", () => {
     assert.ok(THINGS.length > 0);
     for (const { title, sound, Exhibit } of THINGS) {
-      const count = words(renderToStaticMarkup(createElement(Exhibit))) + title.split(/\s+/).length;
-      const seconds = (count / WORDS_A_MINUTE) * 60 + sound;
-      console.log(`${title}: ${count} words, ${Math.round(seconds)} s`);
-      assert.ok(seconds <= 20, `"${title}" takes ${Math.round(seconds)} s`);
+      const time = seconds(title, renderToStaticMarkup(createElement(Exhibit)), sound);
+      assert.ok(time <= 20, `"${title}" takes ${Math.round(time)} s`);
     }
   });
+});
+
+/** What `check_second_reader_live.py --save-demo` may save, from the best reading to the worst. */
+const recorded = (check: "same" | "differ" | "only_first", also: string[] = []): Second => ({
+  by: "gemma4",
+  on: "2027-01-04",
+  also,
+  compared: readings.example.compared.map((row) => ({ ...row, check: row.name === "Amlodipine" ? check : "same" })),
+});
+
+describe("the two readers' exhibit, whatever a model reads", () => {
+  const cases: [string, Second | null, RegExp][] = [
+    ["nothing recorded yet", null, /Not tried live yet/],
+    ["every line the same", recorded("same"), /Gemma 4 read this page on 4 January 2027: every line the same\./],
+    ["a line that differs", recorded("differ"), /it differed on Amlodipine\./],
+    ["a line missed and one added", recorded("only_first", ["Telma"]), /it differed on 2 lines\./],
+    ["much added", recorded("differ", ["Telma AM", "Losar H", "Ecosprin AV"]), /it differed on 4 lines\./],
+  ];
+  for (const [what, model, says] of cases) {
+    it(`still asks for a choice, in twenty seconds: ${what}`, () => {
+      const markup = renderToStaticMarkup(createElement(TwoReadersExample, { recorded: model }));
+      const text = markup.replace(/<[^>]+>/g, "");
+      assert.match(text, says);
+      assert.match(text, /Our example, not a model/);
+      assert.match(text, /Confirm stays off until you choose\./);
+      assert.equal(markup.match(/type="radio"/g)?.length, 3);
+      assert.equal(/Not tried live yet/.test(text), model === null);
+      assert.ok(seconds("Two readers check a prescription", markup, 0) <= 20);
+    });
+  }
 });

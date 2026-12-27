@@ -4,6 +4,7 @@ What is not understood is left for the family to choose, and they confirm the re
 """
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, time
 
@@ -55,6 +56,11 @@ _DAYS = re.compile(r"(\d+)\s*(days?|d\b|weeks?|wks?|months?|दिन|हफ़?
 _MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
 
 
+def western_digits(text: str | None) -> str:
+    """The same words with every script's digits as 0 to 9: "१-०-१" is "1-0-1", and its "०" is nil."""
+    return "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in text or "")
+
+
 @dataclass
 class Timing:
     slots: list[str] = field(default_factory=list)
@@ -62,8 +68,8 @@ class Timing:
 
 
 def timing(frequency: str | None, food: str | None) -> Timing:
-    text = " ".join(f"{frequency or ''}".lower().split())
-    meal = f"{text} {(food or '').lower()}"
+    text = " ".join(western_digits(frequency).lower().split())
+    meal = f"{text} {western_digits(food).lower()}"
     if _NEEDED.search(text):
         return Timing(note=AS_NEEDED)
     if _RARELY.search(text):
@@ -85,7 +91,7 @@ def timing(frequency: str | None, food: str | None) -> Timing:
 
 def days(duration: str | None) -> int | None:
     """How many days a course lasts, or None if that is not plainly said."""
-    found = _DAYS.search((duration or "").lower())
+    found = _DAYS.search(western_digits(duration).lower())
     if not found:
         return None
     unit = found[2][0]
@@ -96,7 +102,7 @@ def days(duration: str | None) -> int | None:
 
 def printed_date(text: str | None) -> date | None:
     """Indian documents print the day first. A date that is not plain is left to the family."""
-    text = (text or "").strip().lower()
+    text = western_digits(text).strip().lower()
     try:
         if found := re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})", text):
             return date(int(found[1]), int(found[2]), int(found[3]))

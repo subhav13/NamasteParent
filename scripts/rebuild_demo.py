@@ -17,8 +17,9 @@ The parent's words behind each worry are line numbers: `evidence` in a call's no
 `evidence_by` saying who chose them, "hand" or the model that was asked. The check is that every
 worry has one and that each is a line the parent said.
 
-The second reading of the sample prescription (`second_reading.json`) is compared with the first
-one here, by the rules the server compares with: what the dashboard shows as a difference is one.
+The second readings of the sample prescription (`second_reading.json`: a model's, once one is
+recorded, and our own example) are compared with the first one here, by the rules the server
+compares with: what the dashboard shows as a difference is one.
 
 A recording made before the app kept the answer about each dose can have it added by hand:
 `medicine_answers` with `marked_by_hand` saying why. The dashboard labels such a call.
@@ -232,11 +233,17 @@ def quote_problems(person: dict) -> list[str]:
 
 
 def compared(data: dict, saved: dict) -> str:
-    """The sample prescription's second reading, with what comparing it with the first gives."""
+    """The sample prescription's second readings, with what comparing each with the first gives."""
     document = next(p["document"] for p in data["people"] if p.get("document"))
-    looked = {"by": saved["by"], "why_not": None, "medicines": saved["medicines"]}
-    draft = prescriptions.with_second(document["draft"], looked)
-    saved = saved | {"compared": draft["medicines"], "also": draft["second"]["also"]}
+
+    def with_comparison(reading: dict) -> dict:
+        looked = {"by": reading["by"], "why_not": None, "medicines": reading["medicines"]}
+        draft = prescriptions.with_second(document["draft"], looked)
+        if draft["second"]["why_not"]:
+            raise ValueError(f"the reading by {reading['by']} could not be compared")
+        return reading | {"compared": draft["medicines"], "also": draft["second"]["also"]}
+
+    saved = {key: with_comparison(reading) if reading else None for key, reading in saved.items()}
     return json.dumps(saved, ensure_ascii=False, indent=1) + "\n"
 
 

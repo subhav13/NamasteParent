@@ -10,7 +10,7 @@ import uuid
 from datetime import date, timedelta
 from typing import Any
 
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException
 from pypdf import PdfReader
 
 from app import database
@@ -29,6 +29,9 @@ MAX_TEXT = 120
 UNSURE_BELOW = 0.6
 # Sarvam takes seconds. After this, something is wrong and the family should try again.
 GIVE_UP_AFTER = timedelta(minutes=15)
+# What the form allows the second reader beyond its own time limit, to save what it saw. After
+# both, the form opens with one reading: the server may have restarted in between.
+SAVE_SECONDS = 5
 
 WRONG_TYPE = "Please choose a PDF, a JPEG or a PNG."
 TOO_LARGE = "This file is too large. The limit is 10 MB."
@@ -76,8 +79,19 @@ async def _pages(document: bytes, kind: str) -> int:
     return pages
 
 
-async def submit(user_id: str, parent_id: str, kind: str, language: str, document: bytes) -> dict:
-    """Send a document to be read. Everything that can be refused is refused before it is sent."""
+async def submit(
+    user_id: str,
+    parent_id: str,
+    kind: str,
+    language: str,
+    document: bytes,
+    later: BackgroundTasks,
+) -> dict:
+    """Send a document to be read. Everything that can be refused is refused before it is sent.
+
+    The document is saved, and the upload answered, as soon as Document AI has taken it: that read
+    is paid for, and nothing after it may lose it. A second reading is added `later`.
+    """
     if len(document) > MAX_BYTES:
         raise HTTPException(status_code=413, detail=TOO_LARGE)
     form = media_type(document)
@@ -102,11 +116,8 @@ async def submit(user_id: str, parent_id: str, kind: str, language: str, documen
     except document_ai.DocumentFailed as e:
         await _give_back(user_id, pages)
         raise HTTPException(status_code=503, detail=str(e)) from e
-    # The page is not kept, so a second reading is made now or never. Only of a page that Document
-    # AI took: that one has counted against the day, so the second readings are limited with it.
-    looked = None
-    if kind == "prescription" and settings.SECOND_READER:
-        looked = (await second_reader.read(document, form)).kept()
+    second = kind == "prescription" and settings.SECOND_READER
+    waiting = second_reader.Reading(settings.SARVAM_SECOND_READER_MODEL, why_not=second_reader.WAITING)
     saved = await database.with_retries(
         lambda: database.execute(
             database.table("prescriptions").upsert(
@@ -116,13 +127,38 @@ async def submit(user_id: str, parent_id: str, kind: str, language: str, documen
                     "kind": kind,
                     "status": "reading",
                     "job_id": job_id,
-                    "second_reading": looked,
+                    "second_reading": waiting.kept() if second else None,
                 },
                 "id",
             )
         )
     )
+    # Only of a page that Document AI took: that one has counted against the day, so the second
+    # readings are limited with it. The page is not kept, so it is read now or never.
+    if second:
+        later.add_task(_read_again, row_id, document, form)
     return present(saved.data[0], [])
+
+
+async def _read_again(row_id: str, document: bytes, form: str) -> None:
+    """The second reading, saved beside the first while the document is still being read."""
+    looked = (await second_reader.read(document, form)).kept()
+    try:
+        await database.execute(
+            database.table("prescriptions")
+            .update({"second_reading": looked})
+            .eq("id", row_id)
+            .eq("status", "reading")
+        )
+    except database.DatabaseError as e:  # the form opens with one reading once its wait is over
+        logger.warning(f"[Documents] A second reading was not saved (database code {e.code}).")
+
+
+def _waiting_for_second(row: dict) -> bool:
+    if (row.get("second_reading") or {}).get("why_not") != second_reader.WAITING:
+        return False
+    allowed = timedelta(seconds=second_reader.TIMEOUT_SECONDS + SAVE_SECONDS)
+    return utc_now() - parse_iso(row["created_at"]) <= allowed
 
 
 async def _give_back(user_id: str, pages: int) -> None:
@@ -163,14 +199,25 @@ def tidy_row(kind: str, read: object) -> dict[str, Any] | None:
 
 
 def with_second(draft: dict[str, Any], looked: dict[str, Any] | None) -> dict[str, Any]:
-    """The draft with what the second reader made of each line, or why it did not read the page."""
+    """The draft with what the second reader made of each line, or why it did not read the page.
+
+    It never raises. The first reading is saved with it, and an error here would leave the document
+    "being read" for ever.
+    """
     if not looked:
         return draft
-    second = {"by": looked["by"], "why_not": looked["why_not"], "also": []}
+    why_not = looked["why_not"]
+    if why_not == second_reader.WAITING:  # its time is over
+        why_not = second_reader.LATE
+    second = {"by": looked["by"], "why_not": why_not, "also": []}
     if looked["medicines"] is None:
         return draft | {"second": second}
-    rows = [row for read in looked["medicines"] if (row := tidy_row("prescription", read))]
-    medicines, also = comparison.compare(draft["medicines"], rows)
+    try:
+        rows = [row for read in looked["medicines"] if (row := tidy_row("prescription", read))]
+        medicines, also = comparison.compare(draft["medicines"], rows)
+    except Exception as e:  # our own rules failing must not cost the family the first reading
+        logger.error(f"[Documents] Two readings could not be compared ({type(e).__name__}).")
+        return draft | {"second": second | {"why_not": second_reader.FAILED}}
     return draft | {"medicines": medicines, "second": second | {"also": also}}
 
 
@@ -227,7 +274,7 @@ async def _finish(row: dict, updates: dict) -> dict:
 async def progress(parent_id: str, prescription_id: str) -> dict:
     """The document. While it is being read, this asks Sarvam once and saves what it says."""
     row = await _owned(parent_id, prescription_id)
-    if row["status"] == "reading":
+    if row["status"] == "reading" and not _waiting_for_second(row):
         try:
             reading = await document_ai.check(row["job_id"])
         except document_ai.DocumentFailed:

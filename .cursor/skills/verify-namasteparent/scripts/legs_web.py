@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 import jwt
+from PIL import ExifTags, Image
 from pypdf import PdfWriter
 
 import browsers
@@ -1738,6 +1739,16 @@ def documents_url(parent: dict, rest: str = "") -> str:
     return f"/api/parents/{parent['id']}/prescriptions{rest}"
 
 
+def settled(api: Api, path: str, headers: dict, seconds: float = 15) -> dict:
+    """The document once it is no longer being read, asked for as the dashboard asks."""
+    deadline = time.monotonic() + seconds
+    while (document := api.call("GET", path, headers=headers).json())["status"] == "reading":
+        if time.monotonic() > deadline:
+            break
+        time.sleep(0.25)
+    return document
+
+
 def send_document(api: Api, headers: dict, parent: dict, page: bytes = PNG) -> httpx.Response:
     return api.call("POST", documents_url(parent, "?kind=prescription"), content=page, headers=headers)
 
@@ -1761,7 +1772,7 @@ def prescriptions(run, api):
                      (202, "reading", 1))
         path = documents_url(parent, f"/{made.json()['id']}")
         record.equal("still being read", api.call("GET", path, headers=auth).json()["status"], "reading")
-        draft = api.call("GET", path, headers=auth).json()
+        draft = settled(api, path, auth)
         record.equal("then ready to check", draft["status"], "review")
         first, second, third = draft["draft"]["medicines"]
         record.equal("1-0-1 after food is worked out", first["slots"], ["after_breakfast", "after_dinner"])
@@ -1807,9 +1818,7 @@ def prescriptions(run, api):
         record.equal("and costs nothing of the day's allowance", (used(), sent()), before)
         api.control("document-answer", {"status": 200, "job": "failed"})
         bad = documents_url(parent, f"/{send_document(api, auth, parent).json()['id']}")
-        api.call("GET", bad, headers=auth)
-        record.equal("a page that cannot be read ends as failed",
-                     api.call("GET", bad, headers=auth).json()["status"], "failed")
+        record.equal("a page that cannot be read ends as failed", settled(api, bad, auth)["status"], "failed")
         before = sent()
         api.control("settings", {"MAX_DAILY_DOCUMENT_PAGES_PER_USER": used() + 1})
         record.equal("over the daily pages is refused",
@@ -1952,8 +1961,7 @@ def second_reader(run, api):
         def read(page: bytes = PNG, kind: str = "prescription") -> tuple[str, dict]:
             made = api.call("POST", documents_url(parent, f"?kind={kind}"), content=page, headers=auth)
             path = documents_url(parent, f"/{made.json()['id']}")
-            api.call("GET", path, headers=auth)  # Document AI is still at work the first time
-            return path, api.call("GET", path, headers=auth).json().get("draft") or {}
+            return path, settled(api, path, auth).get("draft") or {}
 
         def checks(draft: dict) -> list:
             return [row.get("check") for row in draft.get("medicines", [])]
@@ -2014,8 +2022,33 @@ def second_reader(run, api):
         path, draft = read()
         record.equal("B6 is never paired with B12",
                      (checks(draft), draft["second"]["also"]), (["only_first"], ["Vitamin B12"]))
+        line = lambda name, strength, frequency: {"name": name, "strength": strength, "frequency": frequency,
+                                                  "food": "", "duration": "30 days"}
+        api.control("document-answer", {"read": [
+            line("Metformin", "500 mg", "१-०-१"), line("Mixtard", "", "10 units before breakfast"),
+            line("Thyronorm", "25 mcg", "1-0-0"), line("Atorva", "10 mg", "1-2 tabs at night")]})
+        api.control("second-answer", {"rows": [
+            line("Metformin", "500mg", "1-0-1"), line("Mixtard", "", "40 units before breakfast"),
+            line("Thyronorm", "25 mgm", "1-0-0"), line("Atorva", "10 mg", "1 tab at night")]})
+        path, draft = read()
+        record.equal("a dose written in Hindi digits has its nil dose at no time",
+                     draft["medicines"][0]["slots"], ["after_breakfast", "after_dinner"])
+        record.equal("two readings that differ in how much or how strong are shown apart",
+                     [(row["check"], row.get("differs")) for row in draft["medicines"][:3]],
+                     [("same", None), ("differ", ["times"]), ("differ", ["strength"])])
+        record.equal("words the rules cannot read are not agreement",
+                     draft["medicines"][3].get("differs"), ["times"])
         api.control("document-answer", {"read": None})
         api.control("second-answer", {"rows": None})
+
+        note = Image.Exif()
+        note[ExifTags.Base.Orientation] = 6  # as a phone held upright saves it: on its side
+        photo = io.BytesIO()
+        Image.new("RGB", (60, 40), "white").save(photo, "JPEG", exif=note)
+        read(photo.getvalue())
+        with Image.open(io.BytesIO(base64.b64decode(api.state()["second_reads"][-1]["picture"]
+                                                    .partition(",")[2]))) as shown:
+            record.equal("a sideways photo is turned upright for the second reader", shown.size, (40, 60))
 
         before = sent()
         path, draft = read(pdf(1))
@@ -2053,6 +2086,36 @@ def second_reader(run, api):
             stored = b"".join(Path(file).read_bytes() for file in files)
             record.check("neither the page nor a copy of it is stored",
                          PAGE_MARK not in stored and base64.b64encode(PNG) not in stored)
+
+        api.control("document-answer", {"status": 200})
+
+        def upload_to_a_slow_second_reader() -> tuple[str, dict, float]:
+            api.control("second-answer", {"delay": 2.5})
+            started = time.monotonic()
+            made = send_document(api, auth, parent)
+            took = time.monotonic() - started
+            row = next(r for r in api.rows("prescriptions") if r["id"] == made.json()["id"])
+            return documents_url(parent, f"/{made.json()['id']}"), row, took
+
+        path, row, took = upload_to_a_slow_second_reader()
+        record.equal("the upload is answered, and the page saved, while the second reader is still at work",
+                     (took < 1.5, row["status"], "waiting" in json.dumps(row["second_reading"])),
+                     (True, "reading", True))
+        waiting = api.call("GET", path, headers=auth).json()
+        record.equal("the form waits for the second reader", (waiting["status"], waiting["draft"]),
+                     ("reading", None))
+        record.equal("and what it then saw is kept", checks(settled(api, path, auth)["draft"]), ["same"] * 3)
+
+        path, row, _ = upload_to_a_slow_second_reader()
+        api.control("restart")
+        time.sleep(1)
+        record.check("the server comes back", api.wait_until_up())
+        record.equal("a restart in those seconds loses no page",
+                     api.call("GET", path, headers=auth).json().get("status"), "reading")
+        after = settled(api, path, auth)
+        record.equal("and leaves one reading, which can be confirmed",
+                     (after["status"], ((after.get("draft") or {}).get("second") or {}).get("why_not"),
+                      confirm(path, kept).status_code), ("review", "late", 200))
         record.data["db_after"] = api.snapshot()
 
 
@@ -2068,6 +2131,8 @@ def two_readers_in_the_browser(run, api, ui):
         region.get_by_role("button", name="Medicines", exact=True).click()
         form = region.get_by_role("form", name="Read a document")
         ui.sees(record, "says that a photo is read twice, before it is chosen", form.get_by_text("read twice"))
+        ui.sees(record, "and that nobody knows how long the second copy is kept",
+                form.get_by_text("we do not know how long Sarvam keeps that copy"))
         photo = form.get_by_label("Photo or PDF")
         photo.set_input_files({"name": "x.png", "mimeType": "image/png", "buffer": PNG})
         form.get_by_role("button", name="Read it").click()

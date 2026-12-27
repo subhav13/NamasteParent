@@ -19,8 +19,9 @@ def test_what_the_demo_shows_matches_the_code(script):
 
 
 def test_the_readme_says_who_wrote_the_demos_second_reading():
-    """It is our example until a model has read the picture, and no longer after."""
+    """Only our example is shown until a model has read the picture."""
     repository = SCRIPTS.parent
     saved = json.loads((repository / "frontend/src/lib/demo/second_reading.json").read_text(encoding="utf-8"))
     readme = " ".join((repository / "README.md").read_text(encoding="utf-8").split())
-    assert ("no second model has read it" in readme) == (saved["by"] == "hand")
+    assert ("no second model has read it" in readme) == (saved["recorded"] is None)
+    assert saved["example"]["by"] == "hand"  # ours stays: it is what always has a choice to make

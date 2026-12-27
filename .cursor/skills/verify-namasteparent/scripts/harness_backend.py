@@ -455,7 +455,8 @@ async def sarvam_document(request: Request) -> JSONResponse:
 @app.get("/__verify__/sarvam/document/job/{job_id}/{what}")
 async def sarvam_document_job(job_id: str, what: str) -> dict:
     """Still running the first time it is asked, as it nearly always is."""
-    job = next(d for d in DOCUMENTS if d["job_id"] == job_id)
+    # Sarvam remembers a job through a restart of the app; a restarted stand-in is told it was asked.
+    job = next((d for d in DOCUMENTS if d["job_id"] == job_id), {"asked": 1})
     if what == "results":
         rows = DOCUMENT_ANSWER["read"]
         return {**READ, "result": {**READ["result"], "medicines": rows}} if rows else READ

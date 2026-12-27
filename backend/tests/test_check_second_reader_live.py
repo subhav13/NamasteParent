@@ -2,11 +2,13 @@
 until told to, and keeps the demo's second reading only when a model really gave one."""
 
 import importlib.util
+import io
 import json
 import shutil
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from app.services import second_reader
 from config import settings
@@ -41,15 +43,22 @@ def sarvam(monkeypatch, tmp_path):
         model = settings.SARVAM_SECOND_READER_MODEL
         name = "demo" if document == script.DEMO_PICTURE.read_bytes() else document.decode()
         sent.append((model, name))
-        assert media_type == "image/png"
+        assert media_type == ("image/jpeg" if name == "sideways" else "image/png")
         if state.why_not:
             return second_reader.Reading(model, why_not=state.why_not)
-        rows = state.demo_answer if name == "demo" else _rows(name)
+        rows = state.demo_answer if name == "demo" else _rows("printed" if name == "sideways" else name)
         return second_reader.Reading(model, medicines=rows)
 
     monkeypatch.setattr(settings, "SARVAM_API_KEY", "test-key")
     monkeypatch.setattr(settings, "SARVAM_SECOND_READER_MODEL", "gemma4")
+    def sideways(page):
+        assert page.read_bytes() == b"printed"
+        turned = page.with_name("sideways.jpg")
+        turned.write_bytes(b"sideways")
+        return turned
+
     monkeypatch.setattr(script.check_documents_live, "draw", draw)
+    monkeypatch.setattr(script, "sideways", sideways)
     monkeypatch.setattr(second_reader, "read", read)
     state.demo = tmp_path / "second_reading.json"
     shutil.copy(script.DEMO, state.demo)
@@ -60,6 +69,16 @@ def sarvam(monkeypatch, tmp_path):
 def run(monkeypatch, tmp_path, answer: str, *args: str) -> int:
     monkeypatch.setattr("builtins.input", lambda prompt: answer)
     return script.main([*args, "--out", str(tmp_path / "pages")])
+
+
+def test_the_sideways_page_is_one_the_app_turns_back(tmp_path):
+    page = tmp_path / "printed.png"
+    Image.new("RGB", (60, 40), "white").save(page)
+    turned = script.sideways(page)
+    with Image.open(turned) as saved:
+        assert saved.size == (40, 60)
+    with Image.open(io.BytesIO(second_reader.upright(turned.read_bytes(), "image/jpeg"))) as shown:
+        assert shown.size == (60, 40)
 
 
 def test_the_price_is_small_and_said_first(sarvam, monkeypatch, tmp_path, capsys):
@@ -96,12 +115,15 @@ def test_a_model_that_reads_nothing_fails_the_check_and_saves_nothing(sarvam, mo
 
 
 def test_save_demo_keeps_what_the_model_read_and_what_the_rules_make_of_it(sarvam, monkeypatch, tmp_path, capsys):
+    ours = json.loads(sarvam.demo.read_text(encoding="utf-8"))["example"]
     sarvam.demo_answer = [dict(row) for row in _rows("demo")]
     sarvam.demo_answer[2]["strength"] = "560 mg"
     assert run(monkeypatch, tmp_path, "yes", "--save-demo") == 0
     saved = json.loads(sarvam.demo.read_text(encoding="utf-8"))
-    assert saved["by"] == "gemma4" and saved["on"] and saved["medicines"] == sarvam.demo_answer
-    assert [row["check"] for row in saved["compared"]] == ["same", "same", "differ"]
-    assert saved["compared"][2]["other"]["strength"] == "560 mg" and saved["also"] == []
+    assert saved["example"] == ours  # our example, with its choice to make, is never written over
+    model = saved["recorded"]
+    assert model["by"] == "gemma4" and model["on"] and model["medicines"] == sarvam.demo_answer
+    assert [row["check"] for row in model["compared"]] == ["same", "same", "differ"]
+    assert model["compared"][2]["other"]["strength"] == "560 mg" and model["also"] == []
     assert "Lines to settle: Paracetamol" in capsys.readouterr().out
     assert sarvam.sent[-1] == ("gemma4", "demo")

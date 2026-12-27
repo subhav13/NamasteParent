@@ -196,9 +196,11 @@ handwriting font was read without a mistake, which says little about a real one.
   the English one click away. Any call can be read in another language.
 - **Medicines:** photograph a prescription. You check what was read, and the calls ask about those medicines by
   name, at the times you confirmed. Nothing you have not confirmed can reach a call. A photo is read twice, by
-  Document AI and by a second model that is not told what the first read (not yet tried live). Where they differ in
-  a name, a strength, the times or the number of days, both readings are shown with nothing chosen, and neither the
-  screen nor the server will confirm until you have answered. Two readers agreeing is not proof, so every line
+  Document AI and by a second model that is not told what the first read (not yet tried live, and how long Sarvam
+  keeps that copy is not known). The page is saved as soon as Document AI has it, so nothing the second reading does
+  can lose the first. Where the two differ in a name, a strength, the times or the number of days, or use words that
+  the comparison cannot read whole, both readings are shown with nothing chosen, and neither the screen nor the
+  server will confirm until you have answered. Two readers agreeing is not proof, so every line
   still needs comparing with the paper. The companion is told
   only to ask, never to say how much or what it is for, and to send anyone who missed one to their doctor.
 - A lab report is kept with its values as printed, with or without a next visit.

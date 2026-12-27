@@ -12,10 +12,12 @@ reading, and the screen says why there is only one. The photo and the answer are
 
 import asyncio
 import base64
+import io
 import json
 from dataclasses import dataclass
 
 import httpx
+from PIL import ExifTags, Image, ImageOps
 from pydantic import BaseModel, ValidationError
 
 from app.logger import logger
@@ -29,6 +31,7 @@ TIMEOUT_SECONDS = 20
 MAX_REQUEST_BYTES = 10_485_760
 MAX_TOKENS = 4096  # includes a thinking model's thinking
 MAX_ROWS = 40  # as for Document AI
+MAX_TURNED_PIXELS = 50_000_000  # a larger picture is not opened up in memory to be turned
 FIELDS = ("name", "strength", "frequency", "food", "duration")
 
 PROMPT = (
@@ -57,6 +60,8 @@ SCHEMA = {
 
 # Why there is only one reading. The family is told which.
 PDF, TOO_LARGE, LATE, FAILED = "pdf", "too_large", "late", "failed"
+# Kept with a document until the second reading is in. No family is shown it.
+WAITING = "waiting"
 
 
 class _Medicine(BaseModel):
@@ -98,6 +103,25 @@ class Reading:
         return {"by": self.by, "medicines": self.medicines, "why_not": self.why_not}
 
 
+def upright(document: bytes, media_type: str) -> bytes:
+    """The photo the right way up. A phone held upright usually saves a sideways picture and a note
+    of how to turn it. Document AI is asked to turn the page (`auto_orient`), so this reader gets it
+    turned too. A picture with no such note, or one that cannot be opened, is sent as it is.
+    """
+    try:
+        with Image.open(io.BytesIO(document)) as picture:
+            turned = picture.getexif().get(ExifTags.Base.Orientation, 1) != 1
+            if not turned or picture.width * picture.height > MAX_TURNED_PIXELS:
+                return document
+            out = io.BytesIO()
+            saved_as = "JPEG" if media_type == "image/jpeg" else "PNG"
+            ImageOps.exif_transpose(picture).save(out, saved_as, quality=92)
+        return out.getvalue()
+    except Exception as e:  # the reader may still make something of the picture as it is
+        logger.warning(f"[Second reader] The photo was not turned ({type(e).__name__}).")
+        return document
+
+
 def request_body(document: bytes, media_type: str, model: str) -> bytes:
     """The exact bytes sent: the fixed prompt, the photo, and the shape the answer must have."""
     picture = f"data:{media_type};base64,{base64.b64encode(document).decode()}"
@@ -129,7 +153,8 @@ async def read(document: bytes, media_type: str) -> Reading:
     if not media_type.startswith("image/"):
         return Reading(model, why_not=PDF)
     try:
-        body = request_body(document, media_type, model)
+        picture = await asyncio.to_thread(upright, document, media_type)
+        body = request_body(picture, media_type, model)
         if len(body) > MAX_REQUEST_BYTES:
             return Reading(model, why_not=TOO_LARGE)
         async with asyncio.timeout(TIMEOUT_SECONDS):

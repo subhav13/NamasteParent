@@ -3,12 +3,14 @@ way the answer can go. No request leaves the machine."""
 
 import asyncio
 import base64
+import io
 import json
 import re
 from pathlib import Path
 
 import httpx
 import pytest
+from PIL import ExifTags, Image
 
 from app.services import second_reader
 from config import settings
@@ -150,3 +152,43 @@ def test_neither_the_photo_nor_the_answer_is_logged(sarvam, monkeypatch):
         logger.remove(sink)
     picture = base64.b64encode(PNG).decode()
     assert lines and not any("Metformin" in line or picture in line for line in lines)
+
+
+def photo(media_type: str, orientation: int | None = None) -> bytes:
+    """A 60 by 40 picture with its left half black, saved as a phone would."""
+    picture = Image.new("RGB", (60, 40), "white")
+    picture.paste((0, 0, 0), (0, 0, 30, 40))
+    note = Image.Exif()
+    if orientation:
+        note[ExifTags.Base.Orientation] = orientation
+    out = io.BytesIO()
+    picture.save(out, "JPEG" if media_type == "image/jpeg" else "PNG", exif=note)
+    return out.getvalue()
+
+
+def sent_picture(sarvam) -> bytes:
+    url = json.loads(sarvam.asked[-1].content)["messages"][0]["content"][1]["image_url"]["url"]
+    return base64.b64decode(url.split(",", 1)[1])
+
+
+@pytest.mark.parametrize("media_type", ["image/jpeg", "image/png"])
+def test_a_sideways_photo_is_sent_upright(sarvam, media_type):
+    """As Document AI turns it: the note says a quarter turn clockwise, so the black half is on top."""
+    assert read(photo(media_type, orientation=6), media_type).medicines == MEDICINES
+    with Image.open(io.BytesIO(sent_picture(sarvam))) as sent:
+        assert sent.size == (40, 60) and ExifTags.Base.Orientation not in sent.getexif()
+        assert sum(sent.getpixel((20, 5))) < 100 and sum(sent.getpixel((20, 55))) > 600
+
+
+@pytest.mark.parametrize("orientation", [None, 1])
+def test_an_upright_photo_is_sent_byte_for_byte(sarvam, orientation):
+    original = photo("image/jpeg", orientation)
+    read(original, "image/jpeg")
+    assert sent_picture(sarvam) == original
+
+
+def test_a_photo_too_large_to_turn_in_memory_is_sent_as_it_is(sarvam, monkeypatch):
+    monkeypatch.setattr(second_reader, "MAX_TURNED_PIXELS", 100)
+    original = photo("image/jpeg", orientation=6)
+    read(original, "image/jpeg")
+    assert sent_picture(sarvam) == original
