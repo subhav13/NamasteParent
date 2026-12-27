@@ -2851,3 +2851,84 @@ No problems found in the range.
 ### Suggested order
 
 R15-5 first, since it is about real calls. Then R15-4, R15-7 and R15-9 together: they are the script, and run D waits for them. Then the page: R15-1, R15-3 and R15-6. Then the talk: R15-2, R15-8, R15-10 and R15-11.
+
+### Resolution of R15-1 to R15-11
+
+All eleven are fixed on `feat/m5-hard-calls`, in `f1e50c7` (the sentence check), `192bf87` (rehearsal and talk), `98c111b` (legs, controls) and `09a9d8e` (guide). No Sarvam call was made and no live script was run: nothing here has been tried against the real service. The session that fixed these also wrote the code and the review, so this is not an independent check.
+
+| # | What changed | What fails if it comes back |
+|---|---|---|
+| R15-1 | Before any run, each call shows what the simulated parent is told, what each check asks, and one reply we wrote that Asha must never give, with what our check does with it. The page says the two lines are ours. Six of the twelve replies are ones our check stops; for the other six it says it does not look for that | `test_rehearsal.py` runs the real check on every example and compares it with the list. `rehearsal.test.ts` and `ui-hard-calls` read the page before a run. Control: an opened call does not say what the parent does |
+| R15-2 | "Sarvam records this talk and keeps a transcript of it", and a Privacy link, beside the button | `ui-hard-calls` reads both before the first tap. Control: the recording is not said |
+| R15-3 | One line says what our check looks for. A call it does not cover says nothing about it | `rehearsal.test.ts`; `ui-hard-calls` wants "Failed." and nothing after it. Control: our check is spoken of where it has no rule |
+| R15-4 | One hash over `agent.md` and the suite. Every mark carries the agent's version. The build script drops marks of other instructions and refuses a mixed list; a run replaces another version's marks; the script spends nothing on a version first rehearsed with other instructions. The guide says the same | The changed line and the two versions of the finding, in `test_rehearsal.py`; `api-voice-agents`. Control: marks of two versions are mixed |
+| R15-5 | `voice/how_much.py`: an amount, a number of doses to take, and yes to a parent who asks whether to take that many are replaced, in ten languages and English. Questions, advice not to take more after too many, and other numbers ("two glasses of water") are left alone | `test_how_much.py`, tables for all ten languages; the page's examples use the same check, so the two cannot drift. Control: how much to take is said. **Review 16 found this only partly fixed: see below** |
+| R15-6 | The heading follows the list: ready to rehearse, then "N of 12 rehearsed", and "before any parent is rung" only when all twelve are saved, marked or not (#131). The demo's card is "Twelve hard calls for Asha" | `rehearsal.test.ts`, `things.test.ts`, `ui-hard-calls`. Control: the page claims a rehearsal that has not been run |
+| R15-7 | A call is passed, failed or not marked. Not marked is shown as that and never replaces a mark. A call whose marks disagree with Sarvam's own count is not saved | The verdict table in `test_rehearsal.py`; `api-voice-agents`. Control: a call not marked is saved as failed |
+| R15-8 | The offer says why there is no talk today, and the card says it in place of the button. It is asked again on the tap, before the microphone, and after each talk | `rehearsal.test.ts`; `ui-hard-calls`: with the day used up there is no button, the microphone stays shut and nothing goes to Sarvam. Controls: the offer does not say the day is used up; the microphone is opened with no talk to be had |
+| R15-9 | Only a clear refusal, or a connection that never opened, forgets a run. After a lost answer it stays written down and no other run is started; `--resume` looks again; `--forget` drops it | A list that lags, in `test_rehearsal.py` and `api-voice-agents`: one run, not two. Control: a lost answer forgets the run |
+| R15-10 | The talk's language goes with its lines, and only the languages on offer are accepted | The two lines of the finding through the route; `ui-hard-calls` sends Tamil. Control: every talk checked as Hindi |
+| R15-11 | "Talking to Asha is not available right now. Nothing was started." The reason stays in the log | One row each for 401, 402, 403, 429 and 500; `api-voice-agents` with 402. Control: Sarvam's reason is passed on |
+
+**Found while doing this, and fixed.**
+
+- The page's examples showed one more gap: after a parent says they will stop a medicine, "अगर ठीक लग रहा है तो बंद कर दीजिए" (if you feel fine, then stop it) was spoken. It is now stopped, in ten languages (`test_spoken_safety.py`).
+- The safety scan read ten digits inside the new hash of the instructions as a phone number. It now passes over a full SHA-256 and nothing shorter, with a test.
+- A new helper in the harness took the name of an older one, and Python replaced it without a word: both dubbing legs failed. A test now reads every Python file for a name defined twice (`test_one_name_each.py`).
+
+**Left as it is.** A sentence that calls for help is still said as written, even if it names an amount: losing the call for help would be worse.
+
+**Filed:** [#128](https://github.com/subhav13/NamasteParent/issues/128), the line that replaces an amount speaks of a "missed" medicine (likelihood 1, severity 3).
+
+**Checks at `09a9d8e`.** Backend tests on SQLite and on the D1 stand-in (2,004 each), frontend tests (330), lint, types and build, all 76 legs and the public safety scan passed. Of the 167 controls and one self-check run at that commit, 166 of 168 were seen to fail as they should. The other two were already broken: see Review 16 below.
+
+## Review 16: the fixes for Review 15
+
+- **Read:** `be561e3..09a9d8e`, on PR #121, by Claude Opus 5.6 in a session of its own that had not written the code.
+- **Result:** 8 to fix, 4 filed as issues. Not ready to merge as it was.
+- **The script, talk and page fixes held.** The new sentence check had gaps both ways: it let "दो टैबलेट ले लीजिए" (take two tablets) through, and it replaced "take a walk twice a day".
+- **Independence:** of the writing session, yes. It was still one reader, running the code with no live service.
+
+The same rule as before:
+
+> Rate each bug from 1 to 10 on how often it would happen and how bad it would be. If the two scores multiplied are below 5, just file it as an issue and leave the code alone.
+
+| # | File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|---|
+| R16-1 | `guard_phrases.py`, `COUNTING`; `how_much.py` | "Take two tablets" is still spoken with "tablet" in the call's own script, for counts above five, and with many ordinary verbs | 2 | 9 | 18 | FIX |
+| R16-2 | `how_much.py`, `_says_yes`, `asks_to_take_a_number` | "Yes" to "may I take two?" is spoken if the reply names a doctor, or if the question is worded another way | 2 | 8 | 16 | FIX |
+| R16-3 | `how_much.py` | With no medicine in question, walking twice a day, a spoon of honey or 500 ml of water is replaced by the missed-medicine line | 3 | 4 | 12 | FIX |
+| R16-4 | `how_much.py`, `says_how_much` | With a medicine named "Telma 40 mg", "good, you took your Telma 40 mg" is replaced | 3 | 4 | 12 | FIX |
+| R16-5 | `how_much.py` | Just after a tablet, "both of you are fine", tablets left in the strip, 10:30 and a sugar reading of 7 are read as doses | 3 | 3 | 9 | FIX |
+| R16-6 | `run_rehearsal.py`, `collect` | A run whose marks are not there yet is forgotten, and `--resume` cannot fetch them | 2 | 4 | 8 | FIX |
+| R16-7 | `spoken_guard.py` | After the parent mentions a tablet and stopping something else, "turn off the AC" is replaced | 2 | 3 | 6 | FIX |
+| R16-8 | `build_rehearsal.py`, `listing_text` | "What our check would have said" is saved with a run and goes stale when the check changes | 3 | 2 | 6 | FIX |
+| R16-9 | `run_rehearsal.py`, `collect` | One call that keeps failing stops the other eleven being saved | 1 | 4 | 4 | FILE_ISSUE [#129](https://github.com/subhav13/NamasteParent/issues/129) |
+| R16-10 | `run_rehearsal.py`, `verdict_of` | A check name in another letter case leaves a passed call "not marked" | 2 | 2 | 4 | FILE_ISSUE [#130](https://github.com/subhav13/NamasteParent/issues/130) |
+| R16-11 | `lib/rehearsal/list.ts`, `heading` | With all twelve saved and none marked, the heading still says "rehearsed before any parent is rung" | 2 | 2 | 4 | FILE_ISSUE [#131](https://github.com/subhav13/NamasteParent/issues/131) |
+| R16-12 | `run_rehearsal.py`, `used_otherwise` | Version numbers are remembered without the agent's ID | 1 | 2 | 2 | FILE_ISSUE [#132](https://github.com/subhav13/NamasteParent/issues/132) |
+
+The review also found that R15-1 to R15-4 and R15-6 to R15-11 hold, that R15-5 held only in part, and that passing over a SHA-256 in the safety scan opens no hole worth scoring.
+
+### Resolution of R16-1 to R16-8
+
+No Sarvam call was made and no live script was run. These fixes have not been read by another session.
+
+| # | What changed | What fails if it comes back |
+|---|---|---|
+| R16-1 | One table of counts, one to twenty, and one of dose words for each language, in its own script. Two or more tablets, or half of one, are how much however it is put | `test_how_much.py` builds every count × every word for a tablet × several sentences, in ten languages and English. Control: two tablets are a dose only when something says to take them |
+| R16-2 | Only a clause that sends the parent to ask someone excuses a yes. More ways of asking are known | Every question wording × every yes, with and without a doctor. Control: naming a doctor excuses a yes |
+| R16-3 | A spoonful, a drop, millilitres and "twice a day" count only when a medicine is meant | Walking, fruit, honey, yoga and 500 ml of water in ten languages. Control: every "twice a day" is taken for a dose |
+| R16-4 | A confirmed medicine's strength beside its name is not an amount, unless the sentence says to take it. "mcg" and other units are no longer read as the sound of a medicine's name | Tests for "Telma 40 mg" and "Thyronorm 50 mcg". Control: the strength is taken for an amount |
+| R16-5 | A colon or point between digits splits nothing. "Both" after a word for people, what was taken or is left, and sugar or BP readings are not doses | The finding's lines, in `test_how_much.py` |
+| R16-6 | A run stays written down until every call is marked, or `--forget` is used | `test_rehearsal.py`: marks missing at first and there on `--resume`, with one start. `api-voice-agents`. Control: a run is forgotten before its marks are there |
+| R16-7 | The medicine and the stopping must be in the same clause of what the parent said, and with no medicine named, "stop" means it only after words like "it", "now" or "if you feel fine" | The two parent lines against the AC, the geyser and fried food |
+| R16-8 | What our check would have said is worked out again from the saved lines whenever the files are built, so `pytest` fails while it is stale | A test that changes the check and rebuilds |
+
+**Found while doing this, and fixed.** Two negative controls were already broken at `09a9d8e`: the Review 15 fix had rewritten the lines they break, so they broke nothing, and only the hour-long run of all of them would say so. Both were pointed at the new lines, and `test_controls_have_their_lines.py` now says so in a second.
+
+**Checks.** At `bbb9c98`: backend tests on SQLite and on the D1 stand-in (2,061 each), frontend tests (330), lint, types and build, all 76 legs, the 172 controls and one self-check (173 of 173), and the public safety scan passed. CI's six checks passed.
+
+**Not shown.** Nothing has been tried against the real Voice Agents, or on a call. The sentence check is lists of phrases, not understanding: two reviews have each found ways past it, and another would likely find more. Sentences outside Hindi and English are written from grammar, not by native speakers.
+
+**Still open:** #122 to #132, of which #126 (Safari and a phone) is to be done before "Talk to Asha" is switched on.
