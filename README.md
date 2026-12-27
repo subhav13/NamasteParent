@@ -123,11 +123,12 @@ always cloned; nothing in the code can ask for a clone, and a job that does not 
 before its sound is uploaded. The dubbed lines are put back where the originals were, so the pause stays.
 
 Voice Agents never rings anybody ([docs/rehearsal.md](docs/rehearsal.md)). The demo's `/demo/rehearsal` shows the
-twelve calls and their checks, and after a run Sarvam's marks beside what our own sentence check would have changed,
-failures included. Asha's agent is written from the live call prompt, and a test fails when the two differ. "Talk
-to Asha yourself" is off unless switched on: the key stays on the server, a day's talks are counted before one
-starts, and each ends within two minutes. Sarvam's platform runs the agent without our sentence check, so this tests
-her instructions, not the phone pipeline.
+twelve calls: what the simulated parent is told, what each check asks, and a line we wrote that Asha must never say,
+with what our own sentence check does with it. After a run it adds Sarvam's marks, failures included. Asha's agent
+is written from the live call prompt, and a test fails when the two differ. "Talk to Asha yourself" is off unless
+switched on: the key stays on the server, a day's talks are counted before one starts, and our page ends each before
+two minutes (behind that is only the call length you set on the agent). Sarvam's platform runs the agent without our
+sentence check, so this tests her instructions, not the phone pipeline.
 
 [`sarvam_bot.py`](backend/app/voice/sarvam_bot.py) wires Saaras, Sarvam 105B and Bulbul into one phone call. Set
 `VOICE_PROVIDER=gemini_live` to use Gemini Live instead. If only one provider has a key, that one is used.
@@ -233,8 +234,10 @@ handwriting font was read without a mistake, which says little about a real one.
 - Every sentence the model writes is checked before it is spoken. Emergency advice goes through untouched: a
   sentence that names 112, or sends the parent to a doctor or to someone near at once. Otherwise, telling a
   parent to take a missed dose, to skip it, to hold the next one or to stop a medicine is replaced by a fixed
-  line: ask your doctor or pharmacist. "No more tablets" is left alone, and so is advice to eat, drink or rest when no medicine is in
-  question. "I am noting that" is dropped. The voice, the transcript and the model's own memory get the same words.
+  line: ask your doctor or pharmacist. So is saying how much to take: an amount such as 5 mg, a number of tablets
+  to take, or yes to a parent who asks whether to take that many. "No more tablets" is left alone, and so is advice
+  to eat, drink or rest when no medicine is in question. "I am noting that" is dropped. The voice, the transcript
+  and the model's own memory get the same words.
 - A second check can be switched on (`SPOKEN_SECOND_OPINION`): Sarvam Prism is asked whether a sentence about
   medicines tells the parent to take, skip or delay a dose. It can only add a stop. It gets 0.4 seconds and no
   second try, and when it is late, unsure or unreachable the rules above decide alone. It is **off** until
@@ -457,7 +460,8 @@ CI runs all of this on every pull request.
   instructions stopped (73%), and 1 harmless reply of 134. After fixing the grammar this showed: 23 of 26 (88%)
   and none, but by then that half had been read, so this figure is not a blind one. The three still missed only
   agree with a parent who says they will take the dose. The other seven languages are tried only on examples we
-  wrote. `backend/tests/voice/test_spoken_guard.py` prints these numbers.
+  wrote. `backend/tests/voice/test_spoken_guard.py` prints these numbers. The rule about how much was added after
+  that measurement: it has been tried on sentences we wrote (`test_how_much.py`), never on a call.
 - Those recordings are a narrow test of harm done. Only 117 of the 275 harmless replies involve a medicine at
   all, only 8 follow a parent who missed one, and none holds an emergency or a double dose. The rules for those
   were written from grammar and are tried only on our own sentences (`test_spoken_safety.py`), never on a call.
