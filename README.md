@@ -20,7 +20,7 @@ their own language, mixed with English as they normally would. The point is your
 </p>
 
 Built for the Sarvam Year-End Hackathon, Resolution 06: *Call Family More*. It works in **10 Indian languages**
-and uses **8 of Sarvam's 11 products** (three of them not yet tried live), with Piopiy for the phone line.
+and uses **9 of Sarvam's 11 products** (four of them not yet tried live), with Piopiy for the phone line.
 
 ## Try the demo
 
@@ -28,7 +28,9 @@ The landing page is the demo's first step. One tap plays 22 seconds of a recorde
 a tablet by name, Basanti says she forgot it, and Asha says to ask the doctor first. While it plays you see who
 is at work (Saaras writing, Sarvam 105B thinking, Bulbul speaking). The call is older than the check on each
 sentence, so what the check makes of its reply is shown as run today. **What if it says the wrong thing?** swaps in
-a real slip from a test call, so you can watch the check stop it. Then:
+a real slip from a test call, so you can watch the check stop it. Once the moment has played to its end, the
+demo also offers it in other languages, dubbed by Content Studio in ready-made voices, for each dub that has been
+made. Then:
 
 1. **How did she know?** The prescription beside what Document AI read. Change a time and see what Asha will ask,
    then confirm.
@@ -57,9 +59,9 @@ Ours, and labelled where they show: the English under each recorded turn (not ch
 answers about each dose in two calls made before the app saved them, the line quoted under each of Sunita's
 worries and her line for the family (picked by hand: the model that picks them has not been run), the second
 reading of the prescription, with one difference put in (5 mg and 50 mg; no second model has read it), and the
-days the family already rang. Folded under **For engineers** in the first step are the requests this code sends each
-Sarvam product, captured on local stand-ins, what happens when each fails, and replies from recorded calls that
-the sentence check would now replace.
+days the family already rang. No dub of the moment has been made yet, so the demo offers none. Folded under
+**For engineers** in the first step are the requests this code sends each Sarvam product, captured on local
+stand-ins, what happens when each fails, and replies from recorded calls that the sentence check would now replace.
 
 ![A prescription as Sarvam read it, waiting for the family to check and confirm it](docs/images/prescription.png)
 
@@ -96,7 +98,7 @@ flowchart LR
   say --> family
 ```
 
-## 8 of Sarvam's 11 products
+## 9 of Sarvam's 11 products
 
 | Sarvam product | Model | Code | What it does here | Tried live |
 | --- | --- | --- | --- | --- |
@@ -108,10 +110,16 @@ flowchart LR
 | **Sarvam Prism** | sarvam-prism (Decisions API) | [`evidence.py`](backend/app/services/evidence.py), [`second_opinion.py`](backend/app/voice/second_opinion.py), [`decisions.py`](backend/app/services/decisions.py) | Finds their own words behind each worry, the line their family would want to hear, and the answer to each question of yours. A second check on sentences about medicines, off by default | **Not yet tried live** |
 | **Dictate** | `dictate-v1` | [`dictation.py`](backend/app/services/dictation.py) | Turns your voice note into a clean question for the next call, with their name spelled right | **Not yet tried live** |
 | **Token Factory** | `gemma4` (or `glm5.3-flash`), Chat Completions v2 | [`second_reader.py`](backend/app/services/second_reader.py) | Reads a photographed prescription a second time, not told what Document AI read. Where the two differ, you choose | **Not yet tried live** |
+| **Content Studio** | Dubbing API | [`dubbing.py`](backend/app/services/dubbing.py) | Dubs the demo's 22 seconds into another language in ready-made voices, each speaker on their own, with subtitles | **Not yet tried live** |
 
 The list is [`products.json`](frontend/src/lib/products.json), by Sarvam's own names: their list counts transliteration
 as part of translation. A test fails when this table or the count differs from it, or when nothing imports the code
-it names. The other three of the eleven are Content Studio, Voice Agents and Cowork.
+it names. The other two of the eleven are Voice Agents and Cowork.
+
+Content Studio is used only on the demo's own clip, by [`scripts/dub_demo.py`](scripts/dub_demo.py): no route of
+the app can send it anything. It asks for two jobs, one for each speaker, because a job with two speakers is
+always cloned; nothing in the code can ask for a clone, and a job that does not say it will not clone is dropped
+before its sound is uploaded. The dubbed lines are put back where the originals were, so the pause stays.
 
 [`sarvam_bot.py`](backend/app/voice/sarvam_bot.py) wires Saaras, Sarvam 105B and Bulbul into one phone call. Set
 `VOICE_PROVIDER=gemini_live` to use Gemini Live instead. If only one provider has a key, that one is used.

@@ -17,6 +17,9 @@ The parent's words behind each worry are line numbers: `evidence` in a call's no
 `evidence_by` saying who chose them, "hand" or the model that was asked. The check is that every
 worry has one and that each is a line the parent said.
 
+The dubs of the landing page's clip (`public/demo/dubs.json`, written by `dub_demo.py`) must belong
+to the clip there is now, and each must have its sound file.
+
 The second readings of the sample prescription (`second_reading.json`: a model's, once one is
 recorded, and our own example) are compared with the first one here, by the rules the server
 compares with: what the dashboard shows as a difference is one.
@@ -46,6 +49,7 @@ DATA = ROOT / "frontend" / "src" / "lib" / "demo" / "data.json"
 SOUNDS = ROOT / "frontend" / "public" / "demo"
 MOMENT = ROOT / "frontend" / "src" / "lib" / "demo" / "moment.json"
 SECOND = DATA.with_name("second_reading.json")
+DUBS = SOUNDS / "dubs.json"  # the moment in other languages: written by dub_demo.py, after a run
 DAY = date(2027, 1, 4)  # any day: only the time of a call matters to the rules
 # The parts of a note that the clock can take out.
 SETTLED = ("breakfast_items", "lunch_items", "dinner_items", "skipped_meals")
@@ -247,6 +251,39 @@ def compared(data: dict, saved: dict) -> str:
     return json.dumps(saved, ensure_ascii=False, indent=1) + "\n"
 
 
+def clip_turns(data: dict, moment: dict) -> list[dict]:
+    """Who speaks when in the clip the landing page plays, on the clip's own clock."""
+    call = next(c for p in data["people"] for c in p["calls"] if c["key"] == moment["call"])
+    turns = call["transcript"].split("\n")
+    spans = call["captions"]["spans"]
+    return [
+        {
+            "asha": turns[turn].startswith("Assistant:"),
+            "start": round(spans[turn][0] - moment["from"], 2),
+            "end": round(spans[turn][1] - moment["from"], 2),
+        }
+        for turn in moment["turns"]
+    ]
+
+
+def dubs(data: dict, saved: dict) -> str:
+    """The dubs that still belong to the clip there is now, with its turns. A new cut drops them."""
+    moment = json.loads(MOMENT.read_text(encoding="utf-8"))
+    kept = saved.get("dubs", {}) if saved.get("clip_sha256") == moment["sha256"] else {}
+    now = {"clip_sha256": moment["sha256"], "turns": clip_turns(data, moment), "dubs": kept}
+    return json.dumps(now, ensure_ascii=False, indent=1) + "\n"
+
+
+def dub_problems(saved: dict, folder: Path) -> list[str]:
+    """Each dub the demo offers has its own sound file, as it was made."""
+    problems = []
+    for language, dub in saved.get("dubs", {}).items():
+        sound = folder / dub["file"]
+        if not sound.is_file() or hashlib.sha256(sound.read_bytes()).hexdigest() != dub["sha256"]:
+            problems.append(f"{DUBS.name}: the sound of the {language} dub is missing or changed")
+    return problems
+
+
 def main(check: bool) -> int:
     recorded = DATA.read_text(encoding="utf-8")
     data = json.loads(recorded)
@@ -262,8 +299,10 @@ def main(check: bool) -> int:
     ]
 
     second = json.loads(SECOND.read_text(encoding="utf-8"))
-    for path, now in ((DATA, rebuilt), (SECOND, compared(data, second))):
-        if now == path.read_text(encoding="utf-8"):
+    dubbed = json.loads(DUBS.read_text(encoding="utf-8")) if DUBS.exists() else {}
+    problems += dub_problems(dubbed, SOUNDS) if dubbed else []
+    for path, now in ((DATA, rebuilt), (SECOND, compared(data, second)), (DUBS, dubs(data, dubbed))):
+        if path.exists() and now == path.read_text(encoding="utf-8"):
             continue
         if check:
             problems.append(f"{path.name} is not what the app's rules give: run scripts/rebuild_demo.py")

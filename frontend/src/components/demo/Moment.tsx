@@ -3,9 +3,13 @@
 import { Pause, Play } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState, type ComponentType } from "react";
+import { offers } from "@/lib/demo/dubs";
 import moment from "@/lib/demo/moment.json";
+import { useDubs } from "@/lib/demo/useDubs";
+import { useHydrated } from "@/lib/useHydrated";
 import { ErrorNote } from "../ui/Feedback";
 import { styles } from "../ui/styles";
+import { Dubs } from "./Dubs";
 
 const SECONDS = Math.round(moment.to - moment.from);
 const NEXT = "How did she know?";
@@ -22,11 +26,16 @@ interface Props {
  */
 export function Moment({ intro, onward }: Props) {
   const audio = useRef<HTMLAudioElement>(null);
-  const [Inside, setInside] = useState<ComponentType<{ at: number; follow: boolean }> | null>(null);
+  const [Inside, setInside] = useState<ComponentType<{ at: number; follow: boolean; below: number }> | null>(null);
   /** Where in the recording of the whole call the visitor has got to. */
   const [at, setAt] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState("");
+  const [heard, setHeard] = useState(false);
+  const ready = useHydrated();
+  // The original is always first: the other languages are not even asked for until it has been heard to
+  // its end. This line is the only gate.
+  const choices = offers(useDubs(heard), moment.sha256);
 
   const started = at !== null;
   const over = started && at >= moment.to;
@@ -63,7 +72,7 @@ export function Moment({ intro, onward }: Props) {
   return (
     <section aria-label="The moment" className="space-y-3">
       <p className="text-base text-slate-700">{intro}</p>
-      <button type="button" className={`${started ? styles.secondary : styles.primary} w-full`} onClick={press}>
+      <button type="button" className={`${started ? styles.secondary : styles.primary} w-full`} disabled={!ready} onClick={press}>
         <Icon size={18} aria-hidden="true" /> {label}
       </button>
       <audio
@@ -77,21 +86,26 @@ export function Moment({ intro, onward }: Props) {
         onEnded={() => {
           setPlaying(false);
           setAt(moment.to);
+          setHeard(true);
         }}
         onError={() => without("The recording could not be loaded. The words are below.")}
       />
       {error && <ErrorNote message={error} />}
-      {started && Inside && <Inside at={at} follow={!error} />}
-      <div data-onward="" className="flex justify-center">
-        {typeof onward === "string" ? (
-          <Link href={onward} className={look}>
-            {NEXT}
-          </Link>
-        ) : (
-          <button type="button" className={look} onClick={onward}>
-            {NEXT}
-          </button>
-        )}
+      {started && Inside && <Inside at={at} follow={!error} below={choices.length} />}
+      {/* Where the eye is when the sound ends: under the note, above the way on. */}
+      <div data-onward="" className="space-y-3">
+        <Dubs offers={choices} />
+        <div className="flex justify-center">
+          {typeof onward === "string" ? (
+            <Link href={onward} className={look}>
+              {NEXT}
+            </Link>
+          ) : (
+            <button type="button" className={look} disabled={!ready} onClick={onward}>
+              {NEXT}
+            </button>
+          )}
+        </div>
       </div>
     </section>
   );

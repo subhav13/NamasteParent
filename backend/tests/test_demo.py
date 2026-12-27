@@ -18,6 +18,13 @@ def test_what_the_demo_shows_matches_the_code(script):
     assert ran.returncode == 0, ran.stderr or ran.stdout
 
 
+def test_the_readme_says_whether_the_moment_has_been_dubbed():
+    repository = SCRIPTS.parent
+    saved = json.loads((repository / "frontend/public/demo/dubs.json").read_text(encoding="utf-8"))
+    readme = " ".join((repository / "README.md").read_text(encoding="utf-8").split())
+    assert ("No dub of the moment has been made yet" in readme) == (not saved["dubs"])
+
+
 def test_the_readme_says_who_wrote_the_demos_second_reading():
     """Only our example is shown until a model has read the picture."""
     repository = SCRIPTS.parent

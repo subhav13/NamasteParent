@@ -1,0 +1,27 @@
+{
+ "read_on": "2026-12-27",
+ "sources": [
+  "https://docs.sarvam.ai/api-reference/creative-agents-dubbing/create-dub",
+  "https://docs.sarvam.ai/creative/api/dubbing/job-lifecycle",
+  "https://docs.sarvam.ai/creative/api/dubbing/how-to/choose-a-voice",
+  "https://docs.sarvam.ai/creative/api/dubbing/how-to/choose-export-formats",
+  "https://docs.sarvam.ai/creative/api/dubbing/how-to/specify-language-codes",
+  "https://docs.sarvam.ai/api/getting-started/pricing"
+ ],
+ "not_tried": "No request here has been sent with a key. The preset voices other than ishita are not named in the documentation.",
+ "url": "https://api.sarvam.ai/dubbing",
+ "key_header": "api-subscription-key",
+ "create_fields": ["src_lang", "target_langs", "export_options", "voice_cloning", "voice_id", "pace_preset", "num_speakers", "disable_watermark", "register", "editor_flow", "job_name"],
+ "target_langs": ["en-IN", "hi-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN", "mr-IN", "or-IN", "pa-IN", "ta-IN", "te-IN", "as-IN"],
+ "export_options": ["video", "audio", "srt"],
+ "pace_presets": ["slow", "moderate", "normal", "fast"],
+ "upload_headers": {"x-ms-blob-type": "BlockBlob"},
+ "job_statuses": ["not_started", "queued", "in_progress", "completed", "partial_failure", "failed", "deleted"],
+ "export_statuses": ["in_progress", "completed", "failed"],
+ "export_status_default_limit": 5,
+ "export_status_max_limit": 100,
+ "rupees_a_minute_for_each_language": 40,
+ "create_response": {"status": "success", "message": "Upload job created successfully", "data": {"job_id": "dub_0000", "upload_url": "https://upload.example/dub_0000?sig=x", "expires_in_hours": 24, "processing_started": false, "voice_cloning": false}},
+ "live_status_response": {"status": "success", "data": {"job_id": "dub_0000", "status": "in_progress", "current_step": "translate", "progress": 50, "export": null, "exports": null, "error_message": null}},
+ "export_entry": {"id": "a1", "target_language": "hi-IN", "export_type": "srt", "status": "completed", "is_stale": false, "download_url": "https://download.example/a1"}
+}

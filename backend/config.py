@@ -66,6 +66,8 @@ class Settings(BaseSettings):
     SECOND_READER: bool = True
     SARVAM_SECOND_READER_MODEL: Literal["gemma4", "glm5.3-flash"] = "gemma4"
     SARVAM_SECOND_READER_URL: str = "https://api.sarvam.ai/v2/chat/completions"
+    # Content Studio dubbing, used only by scripts/dub_demo.py on the demo's own clip.
+    SARVAM_DUBBING_URL: str = "https://api.sarvam.ai/dubbing"
 
     GEMINI_API_KEY: Optional[str] = None
     GEMINI_VOICE_MODEL: str = "models/gemini-3.1-flash-live-preview"

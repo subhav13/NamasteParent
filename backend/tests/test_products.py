@@ -60,3 +60,12 @@ def test_the_code_each_one_names_is_used():
             assert (REPOSITORY / code).is_file(), code
             module = code.removeprefix("backend/").removesuffix(".py").replace("/", ".")
             assert module in imported, f"{product['name']}: nothing imports {module}"
+
+
+def test_content_studio_is_marked_tried_exactly_when_the_demo_has_a_dub():
+    """A dub can only have come from the real service. So once one is committed, the landing page and the
+    README may no longer say "not yet tried live", and until then they must."""
+    saved = json.loads((REPOSITORY / "frontend/public/demo/dubs.json").read_text(encoding="utf-8"))
+    tried = next(product["tried"] for product in PRODUCTS if product["name"] == "Content Studio")
+    assert (tried is not None) == bool(saved["dubs"])
+    assert tried is None or re.fullmatch(r"\d{4}-\d\d-\d\d", tried)

@@ -280,14 +280,16 @@ def drive(names: list[str]) -> bool:
         ("api-languages", translation), ("api-translate", translation),
         ("api-prescriptions", documents), ("api-family-calls", status),
         ("api-note-evidence", status), ("api-dose-answers", documents),
-        ("api-speech", translation), ("api-questions", "ask-her"), ("api-second-reader", documents)], strict=True))
+        ("api-speech", translation), ("api-questions", "ask-her"), ("api-second-reader", documents),
+        ("api-dubbing", "judge-demo")], strict=True))
     ui_names = dict(zip(legs_web.UI_LEGS, [
         ("ui-dashboard-status", status), ("ui-dashboard-stale-status", status), ("ui-care-brief", status),
         ("ui-care-truth", status),
         ("ui-add-parent", family), ("ui-change-schedule", family), ("ui-check-in-now", family),
         ("ui-register-and-sign-in", accounts), ("ui-languages-and-translate", translation),
         ("ui-prescription", documents), ("ui-judge-demo", "judge-demo"), ("ui-no-server", "judge-demo"),
-        ("harness-quiet", "test-harness"), ("ui-ask-her", "ask-her"), ("ui-two-readers", documents)], strict=True))
+        ("harness-quiet", "test-harness"), ("ui-ask-her", "ask-her"), ("ui-two-readers", documents),
+        ("ui-dubbed-moment", "judge-demo"), ("ui-before-the-page-is-ready", accounts)], strict=True))
 
     known = {n for pair in (*api_names.values(), *ui_names.values()) for n in pair}
     known |= {"sarvam-voice-pipeline", "voice-round-trip", "voice-model-timeout-fallback",

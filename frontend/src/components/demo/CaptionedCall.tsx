@@ -4,6 +4,7 @@ import { Play } from "lucide-react";
 import { useRef, useState } from "react";
 import type { CaptionedRecording } from "@/lib/demo/captions";
 import { htmlLang } from "@/lib/translation";
+import { useHydrated } from "@/lib/useHydrated";
 import { ErrorNote } from "../ui/Feedback";
 import { Disclosure } from "../ui/Disclosure";
 import { styles } from "../ui/styles";
@@ -18,6 +19,7 @@ export function CaptionedCall({ callKey, label, compact = false }: { callKey: st
   const [current, setCurrent] = useState(0);
   const [started, setStarted] = useState(false);
   const [error, setError] = useState("");
+  const ready = useHydrated();
 
   function play(from?: number) {
     const player = audio.current!;
@@ -50,7 +52,7 @@ export function CaptionedCall({ callKey, label, compact = false }: { callKey: st
     // Compact, it is a button in a row of others until it is pressed.
     <div className={compact && !started ? "contents" : "w-full space-y-3"}>
       {!started && (
-        <button type="button" className={compact ? styles.beside : `${styles.primary} w-full`} onClick={start}>
+        <button type="button" className={compact ? styles.beside : `${styles.primary} w-full`} disabled={!ready} onClick={start}>
           <Play size={18} aria-hidden="true" /> {label}
         </button>
       )}

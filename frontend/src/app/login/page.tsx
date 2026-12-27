@@ -11,6 +11,7 @@ import { api } from "@/lib/api";
 import { demo } from "@/lib/demo/mode";
 import { HAS_SERVER, RUN_YOUR_OWN } from "@/lib/hosting";
 import { session } from "@/lib/session";
+import { useHydrated } from "@/lib/useHydrated";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -19,6 +20,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const ready = useHydrated();
 
   useEffect(() => {
     demo.stop(); // whoever comes here wants their own account
@@ -49,24 +51,27 @@ export default function LoginPage() {
             {creating ? "Create your account" : "Sign in"}
           </h1>
           {error && <ErrorNote message={error} />}
-          <form onSubmit={submit} className="space-y-4">
-            <Field label="Email">
-              {(control) => (
-                <input {...control} type="email" required autoComplete="email" className={styles.input} value={email} onChange={(event) => setEmail(event.target.value)} />
-              )}
-            </Field>
-            <Field label="Password" hint={creating ? "At least 8 characters." : undefined}>
-              {(control) => (
-                <input {...control} type="password" required minLength={creating ? 8 : undefined} maxLength={128} autoComplete={creating ? "new-password" : "current-password"} className={styles.input} value={password} onChange={(event) => setPassword(event.target.value)} />
-              )}
-            </Field>
-            <button type="submit" className={`${styles.primary} w-full`} disabled={busy}>
-              {busy ? "Please wait…" : creating ? "Create account" : "Sign in"}
+          {/* Nothing here can be filled in or sent until the page can answer it: see useHydrated. */}
+          <fieldset disabled={!ready} className="space-y-4">
+            <form onSubmit={submit} className="space-y-4">
+              <Field label="Email">
+                {(control) => (
+                  <input {...control} type="email" required autoComplete="email" className={styles.input} value={email} onChange={(event) => setEmail(event.target.value)} />
+                )}
+              </Field>
+              <Field label="Password" hint={creating ? "At least 8 characters." : undefined}>
+                {(control) => (
+                  <input {...control} type="password" required minLength={creating ? 8 : undefined} maxLength={128} autoComplete={creating ? "new-password" : "current-password"} className={styles.input} value={password} onChange={(event) => setPassword(event.target.value)} />
+                )}
+              </Field>
+              <button type="submit" className={`${styles.primary} w-full`} disabled={busy}>
+                {busy ? "Please wait…" : creating ? "Create account" : "Sign in"}
+              </button>
+            </form>
+            <button type="button" className={`${styles.quiet} w-full`} onClick={() => { setCreating(!creating); setError(""); }}>
+              {creating ? "I already have an account" : "Create a new account"}
             </button>
-          </form>
-          <button type="button" className={`${styles.quiet} w-full`} onClick={() => { setCreating(!creating); setError(""); }}>
-            {creating ? "I already have an account" : "Create a new account"}
-          </button>
+          </fieldset>
         </div>
       ) : (
         <div className={`${styles.card} space-y-4`}>

@@ -316,8 +316,8 @@ CONTROLS = [
      'className="hidden"', "what is folded shows an arrow"),
     ("the landing page's way round grows past the budget", "ui-judge-demo",
      "frontend/src/components/demo/Moment.tsx",
-     '<div data-onward="" className="flex justify-center">',
-     '{typeof onward === "string" && <p>{"and one more word ".repeat(15)}</p>}\n      <div data-onward="" className="flex justify-center">',
+     '<div data-onward="" className="space-y-3">',
+     '{typeof onward === "string" && <p>{"and one more word ".repeat(15)}</p>}\n      <div data-onward="" className="space-y-3">',
      "the story fits its two minutes, by the test CI runs"),
     ("the demo's clock stands before its call", "ui-judge-demo", "frontend/src/lib/demo/clock.ts",
      "return real > call ? real : new Date(call.getTime() + 60_000);", "return real;",
@@ -418,6 +418,61 @@ CONTROLS = [
     ("a sideways photo is sent as it is", "api-second-reader", f"{BACKEND}/services/second_reader.py",
      "        picture = await asyncio.to_thread(upright, document, media_type)", "        picture = document",
      "a sideways photo is turned upright for the second reader"),
+    ("a dubbing request allows cloning", "api-dubbing", f"{BACKEND}/services/dubbing.py",
+     '"voice_cloning": False,', '"voice_cloning": True,',
+     "every job asks for one speaker, a ready-made voice and no clone"),
+    ("a dubbing job that will clone is carried on with", "api-dubbing", f"{BACKEND}/services/dubbing.py",
+     'if data.get("voice_cloning") is not False:', "if False:",
+     "a job that says it will clone a voice is dropped before any sound is sent"),
+    ("another recording is accepted for dubbing", "api-dubbing", "scripts/dub_demo.py",
+     'if sha256(sound).hexdigest() != moment["sha256"]:', "if False:", "another file is refused, and nothing is sent"),
+    ("only the first five dubbed files are asked for", "api-dubbing", f"{BACKEND}/services/dubbing.py",
+     'params={"limit": EXPORT_LIMIT}', "params={}",
+     "more than the five files the API lists unless asked are all saved"),
+    ("the key is sent with the dubbed sound", "api-dubbing", f"{BACKEND}/services/dubbing.py",
+     '"x-ms-blob-type": "BlockBlob"},', '"x-ms-blob-type": "BlockBlob", "api-subscription-key": settings.SARVAM_API_KEY},',
+     "the key goes to the API and to no storage address"),
+    ("a dub is offered before the original has been heard", "ui-dubbed-moment",
+     "frontend/src/components/demo/Moment.tsx", "useDubs(heard)", "useDubs(true)",
+     "no other language is offered before the original has been heard to its end"),
+    ("the dubs sit above the call, out of sight when it ends", "ui-dubbed-moment",
+     "frontend/src/components/demo/Moment.tsx",
+     """      {started && Inside && <Inside at={at} follow={!error} below={choices.length} />}
+      {/* Where the eye is when the sound ends: under the note, above the way on. */}
+      <div data-onward="" className="space-y-3">
+        <Dubs offers={choices} />
+""",
+     """      <Dubs offers={choices} />
+      {started && Inside && <Inside at={at} follow={!error} below={choices.length} />}
+      <div data-onward="" className="space-y-3">
+""", "the note, the dubs and the way on are on screen when the sound ends"),
+    ("the page is not followed again when the dubs arrive", "ui-dubbed-moment", "frontend/src/lib/demo/follow.ts",
+     "[list, step, wanted, below]", "[list, step, wanted]",
+     "the note, the dubs and the way on are on screen when the sound ends"),
+    ("a dub cannot be paused", "ui-dubbed-moment", "frontend/src/components/demo/Dubs.tsx",
+     '    if (was === "playing") return player.pause();\n', "", "a second tap pauses the dub"),
+    ("one failed look loses a paid run", "api-dubbing", f"{BACKEND}/services/dubbing.py",
+     "except Transient:  # a look is tried again", "except ZeroDivisionError:",
+     "one failed look or download does not lose a paid job"),
+    ("resuming a run starts a job", "api-dubbing", "scripts/dub_demo.py",
+     """            if not _missing(folder, state["languages"], asha):
+                continue
+""",
+     """            if not _missing(folder, state["languages"], asha):
+                continue
+            await dubbing.start(client, job)
+""", "--resume never starts a job that never started"),
+    ("a dub is cut in a fixed place", "api-dubbing", "scripts/dub_demo.py",
+     "edges.append((start + end) // 2)", "edges.append(place.to + _samples(GAP) // 2)",
+     "a first line that runs long is heard whole, before her answer"),
+    ("sign-in can be pressed before the page can hear it", "ui-before-the-page-is-ready",
+     "frontend/src/app/login/page.tsx", "<fieldset disabled={!ready}", "<fieldset data-ready={ready}",
+     "nothing on the sign-in page can be pressed or filled in before its scripts arrive"),
+    ("Play can be pressed before the page can hear it", "ui-before-the-page-is-ready",
+     "frontend/src/components/demo/Moment.tsx", "disabled={!ready} onClick={press}", "data-ready={ready} onClick={press}",
+     "nothing on /demo can be pressed before its scripts arrive"),
+    ("a dub has no label", "ui-dubbed-moment", "frontend/src/components/demo/Dubs.tsx",
+     "Not Basanti&apos;s voice.", "", "the label says whose voice it is not"),
 ]
 
 
