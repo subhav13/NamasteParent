@@ -107,7 +107,7 @@ from app.db.query import COLUMNS, DatabaseError, Query, Statement, decode  # noq
 from app.security import passwords  # noqa: E402
 from app.services import auth_service, call_manager, local_scheduler, post_call  # noqa: E402
 from app.services import questions, second_reader, speech, summarize  # noqa: E402
-from app.voice import prompts  # noqa: E402
+from app.voice import bounded, prompts, spoken  # noqa: E402
 from app.services.sarvam_translate import MODES  # noqa: E402
 from config import settings  # noqa: E402
 from main import app  # noqa: E402
@@ -597,9 +597,11 @@ async def note(changes: dict = Body(...)) -> dict:
 
 @app.post("/__verify__/next-call/{parent_id}")
 async def next_call(parent_id: str) -> dict:
-    """What the next call to them would know and be told, loaded as the voice agent loads it."""
+    """What the next call to them would know, be told and ask, loaded as the voice agent loads it."""
     context = await voice_agent._load_parent_context(parent_id)
-    return {"context": context, "prompt": prompts.build_system_prompt(context)}
+    asks = [{"name": item.dose.name, "dose": item.dose.meal, "question": item.lines[0]}
+            for item in bounded.agenda(context, bounded.local_now(context)) if item.dose]
+    return {"context": context, "prompt": prompts.build_system_prompt(context), "asks": asks}
 
 
 @app.post("/__verify__/sarvam/decisions")
@@ -894,10 +896,17 @@ async def finalize(
     call_id: str = Body(...), parent: dict = Body(...), transcript: str = Body(...)
 ) -> dict:
     """End a call as the voice agent does once the line is closed, without waiting for it."""
+    lines = transcript.split("\n")
+    verified = []
+    if parent.get("reminders"):  # only a loaded context has doses to have asked about
+        # Every line of hers was sent by us and heard out.
+        said = [line.removeprefix("Assistant: ") for line in lines if line.startswith("Assistant: ")]
+        verified = bounded.verified(lines, bounded.agenda(parent, bounded.local_now(parent)),
+                                    spoken.for_parent(parent), said, ())
     task = asyncio.create_task(
         post_call.finalize_call(
             call_id, parent, transcript,
-            accepted_metrics={}, dynamic_reschedule=None, voicemail=False,
+            accepted_metrics={}, dynamic_reschedule=None, voicemail=False, verified=verified,
         )
     )
     FINISHING.add(task)

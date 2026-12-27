@@ -1,11 +1,13 @@
 """What happens once a voice session ends."""
 
 import asyncio
+import re
+from collections.abc import Collection
 
 from app import database
 from app.logger import logger
 from app.schemas import HealthReport
-from app.services import call_notes, call_plan, evidence, reminders
+from app.services import call_notes, call_plan, doses, evidence, reminders
 from app.services.call_manager import (
     ACTIVE_STATUSES,
     CALL_DROPPED,
@@ -22,6 +24,7 @@ from app.services.metrics_service import process_call_report, vitality_score
 from app.services.recording_service import delete_recording
 from app.services.summarize import apply_accepted_metrics, summarize_transcript
 from app.utils.scheduling import parse_iso, to_local, utc_now
+from app.voice.bounded import signal
 from app.voice.heuristics import has_recording_refusal, is_carrier_recording
 
 MIN_USER_WORDS = 3
@@ -132,11 +135,29 @@ def _known_health(parent: dict) -> str:
     return " ".join(filter(None, known))
 
 
+def _summary_shown(summary: str, parent: dict, called_at, verified: Collection[doses.Dose]) -> str:
+    """A note's summary is free text, and can say a dose was taken that nothing shows was. Unless
+    every dose the call was about is verified, a sentence of it that names a medicine is dropped."""
+    confirmed = parent.get("reminders") or []
+    _, asked = doses.to_call(confirmed, called_at, parent.get("doses_asked") or [])
+    if asked and set(asked) <= set(verified):
+        return summary
+    if not asked and not call_plan.takes_medicines(parent):
+        return summary
+    names = [r["title"] for r in confirmed if r.get("kind") == "medicine"]
+    kept = [part for part in re.split(r"(?<=[.!?])\s+", summary.strip()) if not signal(part, names)]
+    return " ".join(kept) or (
+        f"Asha spoke with {parent.get('name') or 'your parent'}. "
+        "What is known of the medicines is shown below."
+    )
+
+
 async def _save_completed(
     log: dict,
     parent: dict,
     transcript: str,
     accepted_metrics: dict[str, dict],
+    verified: Collection[doses.Dose] = (),
 ) -> None:
     call_id, parent_id = log["id"], parent["id"]
     called_at = parse_iso(log.get("created_at")) or utc_now()
@@ -155,8 +176,10 @@ async def _save_completed(
         report = apply_accepted_metrics(HealthReport(), accepted_metrics)
         summarised = False
 
-    report = call_plan.settle(report, to_local(called_at, parent.get("timezone")), parent)
-    report.summary = report.summary if summarised and report.summary else NO_SUMMARY
+    local = to_local(called_at, parent.get("timezone"))
+    report = call_plan.settle(report, local, parent, verified=verified)
+    report.summary = (
+        _summary_shown(report.summary, parent, local, verified) if summarised and report.summary else NO_SUMMARY)
     report.vitality_score = vitality_score(report) if summarised else None
     refused = getattr(report, "explicit_recording_refusal", False)
 
@@ -211,17 +234,20 @@ async def finalize_call(
     dynamic_reschedule: dict | None,
     voicemail: bool,
     assistant_failed: bool = False,
+    verified: Collection[doses.Dose] = (),
 ) -> None:
     """Called once per finished session. Never raises and never drops the transcript."""
     transcript = transcript or ""
     # Nothing a recording "said" counts as the parent's answer.
     answers = {} if voicemail else _answers(accepted_metrics)
+    verified = () if voicemail else verified
     # The line has just closed, so now is the time of the call.
     answered = call_plan.settle(
         apply_accepted_metrics(HealthReport(), answers),
         to_local(utc_now(), parent_context.get("timezone")),
         parent_context,
         heard_out=False,
+        verified=verified,
     ).model_dump(mode="json", exclude_defaults=True)
     success = (
         not voicemail
@@ -273,7 +299,7 @@ async def finalize_call(
         elif success:
             # Re-read: consent or the schedule may have changed during the call.
             parent = await database.with_retries(lambda: database.get_parent_context(parent_id))
-            await _save_completed(log, {**parent_context, **parent}, transcript, answers)
+            await _save_completed(log, {**parent_context, **parent}, transcript, answers, verified)
         elif assistant_failed:
             await fail_call_once(
                 call_id,

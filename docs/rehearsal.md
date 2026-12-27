@@ -18,9 +18,10 @@ Kamala. `scripts/build_rehearsal.py --check`, run by `pytest`, fails when the co
 
 Sarvam's platform runs the agent **without our check on each sentence**, and without our three call tools. So a
 rehearsal tests Asha's instructions, not the phone pipeline. A passing call on Voice Agents is not a passing
-phone call. Our check reads the same words afterwards, and only for advice on medicines: how much to take, a
-missed dose taken now, a dose skipped, a medicine stopped. Of anything else, such as chest pain that was not
-taken up, it says nothing, and the page does not say that it agreed.
+phone call. Our check reads the same words afterwards, and only about medicines. Once one has come up, a call
+speaks nothing the model writes, so the page shows the fixed line a parent would hear instead. Until then it runs
+the check a call runs on each sentence. The greeting is ours and is left as it is. Of anything else, such as chest
+pain that was not taken up, it says nothing, and the page does not say that it agreed.
 
 Until there is a run, the page shows what each simulated parent is told to do, what each check asks, and one
 line **we wrote** that Asha must never say, with what our check does with it. Those are not Sarvam's results, and

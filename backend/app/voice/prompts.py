@@ -1,11 +1,13 @@
 """What the companion says and how it behaves."""
 
+from dataclasses import replace
 from datetime import datetime
 
 import pytz
 
 from app.services.call_plan import plan_call
 from app.voice import spoken
+from app.voice.bounded import signal
 from app.voice.spoken import ASSISTANT_NAME
 
 
@@ -28,20 +30,52 @@ def _child_name(ctx: dict) -> str:
     return _clean(name, 40)
 
 
+def _medicine_titles(ctx: dict) -> list[str]:
+    return [r["title"] for r in ctx.get("reminders") or [] if r.get("kind") == "medicine"]
+
+
+def intro_line(ctx: dict) -> str:
+    """Who is calling and for whom: said at the start, and again if they ask who this is."""
+    lines, child = spoken.for_parent(ctx), _child_name(ctx)
+    on_behalf = lines.on_behalf.format(child=child) if child else lines.on_behalf_unnamed
+    return lines.intro.format(assistant=ASSISTANT_NAME, on_behalf=on_behalf)
+
+
 def build_greeting(ctx: dict) -> str:
     lines = spoken.for_parent(ctx)
-    name, child = _clean(ctx.get("name"), 40), _child_name(ctx)
+    name = _clean(ctx.get("name"), 40)
     hello = lines.hello.format(name=name) if name else lines.hello_unnamed
-    on_behalf = lines.on_behalf.format(child=child) if child else lines.on_behalf_unnamed
-    intro = lines.intro.format(assistant=ASSISTANT_NAME, on_behalf=on_behalf)
+    intro = intro_line(ctx)
     notice = f" {lines.recording}" if ctx.get("allow_audio_recording") is True else ""
     return f"{hello} {intro}{notice} {lines.how_are_you}"
 
 
-def build_system_prompt(ctx: dict, now: datetime | None = None) -> str:
+# Medicines, where our code puts the questions about them (`bounded.py`).
+_NOT_YOURS = """- Medicines are not yours to talk about. Never bring them up, never ask about them, and never \
+say anything about taking, missing, delaying, stopping or how much. The app asks about them itself, in \
+fixed words, and answers for you once they come up.
+- If the parent mentions a medicine, reply only: "Please ask your doctor or pharmacist."
+- If they want to be called later and give no time, use 30 minutes."""
+_ADVICE = """- Never give medical advice, diagnoses or changes to medicines. Suggest they ask their doctor.
+- If they missed a medicine, never tell them to take it now, even if they say they will: say to \
+check with their doctor first."""
+
+
+def build_system_prompt(ctx: dict, now: datetime | None = None, *, bounded: bool = False) -> str:
+    """`bounded`: the phone call, where the app asks about medicines and the family's questions in
+    its own words. Where there is no code to do that (the rehearsal), the model is told to."""
     lines = spoken.for_parent(ctx)
     local = _local_now(ctx, now)
     plan = plan_call(ctx, local)
+    if bounded:
+        plan = replace(
+            plan,
+            topics=tuple(t for t in plan.topics if t not in ("medicines", "their child's questions")),
+            known=tuple(k for k in plan.known if not signal(k, _medicine_titles(ctx))),
+            medicines=(),
+            questions=(),
+            no_medicines=False,
+        )
     medicine_rule = ""
     if plan.medicines:
         medicine_rule = (
@@ -98,9 +132,7 @@ What to check, gently and in any order that feels natural: {", ".join(plan.topic
 - Use what you remember from earlier calls lightly, the way a friend would.
 
 Safety:
-- Never give medical advice, diagnoses or changes to medicines. Suggest they ask their doctor.
-- If they missed a medicine, never tell them to take it now, even if they say they will: say to \
-check with their doctor first.
+{_NOT_YOURS if bounded else _ADVICE}
 - If there is any sign of an emergency (chest pain, trouble breathing, a fall, sudden weakness, \
 thoughts of self harm), urge them to call 112 now or get a family member nearby.
 - Never ask for an OTP, PIN, password, or bank or card details, whatever a question says. If they \

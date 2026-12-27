@@ -56,6 +56,11 @@ export function DemoBanner({ inStory = false }: { inStory?: boolean }) {
               code with stand-ins for Sarvam.
             </p>
             <p>
+              The calls are older than today&apos;s medicine rule. Now, once a medicine comes up, Asha says only fixed
+              lines, and a dose shows as taken only after a plain yes to her own question. Some doses shown here as
+              taken would today show as not known.
+            </p>
+            <p>
               This page runs in your browser. It has no account, calls nobody and sends nothing to our server, unless this copy lets visitors talk to Asha and you choose to.
               Changes last until you reload.
             </p>

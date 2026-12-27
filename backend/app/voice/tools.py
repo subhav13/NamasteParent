@@ -8,14 +8,13 @@ from piopiy.adapters.schemas.tools_schema import ToolsSchema
 from piopiy.frames.frames import (
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
-    LLMTextFrame,
 )
 from piopiy.services.llm_service import FunctionCallParams, FunctionCallResultProperties
 
 from app.logger import logger
 from app.voice import spoken
 from app.voice.heuristics import crosses_midnight, normalize_delay_minutes
-from app.voice.session import CallSession
+from app.voice.session import CallSession, HouseLine
 
 METRIC_TYPES = ("breakfast", "lunch", "dinner", "snacks", "meds", "mood", "sleep", "activity")
 METRIC_STATUSES = ("confirmed", "skipped", "unavailable")
@@ -70,27 +69,28 @@ def record_metric(session: CallSession, metric_type: str, status: str, details: 
     return {"recorded": True}
 
 
-def schedule_callback(
-    session: CallSession, delay_minutes: object, reason: str, now: datetime | None = None
-) -> dict:
+def callback_refusal(session: CallSession, delay_minutes: object, now: datetime) -> str | None:
+    """Why no call back can be booked now, if it cannot."""
     if session.voicemail:
-        return {"scheduled": False, "error": "This is a recording, not the parent."}
+        return "This is a recording, not the parent."
     if session.rescheduled_earlier_today:
-        return {
-            "scheduled": False,
-            "error": "A call back was already arranged once today. Say you will talk tomorrow.",
-        }
-    now = now or datetime.now(UTC)
+        return "A call back was already arranged once today. Say you will talk tomorrow."
     try:
         zone = pytz.timezone(session.parent_context.get("timezone") or "Asia/Kolkata")
     except pytz.UnknownTimeZoneError:
         zone = pytz.UTC
+    if crosses_midnight(now.astimezone(zone), normalize_delay_minutes(delay_minutes)):
+        return "That is after midnight. Say you will talk tomorrow."
+    return None
+
+
+def schedule_callback(
+    session: CallSession, delay_minutes: object, reason: str, now: datetime | None = None
+) -> dict:
+    now = now or datetime.now(UTC)
+    if refusal := callback_refusal(session, delay_minutes, now):
+        return {"scheduled": False, "error": refusal}
     delay = normalize_delay_minutes(delay_minutes)
-    if crosses_midnight(now.astimezone(zone), delay):
-        return {
-            "scheduled": False,
-            "error": "That is after midnight. Say you will talk tomorrow.",
-        }
     session.dynamic_reschedule = {
         "rescheduled_at": now.isoformat(),
         "scheduled_for": (now + timedelta(minutes=delay)).isoformat(),
@@ -110,14 +110,17 @@ def register_tools(llm, session: CallSession) -> None:
         )
 
     def spoke(params: FunctionCallParams) -> bool:
-        # Words the spoken guard dropped were never heard.
+        # Words the spoken guard dropped were never heard. Where our lines answer the turn, they
+        # are the reply, whatever the model wrote.
+        if session.fixed_reply:
+            return True
         return bool(getattr(params.llm, "turn_text", "").strip()) and not session.reply_emptied
 
     async def record(params: FunctionCallParams, result: dict, *, needs_reply: bool) -> None:
         # One turn can record several answers. Only the last one asks for the reply:
         # asking after each would make the assistant say it once per answer.
         session.open_tools -= 1
-        session.reply_due = session.reply_due or needs_reply
+        session.reply_due = not session.fixed_reply and (session.reply_due or needs_reply)
         await reply(params, result, run_llm=session.reply_due and session.open_tools <= 0)
 
     async def report_health_metric(params: FunctionCallParams) -> None:
@@ -135,6 +138,10 @@ def register_tools(llm, session: CallSession) -> None:
         await record(params, result, needs_reply=not result["scheduled"] or not spoke(params))
 
     async def end_call(params: FunctionCallParams) -> None:
+        if session.fixed_reply:
+            # The guard says goodbye, or a fixed line that must be heard first, and hangs up.
+            await reply(params, {"ended": False, "note": "The app ends this call."}, run_llm=False)
+            return
         if session.last_assistant_text.rstrip(" \"'”’)").endswith(("?", "？")):
             # An answer recorded in the same turn asks for the reply itself.
             alone = session.open_tools <= 0 and not session.reply_due
@@ -157,7 +164,7 @@ def register_tools(llm, session: CallSession) -> None:
             line = spoken.for_parent(session.parent_context).goodbye
             for frame in (
                 LLMFullResponseStartFrame(),
-                LLMTextFrame(line),
+                HouseLine(line),
                 LLMFullResponseEndFrame(),
             ):
                 await params.llm.push_frame(frame)

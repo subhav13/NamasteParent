@@ -8,8 +8,8 @@ export function Slips() {
       <h3 id="slips" className="text-lg font-extrabold text-brand-navy">Replies the check would now replace</h3>
       <p className="text-sm text-slate-700">
         In recorded test calls, our companion sometimes told an invented parent what to do about a dose. It should never
-        do that. Now every sentence is checked before it is spoken. These are real ones, and what would be said today, with
-        our own English.
+        do that. Today, once a medicine comes up, nothing the model writes is spoken. These are real ones, and the line a
+        parent would hear instead, with our own English.
       </p>
       <ul className="space-y-4">
         {trace.slips.map((slip) => (
@@ -30,7 +30,7 @@ export function Slips() {
                       <p className="break-words text-xs text-slate-700">{sentence.now_english}</p>
                     </>
                   ) : (
-                    <p className="text-sm text-slate-900">Nothing: the line above has already been said.</p>
+                    <p className="text-sm text-slate-900">Nothing more: one line of ours answers the whole reply.</p>
                   )}
                 </div>
               </div>

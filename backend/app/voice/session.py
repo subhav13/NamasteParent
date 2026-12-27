@@ -15,6 +15,7 @@ from piopiy.frames.frames import (
 )
 from piopiy.processors.frame_processor import FrameDirection, FrameProcessor
 
+from app.voice.bounded import Talk
 from app.voice.heuristics import is_carrier_recording
 
 # A recording announces itself in its first few utterances.
@@ -23,6 +24,10 @@ VOICEMAIL_CHECK_UTTERANCES = 3
 
 async def _noop() -> None:
     return None
+
+
+class HouseLine(LLMTextFrame):
+    """A line of ours that travels as the model's words do: a goodbye, a retry."""
 
 
 class SpeechState:
@@ -75,6 +80,9 @@ class CallSession:
     open_tools: int = 0
     reply_due: bool = False
     reply_emptied: bool = False  # the spoken guard dropped all the model wrote
+    fixed_reply: bool = False  # our lines answer this turn, not the model's words
+    tools_called: dict[str, dict] = field(default_factory=dict)  # by the reply being written
+    talk: Talk = field(default_factory=Talk)  # what `bounded` remembers of the call
     # Wired up by the call lifecycle.
     hang_up: Callable[[], Awaitable[object]] = _noop
     stop: Callable[[], Awaitable[object]] = _noop

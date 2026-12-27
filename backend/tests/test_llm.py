@@ -289,7 +289,8 @@ def test_confirmed_answers_fill_only_unknowns():
     )
     assert report.breakfast_items == ["fine"] and report.lunch_items == []
     assert report.skipped_meals == ["lunch", "dinner"]
-    assert (report.medicine_status, report.mood, report.sleep) == ("taken", "Tired", "fine")
+    # The live tool's word cannot say a dose was taken: only a closed yes to our question can.
+    assert (report.medicine_status, report.mood, report.sleep) == ("unknown", "Tired", "fine")
     assert report.hydration_activity == "Unknown"
 
 

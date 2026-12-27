@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     # Voice
     VOICE_PROVIDER: Literal["sarvam", "gemini_live"] = "sarvam"
     VOICE_AGENT_ENABLED: bool = False
+    # Gemini Live makes sound directly, so its words cannot be checked. It runs only when this is set.
+    ALLOW_UNCHECKED_VOICE: bool = False
 
     SARVAM_API_KEY: Optional[str] = None
     SARVAM_STT_MODEL: str = "saaras:v4"

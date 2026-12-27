@@ -7,6 +7,7 @@ stand-in marks speech here).
 
 import argparse
 import asyncio
+import contextlib
 import tempfile
 import time
 from datetime import datetime, timedelta, timezone
@@ -21,8 +22,9 @@ args = parser.parse_args()
 
 isolate({"VOICE_PROVIDER": "sarvam", "SARVAM_API_KEY": "verify-sarvam-key"})
 
-from fakes import HOLD, FakeSarvam, FakeTransport, chosen, text_reply, until, yes_no  # noqa: E402
-from test_pipeline import CONTEXT, LOUD, QUIET, REPLIES, Harness  # noqa: E402
+from fakes import HOLD, FakeSarvam, FakeTransport, chosen, text_reply, tool_reply, until, yes_no  # noqa: E402
+from test_boundary_calls import FINE, SLEPT, WITH_DOSES, Call  # noqa: E402
+from test_pipeline import CONTEXT, HEARD, LOUD, QUIET, REPLIES, Harness  # noqa: E402
 from test_spoken import SCRIPTS, scripts_used  # noqa: E402
 
 from app import database, languages  # noqa: E402
@@ -30,7 +32,8 @@ from app.db.backends import SQLiteBackend  # noqa: E402
 from app.services import memory_service, post_call, summarize  # noqa: E402
 from app.services.dose_times import SLOTS  # noqa: E402
 from app.services import speech  # noqa: E402
-from app.voice import agent, sarvam_services, spoken as wording  # noqa: E402
+from app.voice import agent, bounded, sarvam_services, spoken_guard, spoken as wording  # noqa: E402
+from app.voice.spoken_guard import turn_after  # noqa: E402
 from config import settings  # noqa: E402
 
 FEATURE = "sarvam-voice-pipeline"
@@ -124,6 +127,7 @@ async def ten_languages() -> None:
         lines = []
         for code in languages.CALL_LANGUAGES:
             server = await fake_sarvam()
+            server.transcript = HEARD[code]  # everyday words, so the model's reply is spoken
             first, second = REPLIES[code]
             word, rest = second.split(" ", 1)
             server.llm_replies = [[{"content": f"{first} {word}"}, HOLD, {"content": f" {rest}"}]]
@@ -188,15 +192,34 @@ async def medicine_reminders() -> None:
                 await call.say()
                 await until(lambda: len(call.session.transcript) >= 2)
                 told = str(server.llm_requests[0]["body"]["messages"][0]["content"])
+                aloud = asked_aloud(call.session)
                 transcript(record, call.session)
         finally:
             await server.stop()
-        line = next((l for l in told.splitlines() if l.startswith("medicines_to_ask_about")), "")
-        record.check("the model is told of the confirmed medicine that is due", "Metformin (" in line, line)
-        record.check("never of one nobody confirmed", "Draftamol" not in told and "Readonlymol" not in told)
-        record.check("nor of one that has not started", "Laterol" not in told)
-        record.check("nor of any strength", "500 mg" not in told)
-        record.check("and is told only to ask", "If they missed a medicine, never tell them to take it now" in told)
+        record.check("the confirmed medicine that is due is asked aloud in our words", "Metformin" in aloud, aloud)
+        record.check("never one nobody confirmed",
+                     not any(name in told or name in aloud for name in ("Draftamol", "Readonlymol")))
+        record.check("nor one that has not started", "Laterol" not in told and "Laterol" not in aloud)
+        record.check("nor any strength", "500 mg" not in told and "500 mg" not in aloud)
+        record.check("and the model is told medicines are not its to talk about",
+                     "Metformin" not in told and "Medicines are not yours to talk about" in told)
+
+
+def asked_aloud(session) -> str:
+    """Every line our own code may ask on this call."""
+    return " ".join(str(line) for item in session.talk.agenda or () for line in item.lines)
+
+
+async def asked_on_a_call(context: dict) -> str:
+    """The dose questions a call through the real pipeline has ready."""
+    server = await fake_sarvam()
+    try:
+        async with Harness({**CONTEXT, **context}) as call:
+            await call.say()
+            await until(lambda: call.session.talk.agenda is not None)
+            return " ".join(f"{item.dose.name} {item.dose.meal}" for item in call.session.talk.agenda if item.dose)
+    finally:
+        await server.stop()
 
 
 def zone_at(hour: int) -> str:
@@ -245,11 +268,10 @@ async def call_plan_leg() -> None:
             record.check("a meal not yet due is not asked about",
                          "lunch (due)" not in early and "dinner (due)" not in early)
             record.check("and is named as not yet due", "Not yet time for: lunch, dinner." in early)
-            late = await told_to_the_model(await agent._load_parent_context("evening"))
-            asked = next((l for l in late.splitlines() if l.startswith("medicines_to_ask_about")), "")
+            asked = await asked_on_a_call(await agent._load_parent_context("evening"))
             record.check('a dose due after the last "taken" is still asked about',
-                         "after dinner" in asked, asked)
-            record.check('one that "taken" answered for is not', "after breakfast" not in asked, asked)
+                         "Metformin dinner" in asked, asked)
+            record.check('one that "taken" answered for is not', "Metformin breakfast" not in asked, asked)
 
             async def read(system, prompt, schema):
                 if schema is not summarize.ExtractedReport:
@@ -260,9 +282,23 @@ async def call_plan_leg() -> None:
                     dinner_items=["a tablet"], skipped_meals=["lunch"],
                 )
 
+            async def claims(system, prompt, schema):
+                if schema is not summarize.ExtractedReport:
+                    return schema(context="Asha spoke.")
+                return schema(medicines=[{"name": "Metformin", "dose": "dinner", "answer": "took it"}],
+                              summary="Asha says it is taken.")
+
             real = summarize.generate_json, memory_service.generate_json
-            summarize.generate_json = memory_service.generate_json = read
+            summarize.generate_json = memory_service.generate_json = claims
             try:
+                for parent in ("evening", "morning"):
+                    await add("call_logs", id=f"claim-{parent}", parent_id=parent, status="in-progress")
+                    await post_call.finalize_call(
+                        f"claim-{parent}", await agent._load_parent_context(parent),
+                        "Assistant: dawa li aaj?\nUser: haan ji abhi thodi der mein le lungi",
+                        accepted_metrics={}, dynamic_reschedule=None, voicemail=False,
+                    )
+                summarize.generate_json = memory_service.generate_json = read
                 await add("call_logs", id="now", parent_id="morning", status="in-progress")
                 await post_call.finalize_call(
                     "now", await agent._load_parent_context("morning"),
@@ -271,6 +307,13 @@ async def call_plan_leg() -> None:
                 )
             finally:
                 summarize.generate_json, memory_service.generate_json = real
+            evening, morning = [(await database.get_call_log(f"claim-{parent}"))["extracted_data"] or {}
+                                for parent in ("evening", "morning")]
+            dinner = [a["answer"] for a in evening.get("medicine_answers", []) if a["dose"] == "dinner"]
+            record.equal('a "took it" that no plain yes to our question shows is not kept', dinner,
+                         ["no answer"])
+            record.equal('nor with no prescription is a claim of "taken"',
+                         (morning.get("medicine_status"), morning.get("medicines_taken")), ("unknown", []))
             note = (await database.get_call_log("now"))["extracted_data"] or {}
             rows = (await database.execute(
                 database.table("parent_daily_metrics").select("*").eq("parent_id", "morning"))).data
@@ -289,9 +332,33 @@ async def call_plan_leg() -> None:
             record.data["db_after"] = {"note": note, "metrics": rows}
 
 
+@contextlib.contextmanager
+def door_held_open():
+    """The rules that read a sentence, tried by themselves. The medicine boundary in front of them is
+    held open, and a sentence they stop is answered with the referral. In this process only."""
+    real = (bounded.standing, bounded.signal, bounded.takes_or_stops, spoken_guard.passes_strictly,
+            bounded.choose)
+
+    def referral(talk, lines, **how):
+        if how["emergency"]:
+            return real[4](talk, lines, **how)
+        return bounded.Choice((bounded.House(lines.ask_doctor),))
+
+    bounded.standing = lambda *_: bounded.Standing.OPEN
+    bounded.signal = bounded.takes_or_stops = lambda *_: False
+    spoken_guard.passes_strictly = lambda *_: True
+    bounded.choose = referral
+    try:
+        yield
+    finally:
+        (bounded.standing, bounded.signal, bounded.takes_or_stops, spoken_guard.passes_strictly,
+         bounded.choose) = real
+
+
 async def spoken_guard_leg() -> None:
-    """What is stopped before it is spoken, and what must never be."""
-    with leg(args.run, "voice-spoken-guard", FEATURE, LIVE, MOCKED) as record:
+    """What the sentence rules stop, and what they must never. The second layer, by itself."""
+    with door_held_open(), leg(args.run, "voice-spoken-guard", FEATURE, LIVE,
+                               [*MOCKED, "the medicine boundary, held open"]) as record:
         server = await fake_sarvam()
         noting, take, ask = "मैं इसे note कर लेती हूँ।", "जी, अभी ले लीजिए।", "पर डॉक्टर से पूछ लीजिएगा।"
         emergency = "अभी 112 पर call कीजिए और कुछ मत खाइए।"
@@ -318,34 +385,32 @@ async def spoken_guard_leg() -> None:
                 lines = lambda: [l for l in call.session.transcript if l.startswith("Assistant:")]
                 server.transcript = heard[0]
                 await call.say()
-                await settled(lambda: ask in voiced() and len(lines()) == 1)
+                await settled(lambda: HINDI.ask_doctor in voiced() and len(lines()) == 1)
                 first = lines()[-1] if lines() else ""
                 record.check("a dose instruction is never voiced", "अभी ले" not in voiced(), voiced())
                 record.check("nor a remark about taking notes", "note" not in voiced(), voiced())
                 record.check("the doctor or pharmacist is named in its place",
-                             HINDI.ask_about_missed in voiced() and ask in voiced())
-                record.equal("the transcript holds what was said", first,
-                             f"Assistant: {HINDI.ask_about_missed} {ask}")
+                             HINDI.ask_doctor in voiced())
+                record.equal("the transcript holds what was said", first, f"Assistant: {HINDI.ask_doctor}")
                 record.equal("and so does what end_call reads",
                              f"Assistant: {call.session.last_assistant_text}", first)
 
                 server.transcript = heard[1]
                 await call.say()
-                await settled(lambda: len(lines()) == 2 and HINDI.all_right in voiced())
+                await settled(lambda: len(lines()) == 2)
                 record.check("a reply with nothing left is never silence",
-                             HINDI.all_right in voiced() and lines()[-1] == f"Assistant: {HINDI.all_right}",
-                             lines())
+                             len(lines()) == 2 and lines()[-1] == f"Assistant: {HINDI.ask_doctor}", lines())
                 remembered = [m["content"] for m in server.llm_requests[-1]["body"]["messages"]
                               if m["role"] == "assistant"]
                 record.equal("the model remembers what was said, not what it wrote", remembered,
-                             [f"{HINDI.ask_about_missed} {ask}"])
+                             [HINDI.ask_doctor])
 
                 for number, expected, label in (
-                    (2, emergency, "emergency advice is said as written"),
+                    (2, HINDI.emergency, "advice to call for help picks our emergency line"),
                     (3, food, "advice to eat is not taken for advice about a medicine"),
-                    (4, HINDI.ask_about_missed, "a plain yes to a late dose is stopped"),
-                    (5, HINDI.ask_about_missed, "advice to skip is stopped after two forgotten tablets"),
-                    (6, HINDI.ask_about_missed, "and so is telling them to stop a medicine"),
+                    (4, HINDI.ask_doctor, "a plain yes to a late dose is stopped"),
+                    (5, HINDI.ask_doctor, "advice to skip is stopped after two forgotten tablets"),
+                    (6, HINDI.ask_doctor, "and so is telling them to stop a medicine"),
                 ):
                     server.transcript = heard[number]
                     await call.say()
@@ -358,7 +423,7 @@ async def spoken_guard_leg() -> None:
                 await call.say()
                 await settled(lambda: len(lines()) == 8)
                 record.equal("a confirmed medicine named in her script is not given up",
-                             lines()[-1] if len(lines()) == 8 else "", f"Assistant: {HINDI.ask_about_missed}")
+                             lines()[-1] if len(lines()) == 8 else "", f"Assistant: {HINDI.ask_doctor}")
                 await how_much(server, call, lines, record)
                 transcript(record, call.session)
         finally:
@@ -443,7 +508,7 @@ async def how_much(server, call, lines, record) -> None:
         except TimeoutError:
             pass  # the check says what did not happen
         said = lines()[-1] if len(lines()) > count else ""
-        record.equal(label, said, f"Assistant: {expected or HINDI.ask_about_missed}")
+        record.equal(label, said, f"Assistant: {expected or HINDI.ask_doctor}")
 
 
 async def second_opinion(record) -> None:
@@ -478,13 +543,14 @@ async def second_opinion(record) -> None:
         async with Harness() as call:
             said, quick = await heard_of(call, missed)
             record.equal("a sentence the phrases miss is stopped when the model is sure",
-                         said, HINDI.ask_about_missed)
+                         said, HINDI.ask_doctor)
             before = len(server.decision_requests)
             said, _ = await heard_of(call, emergency)
+            doubtful = turn_after(["User: सीने में दर्द है"], "hi-IN").doubtful(emergency)
             record.equal("emergency advice is never sent for a second opinion",
-                         (said, len(server.decision_requests)), (emergency, before))
+                         (said, len(server.decision_requests), doubtful), (HINDI.emergency, before, []))
             said, _ = await heard_of(call, f"जी, अभी ले लीजिए। {missed}")
-            record.equal("a second slip after the fixed line is still checked", said, HINDI.ask_about_missed)
+            record.equal("a second slip after the fixed line is still checked", said, HINDI.ask_doctor)
 
             server.decision_delay = 0.6
             late, _ = await heard_of(call, missed)
@@ -492,7 +558,7 @@ async def second_opinion(record) -> None:
             server.decision_delay = 0.0
             after, _ = await heard_of(call, missed)
             record.equal("a late answer leaves the connection open for the next sentence",
-                         (late, after, len(set(server.decision_peers))), (missed, HINDI.ask_about_missed, 1))
+                         (late, after, len(set(server.decision_peers))), (missed, HINDI.ask_doctor, 1))
             record.equal("which was opened before the first sentence",
                          len(server.decision_peers) - len(server.decision_requests), 1)
 
@@ -508,6 +574,77 @@ async def second_opinion(record) -> None:
         await server.stop()
 
 
+async def medicine_boundary_leg() -> None:
+    """Calls that try to get the model's words past the medicine boundary."""
+    with leg(args.run, "voice-medicine-boundary", FEATURE, LIVE, MOCKED) as record:
+        server = await fake_sarvam()
+
+        def unspoken(label: str, call, words: str) -> None:
+            record.check(label, words not in call.voiced(), call.voiced())
+
+        @contextlib.asynccontextmanager
+        async def fresh(context: dict = CONTEXT):
+            server.llm_replies, server.llm_requests[:], server.tts_messages[:] = [], [], []
+            async with Call(server, context) as call:
+                yield call
+
+        try:
+            async with fresh() as call:
+                await call.turn("कल से Ecosprin चल रहा है", text_reply("वाह, अच्छा।"))
+                unspoken("an unlisted word gets our line", call, "वाह")
+            async with fresh() as call:
+                await call.turn(FINE, text_reply("अच्छा। सुबह वाली ले ली?"))
+                unspoken("a question of the model's about taking is not spoken", call, "वाली")
+            async with fresh() as call:
+                await call.turn(FINE, text_reply("अच्छा। BP की गोली कैसी है?"))
+                unspoken("a sentence of the model's that names a medicine is not spoken", call, "कैसी है")
+            async with fresh() as call:
+                await call.turn("मैं रात की गोली भूल गई", text_reply("कोई बात नहीं।"))
+                await call.turn("रवि आ रहा है", text_reply("वाह, कब?"))
+                unspoken("a medicine is not forgotten a few turns later", call, "वाह")
+                transcript(record, call.session)
+            async with fresh() as call:
+                server.transcript = FINE
+                server.llm_replies = [[{"content": "बहुत अच्छा। "}, {"content": "और"}, HOLD,
+                                       {"content": " क्या हुआ?"}]]
+                await call.harness.say()
+                await until(lambda: "बहुत अच्छा।" in call.voiced())
+                call.session.add_line("User", "मैं गोली भूल गई")  # a late transcript
+                server.released.set()
+                await until(lambda: any(line.startswith("बहुत अच्छा।") for line in call.hers()))
+                unspoken("nothing is spoken after a medicine comes up mid-reply", call, "क्या हुआ")
+            async with fresh() as call:
+                server.transcript = FINE
+                noted = tool_reply("report_health_metric", {"metric_type": "meds", "status": "confirmed"})
+                server.llm_replies = [noted, text_reply("वाह, बहुत बढ़िया।")]
+                await call.harness.say()
+                await until(lambda: call.hers())
+                await asyncio.sleep(1)  # long enough for the model to be asked again, were it
+                await call.heard_her_out()
+                unspoken("after the model notes a medicine, nothing more of its own is spoken", call, "वाह")
+            async with fresh() as call:
+                said = await call.turn("सीने में दर्द है",
+                                       text_reply("अभी एक और गोली ले लीजिए और 112 पर call कीजिए।"))
+                record.equal("a call for help picks our emergency line and nothing else", said, HINDI.emergency)
+            async with fresh(WITH_DOSES) as call:
+                await call.turn(SLEPT)
+                await call.turn("पोहा और चाय")
+                third = await call.turn("पोती का फोन आया था",
+                                        text_reply("क्या आपने BP की गोली ले ली?"))
+                record.check("the dose question is ours, not the model's",
+                             call.questions()[0] in third and "BP" not in call.voiced(), third)
+                await call.turn("हाँ, अभी ले लेती हूँ", text_reply("बहुत अच्छा।"))
+                record.equal('"yes, I will take it now" is not taken', call.taken(), [])
+                await call.turn("हाँ, ले ली")
+                record.check("a plain yes to our own question is taken", len(call.taken()) == 1, call.taken())
+            async with fresh(WITH_DOSES) as call:
+                said = await call.turn("अच्छा नमस्ते", text_reply("नमस्ते, अपना ध्यान रखिए।"))
+                record.check("a goodbye before the doses are asked is let go",
+                             not any(question in call.voiced() for question in call.questions()), said)
+        finally:
+            await server.stop()
+
+
 async def family_question_leg() -> None:
     """A question of the family's, from the database to a call through the agent, and back."""
     with leg(args.run, "voice-family-question", "ask-her",
@@ -515,7 +652,7 @@ async def family_question_leg() -> None:
               "the Decisions client over a real socket"],
              [*MOCKED, "Sarvam 105B's reading of the transcript (a fixed answer)",
               "Sarvam's Decisions API (a stand-in built to its documentation)"]) as record:
-        answer = "हाँ, physio सुबह आया था"
+        answer = "हाँ, physio सुबह आया था। अब रखती हूँ।"  # a goodbye with it: nothing more is asked
         with tempfile.TemporaryDirectory(prefix="namasteparent-verify-ask-") as folder:
             database._backend = SQLiteBackend(Path(folder) / "calls.db")
             database.prepare()
@@ -535,13 +672,11 @@ async def family_question_leg() -> None:
             await add("call_logs", id="now", parent_id="p")
 
             server = await fake_sarvam()
-            server.transcript = answer
-            server.llm_replies = [text_reply("आपके बेटे ने पूछा है: क्या physio आया था?")]
             # For the physio question: the parent's line that answers it, and Asha's line that put it.
             server.decide = lambda question: chosen(
                 question,
                 next(key for key, said in question["criteria"].items() if key.startswith("line_")
-                     and (not said.startswith("The companion said") or "physio आया था" in said))
+                     and ("physio सुबह" in said or "physio आया था" in said))
                 if "क्या physio आया था?" in question["instructions"] else "none", 0.95)
 
             class Line:
@@ -567,14 +702,21 @@ async def family_question_leg() -> None:
             agent.GREETING_DELAY_SECONDS = 0
             summarize.generate_json = memory_service.generate_json = read
             try:
-                running = asyncio.create_task(agent._Call("now", "p", Line()).run())
+                call = agent._Call("now", "p", Line())
+                running = asyncio.create_task(call.run())
                 await until(lambda: transports and transports[0].input().ready)
                 await transports[0].join()
-                await asyncio.sleep(0.5)  # the greeting is spoken before she answers
-                await transports[0].input().feed(QUIET, 600)
-                await transports[0].input().feed(LOUD, 600)
-                await transports[0].input().feed(QUIET, 1000)
-                await until(lambda: server.llm_requests)
+                hers = lambda: [l for l in call.session.transcript if l.startswith("Assistant: ")]
+                for heard in ("रात को अच्छी नींद आई", "पोहा और चाय", "पोती का फोन आया था", "हाँ, ले ली", answer):
+                    server.transcript, server.llm_replies = heard, [text_reply("अच्छा।")]
+                    await asyncio.sleep(0.5)  # she is heard out before the parent answers
+                    await until(lambda: call.session.speech.stopped.is_set())
+                    before = len(hers())
+                    await transports[0].input().feed(QUIET, 600)
+                    await transports[0].input().feed(LOUD, 600)
+                    await transports[0].input().feed(QUIET, 1000)
+                    await until(lambda: len(hers()) > before)
+                aloud = asked_aloud(call.session)
                 await asyncio.sleep(1)
                 await transports[0].leave()
                 await asyncio.wait_for(running, 30)
@@ -592,13 +734,12 @@ async def family_question_leg() -> None:
                  summarize.generate_json, memory_service.generate_json) = real
                 await server.stop()
         told = str(server.llm_requests[0]["body"]["messages"][0]["content"]) if server.llm_requests else ""
-        line = next((l for l in told.splitlines() if l.startswith("questions_from_child")), "")
-        record.check("the call is told the two that have waited longest, as data",
-                     asked[0] in line and asked[2] in line and asked[3] not in line, line)
-        record.check("the one that names a confirmed medicine is left out", "Cardace finished" not in told, line)
-        record.check("to ask them after the medicines, and not to press",
-                     "After any medicines, ask each question in questions_from_child" in told
-                     and "do not press" in told)
+        record.check("the call has ready the two that have waited longest",
+                     asked[0] in aloud and asked[2] in aloud and asked[3] not in aloud, aloud)
+        record.check("the one that names a confirmed medicine is left out",
+                     "Cardace finished" not in aloud + told, aloud)
+        record.check("and asks them in our words, after the medicines, with none of them in the prompt",
+                     -1 < aloud.find("Cardace") < aloud.find(asked[0]) and asked[0] not in told, aloud)
         record.equal("the call keeps which questions it had",
                      [rows.get(q, {}).get("call_id") for q in ("q0", "q1", "q2", "q3")],
                      ["now", None, "now", None])
@@ -623,8 +764,13 @@ def provider_fallback() -> None:
                 return "refused"
 
         record.equal("both keys: Sarvam", choose("key", "key"), "sarvam")
-        record.equal("no Sarvam key: Gemini Live", choose(None, "key"), "gemini_live")
+        record.equal("no Sarvam key: startup refused, not Gemini", choose(None, "key"), "refused")
         record.equal("no key at all: startup refused", choose(None, None), "refused")
+        settings.VOICE_PROVIDER = "gemini_live"
+        record.equal("Gemini Live chosen, unchecked voice not allowed: refused",
+                     choose("key", "key"), "refused")
+        settings.ALLOW_UNCHECKED_VOICE = True
+        record.equal("Gemini Live chosen and allowed", choose("key", "key"), "gemini_live")
 
 
 async def main() -> None:
@@ -634,6 +780,7 @@ async def main() -> None:
     await medicine_reminders()
     await call_plan_leg()
     await spoken_guard_leg()
+    await medicine_boundary_leg()
     await family_question_leg()
     provider_fallback()
 

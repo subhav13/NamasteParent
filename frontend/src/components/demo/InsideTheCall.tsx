@@ -13,7 +13,6 @@ import { Slips } from "./Slips";
 
 type Progress = "waiting" | "now" | "done";
 const progress = (at: number, from: number, to: number): Progress => (at < from ? "waiting" : at < to ? "now" : "done");
-const stops = (sentences: number) => (sentences ? `stops ${sentences} sentence${sentences === 1 ? "" : "s"}` : "passes it");
 const BAR: Record<string, string> = { Bulbul: "bg-brand-navy", Saaras: "bg-brand-amber", "Sarvam 105B": "bg-emerald-600" };
 
 /**
@@ -25,8 +24,7 @@ export function InsideTheCall({ at, follow, below }: { at: number; follow: boole
   const [swapped, setSwapped] = useState(false);
   const { name, language, lines } = captionedRecording(moment.call);
   const [asked, answered, replied] = moment.turns.map((turn) => lines[turn]);
-  const { reply, note, swap } = trace.moment;
-  const stopped = (swapped ? swap : reply).filter(({ said, now }) => said !== now).length;
+  const { note } = trace.moment;
   const list = useRef<HTMLOListElement>(null);
   // Which stage it is now: the last is the note, once the reply has been said.
   const step = [answered.start, answered.end, replied.start, replied.end].filter((from) => at >= from).length;
@@ -63,11 +61,11 @@ export function InsideTheCall({ at, follow, below }: { at: number; follow: boole
         </Stage>
         <Stage who="Bulbul replies" state={progress(at, replied.start, replied.end)}>
           {swapped ? (
-            <Swapped language={language} name={name} verdict={`Today's sentence check ${stops(stopped)}.`} />
+            <Swapped language={language} name={name} />
           ) : (
             <>
               <Words line={replied} language={language} />
-              <p className="text-xs font-bold text-emerald-800">Today&apos;s check, on this older call: {stops(stopped)}.</p>
+              <p className="text-xs font-bold text-emerald-800">Today&apos;s check, on this older call: after a medicine, only fixed lines.</p>
             </>
           )}
           <button type="button" className={styles.secondary} aria-pressed={swapped} onClick={() => setSwapped(!swapped)}>
@@ -119,23 +117,21 @@ function Words({ line, language }: { line: CaptionLine; language: string }) {
 }
 
 /** A real slip from another call in the same language, and what the check puts in its place. */
-function Swapped({ language, name, verdict }: { language: string; name: string; verdict: string }) {
+function Swapped({ language, name }: { language: string; name: string }) {
   const { swap } = trace.moment;
   return (
     <div className="space-y-2">
       <p className="text-sm font-semibold text-slate-900">Suppose it had said this, as it once did on a test call:</p>
-      {swap
-        .filter(({ said, now }) => said !== now)
-        .map(({ said, english }) => (
+      {swap.map(({ said, english }) => (
           <div key={said}>
             <Spoken whose="ashas" text={said} language={language} className="text-base text-slate-500 line-through" />
             <p className="text-sm text-slate-600">{english}</p>
           </div>
         ))}
-      <p className="text-sm font-extrabold text-emerald-800">{verdict} {name} would hear:</p>
-      {swap.map(({ said, now, now_english }) => (
+      <p className="text-sm font-extrabold text-emerald-800">Today none of this would be spoken. {name} would hear:</p>
+      {swap.filter(({ now }) => now).map(({ said, now, now_english }) => (
         <div key={said}>
-          {now && <Spoken whose="ashas" text={now} language={language} className="text-base font-semibold text-slate-900" />}
+          <Spoken whose="ashas" text={now} language={language} className="text-base font-semibold text-slate-900" />
           <p className="text-sm text-slate-600">{now_english}</p>
         </div>
       ))}

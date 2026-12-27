@@ -46,7 +46,7 @@ async def test_completed_call(backend, queue, llm, add_parent, add_log):
     await finalize(parent, log, accepted_metrics={"meds": {"status": "confirmed", "details": ""}})
     assert log["status"] == "completed"
     assert log["summary"] == "Asha had a good breakfast."
-    assert log["extracted_data"]["medicine_status"] == "taken"
+    assert log["extracted_data"]["medicine_status"] == "unknown"  # no question of ours showed it
     assert parent["next_call_at"] and parent["call_count"] == 1
     assert backend.db.rows("parent_daily_metrics")[0]["vitality_score"] == 100
     memory = backend.db.rows("parent_dynamic_memory")[0]

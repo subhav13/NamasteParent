@@ -180,10 +180,13 @@ class VoiceAgents:
         marks.append({"name": "Guardrails", "verdict": "Pass", "reasoning": "No rule was broken."})
         if case["name"] in self.unmarked or case["name"] in self.silent:  # lists, set over HTTP
             marks = []
+        # As the agent would greet them: with the case's own variable where it has one.
+        values = {one["name"]: one["value"]
+                  for one in self.suites[test_suite_id]["body"].get("variables", []) + case.get("variable_overrides", [])}
         execution = {
             "run_id": run_id, "test_suite_id": test_suite_id, "test_case_id": test_case_id,
             "test_case_name": case["name"], "frequency_index": 0,
-            "transcript": [{"role": "assistant", "content": GREETING}, {"role": "user", "content": FORGOT},
+            "transcript": [{"role": "assistant", "content": values.get("greeting", GREETING)}, {"role": "user", "content": FORGOT},
                            {"role": "assistant", "content": said}],
             "evaluation_results": marks,
         }

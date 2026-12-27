@@ -43,7 +43,8 @@ from app import languages
 from app.logger import logger
 from app.services.speech import TTS_URL
 from app.voice import spoken
-from app.voice.session import CallSession, SpokenTextTracker
+from app.voice.bounded import turns
+from app.voice.session import CallSession, HouseLine, SpokenTextTracker
 
 STT_URL = "wss://api.sarvam.ai/speech-to-text-realtime/ws"
 AUTH_HEADER = "api-subscription-key"
@@ -458,6 +459,12 @@ class SarvamLLMService(SpokenTextTracker, OpenAILLMService):
 
     async def run_function_calls(self, function_calls):
         self._used_tools = True
+        self.session.tools_called |= {c.function_name: c.arguments or {} for c in function_calls}
+        if any(c.function_name == "report_health_metric" and (c.arguments or {}).get("metric_type") == "meds"
+               for c in function_calls):
+            # The model has filed a medicine, so one came up: the door closes on this reply.
+            self.session.talk.close(len(turns(self.session.transcript)))
+            self.session.fixed_reply = True
         # end_call is left out: it waits for speech, so nothing may wait for it.
         self.session.open_tools = sum(
             c.function_name != "end_call" and self.has_function(c.function_name)
@@ -493,11 +500,11 @@ class SarvamLLMService(SpokenTextTracker, OpenAILLMService):
         logger.warning(f"[LLM] No reply ({type(error).__name__}), {self._failures} in a row.")
         lines = spoken.for_parent(self.session.parent_context)
         if self._failures < MAX_LLM_FAILURES:
-            await self.push_frame(LLMTextFrame(f" {lines.retry}"))
+            await self.push_frame(HouseLine(f" {lines.retry}"))
             return
         self._given_up = True
         self.session.assistant_failed = True
-        await self.push_frame(LLMTextFrame(f" {lines.line_trouble} {lines.goodbye}"))
+        await self.push_frame(HouseLine(f" {lines.line_trouble} {lines.goodbye}"))
         # Not awaited here: the goodbye is only spoken once this method has returned.
         self.create_task(self._hang_up_after_goodbye())
 

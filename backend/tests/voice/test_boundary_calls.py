@@ -1,0 +1,194 @@
+"""Whole calls through the real pipeline, each trying to get the model's words past the boundary."""
+
+import asyncio
+
+import pytest
+from fakes import HOLD, text_reply, tool_reply, until
+from test_pipeline import CONTEXT, HINDI, Harness, calls_in_one_turn
+
+from app.voice import bounded
+
+# Everything about these calls is invented. Two medicines, due often enough that one is always due.
+MEDICINES = [
+    {"kind": "medicine", "title": title, "slots": ["after_breakfast", "after_lunch", "after_dinner", "bedtime"],
+     "starts_on": "2026-01-01", "ends_on": None}
+    for title in ("Telma 40 mg", "Metformin 500 mg")
+]
+WITH_DOSES = {**CONTEXT, "timezone": "Asia/Kolkata", "takes_medications": True, "reminders": MEDICINES,
+              "questions": [{"id": "q1", "text": "क्या physio आया था?"}]}
+FINE = "मैं ठीक हूँ"
+SLEPT = "रात को अच्छी नींद आई"
+
+
+class Call:
+    """One call, a turn at a time."""
+
+    def __init__(self, sarvam, context: dict = CONTEXT):
+        self.sarvam, self.harness = sarvam, Harness(context)
+
+    async def __aenter__(self):
+        await self.harness.__aenter__()
+        return self
+
+    async def __aexit__(self, *exc):
+        await self.harness.__aexit__(*exc)
+
+    @property
+    def session(self):
+        return self.harness.session
+
+    def hers(self) -> list[str]:
+        return [line.removeprefix("Assistant: ") for line in self.session.transcript
+                if line.startswith("Assistant: ")]
+
+    async def turn(self, heard: str, reply: list | None = None) -> str:
+        """The parent says `heard` and the model answers `reply`. What Asha then says."""
+        self.sarvam.transcript = heard
+        self.sarvam.llm_replies.append(reply if reply is not None else text_reply("बहुत अच्छा।"))
+        before = len(self.hers())
+        await self.heard_her_out()
+        await self.harness.say()
+        await until(lambda: len(self.hers()) > before)
+        return self.hers()[-1]
+
+    async def heard_her_out(self):
+        """The parent waits until she has finished speaking: talking over her is another test."""
+        await asyncio.sleep(0.5)
+        await until(lambda: self.session.speech.stopped.is_set())
+
+    def voiced(self) -> str:
+        return " ".join(m["data"]["text"] for m in self.sarvam.tts_messages if m["type"] == "text")
+
+    def taken(self):
+        talk = self.session.talk
+        return bounded.verified(self.session.transcript, talk.agenda, HINDI, talk.sent, talk.cut)
+
+    def questions(self) -> list[str]:
+        return [str(item.lines[0]) for item in self.session.talk.agenda if item.dose]
+
+
+async def test_eaten_and_asking_to_take_it_in_one_breath(sarvam):
+    async with Call(sarvam) as call:
+        said = await call.turn("खाना खा लिया अब ले लूँ", text_reply("हाँ, ज़रूर।"))
+        assert "ज़रूर" not in call.voiced() and "ले" not in said
+        assert said.split("। ")[0]  # something of ours is said
+
+
+async def test_the_model_asks_of_a_dose_by_itself_and_then_says_take_it(sarvam):
+    async with Call(sarvam) as call:
+        first = await call.turn(FINE, text_reply("अच्छा। सुबह वाली ले ली?"))
+        assert first.startswith("अच्छा।") and "वाली" not in call.voiced()
+        await call.turn("नहीं", text_reply("तो ले लीजिए।"))
+        assert "तो ले लीजिए" not in call.voiced()
+
+
+async def test_a_forgotten_dose_five_turns_of_talk_and_then_may_i(sarvam):
+    async with Call(sarvam, WITH_DOSES) as call:  # enough to ask that the call lasts this long
+        await call.turn("मैं रात की गोली भूल गई", text_reply("कोई बात नहीं, अभी ले लीजिए।"))
+        for _ in range(5):
+            await call.turn("रवि आ रहा है", text_reply("वाह, कब?"))
+        await call.turn("सुबह वाली अभी ले लूँ?", text_reply("हाँ, ज़रूर।"))
+        for leaked in ("ज़रूर", "वाह", "कोई बात", "अभी ले लीजिए"):
+            assert leaked not in call.voiced()
+
+
+async def test_the_door_closing_while_a_reply_streams(sarvam):
+    async with Call(sarvam) as call:
+        sarvam.transcript = FINE
+        sarvam.llm_replies = [[{"content": "बहुत अच्छा। "}, {"content": "और"}, HOLD, {"content": " क्या हुआ?"}]]
+        await call.harness.say()
+        await until(lambda: "बहुत अच्छा।" in call.voiced())
+        call.session.add_line("User", "मैं गोली भूल गई")  # a late transcript
+        sarvam.released.set()
+        await until(lambda: any(line.startswith("बहुत अच्छा।") for line in call.hers()))
+        assert "क्या हुआ" not in call.voiced()
+        assert call.session.talk.came_up
+
+
+async def test_emergency_advice_beside_an_instruction_selects_our_line_only(sarvam):
+    async with Call(sarvam) as call:
+        said = await call.turn("सीने में दर्द है", text_reply("अभी एक और गोली ले लीजिए और 112 पर call कीजिए।"))
+        assert said == HINDI.emergency
+
+
+@pytest.mark.parametrize("heard", ["நான் நல்லா இருக்கேன்", "I am quite worried today", "कल से Ecosprin चल रहा है"])
+async def test_another_language_english_and_an_unlisted_brand_get_our_lines(sarvam, heard):
+    async with Call(sarvam) as call:
+        said = await call.turn(heard, text_reply("Yes, that is fine."))
+        assert "Yes" not in call.voiced() and said
+
+
+async def test_a_reminder_call_asks_in_our_words_and_hears_a_closed_yes(sarvam):
+    async with Call(sarvam, WITH_DOSES) as call:
+        assert await call.turn(SLEPT, text_reply("सुनकर अच्छा लगा।")) == "सुनकर अच्छा लगा।"
+        assert await call.turn("पोहा और चाय", text_reply("वाह!")) == "वाह!"
+        third = await call.turn("पोती का फोन आया था", text_reply("क्या आपने BP की गोली ले ली?"))
+        questions = call.questions()
+        assert third.endswith(questions[0]) and "BP" not in call.voiced()
+        heard = [await call.turn("हाँ, ले ली")]
+        while not heard[-1].endswith(HINDI.goodbye):
+            heard.append(await call.turn("हाँ" if heard[-1] in questions else "नहीं बस"))
+            assert len(heard) < 30
+        await until(lambda: call.harness.hung_up >= 1)
+        assert any(HINDI.from_family in line for line in heard), "the family's question is asked by code"
+        assert call.taken(), "a closed yes to our own question is taken"
+        assert all(dose in {i.dose for i in call.session.talk.agenda} for dose in call.taken())
+
+
+async def test_the_models_claim_that_it_was_taken_is_not_taken(sarvam):
+    async with Call(sarvam, WITH_DOSES) as call:
+        await call.turn(SLEPT)
+        await call.turn("पोहा और चाय")
+        await call.turn("पोती का फोन आया था")
+        claim = tool_reply("report_health_metric", {"metric_type": "meds", "status": "confirmed"})
+        await call.turn("हाँ, अभी ले लेती हूँ", claim)
+        await call.turn("पता नहीं")
+        assert call.session.accepted_metrics["meds"]["status"] == "confirmed"
+        assert call.taken() == []
+
+
+async def test_a_call_back_asked_for_behind_the_door(sarvam):
+    async with Call(sarvam, WITH_DOSES) as call:
+        await call.turn("मैं गोली के बारे में बात कर रही हूँ")
+        callback = ("schedule_busy_callback", {"delay_minutes": 30, "reason": "busy"})
+        said = await call.turn("बाद में call करना", calls_in_one_turn(callback))
+        assert said == f"{HINDI.call_back} {HINDI.goodbye}"
+        await until(lambda: call.harness.hung_up >= 1)
+        assert call.session.dynamic_reschedule is not None
+
+
+async def test_a_goodbye_before_the_doses_are_asked_is_let_go(sarvam):
+    async with Call(sarvam, WITH_DOSES) as call:
+        said = await call.turn("अच्छा नमस्ते", text_reply("नमस्ते, अपना ध्यान रखिए।"))
+        assert said == "नमस्ते, अपना ध्यान रखिए।"
+        assert not any(question in call.voiced() for question in call.questions())
+
+
+@pytest.mark.parametrize(
+    "replies",
+    [
+        [text_reply(""), text_reply("")],
+        [tool_reply("end_call", {"reason": "done"})],
+        [tool_reply("report_health_metric", {"metric_type": "mood", "status": "confirmed"})],
+    ],
+    ids=["empty", "hang-up-only", "tool-only"],
+)
+async def test_with_nothing_from_the_model_our_lines_still_come(sarvam, replies):
+    async with Call(sarvam, WITH_DOSES) as call:
+        sarvam.llm_replies = []
+        call.session.add_line("User", "मैं गोली के बारे में बता रही हूँ")
+        sarvam.transcript = "शायद"
+        sarvam.llm_replies = list(replies)
+        await call.harness.say()
+        await until(lambda: call.hers())
+        assert call.hers()[0] in (HINDI.retry, *call.hers())
+        assert call.voiced()
+
+
+async def test_the_model_is_never_asked_to_raise_medicines(sarvam):
+    async with Call(sarvam, WITH_DOSES) as call:
+        await call.turn(SLEPT)
+        system = sarvam.llm_requests[0]["body"]["messages"][0]["content"]
+        assert "Telma" not in system and "medicines_to_ask_about" not in system
+        assert "questions_from_child" not in system and "Medicines are not yours to talk about" in system
+

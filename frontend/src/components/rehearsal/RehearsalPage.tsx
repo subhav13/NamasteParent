@@ -33,9 +33,9 @@ export function RehearsalPage() {
             few checks.
           </p>
           <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-slate-800">
-            <strong>What this is not.</strong> Sarvam&apos;s platform runs the agent there, without our check on each
-            sentence, so it tests Asha&apos;s instructions and not our phone pipeline. Our check then reads the same
-            words, but only for advice on medicines: of the rest it says nothing.
+            <strong>What this is not.</strong> Sarvam&apos;s platform runs the agent there, without the rule our phone calls
+            have, so this tests Asha&apos;s instructions and not our phone call. Our check then reads the same words, but
+            only for medicines: of the rest it says nothing.
           </p>
           <TalkToAsha />
           {failed && <ErrorNote message="The list of calls could not be read. Reload to try again." />}

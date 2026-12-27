@@ -48,6 +48,7 @@ import asyncio
 import re
 import unicodedata
 from collections.abc import Collection
+from datetime import UTC, datetime
 from enum import Enum, auto
 from typing import NamedTuple
 
@@ -66,7 +67,7 @@ from piopiy.utils.text.base_text_aggregator import AggregationType
 from app import languages
 from app.services import sounds
 from app.services.doses import naming_words
-from app.voice import how_much, spoken
+from app.voice import bounded, how_much, spoken
 from app.voice.guard_phrases import (
     COUNTING,
     COUNTING_LATIN,
@@ -78,9 +79,11 @@ from app.voice.guard_phrases import (
     Phrases,
     Stopping,
 )
+from app.voice.prompts import intro_line
 from app.voice.sarvam_services import SentenceAggregator
 from app.voice.second_opinion import SecondOpinion
-from app.voice.session import CallSession
+from app.voice.session import CallSession, HouseLine
+from app.voice.tools import callback_refusal
 
 # "..., ok?" asks nothing: the sentence before it is still an instruction.
 _TAG_QUESTION = re.compile(
@@ -161,7 +164,7 @@ _GIVEN_UP = re.compile(
 class Verdict(Enum):
     SAY = auto()
     DROP = auto()
-    REPLACE = auto()  # by the line about a missed dose
+    REPLACE = auto()  # by the referral to a doctor or pharmacist
 
 
 class Context(NamedTuple):
@@ -432,6 +435,12 @@ def judge(sentence: str, language: str, context: Context = Context()) -> Verdict
     return Verdict.SAY
 
 
+def calls_for_help(text: str, language: str) -> bool:
+    """Whether anything the model wrote calls for help at once. It picks our own line for that."""
+    find = _PATTERNS[language]
+    return any(_emergency(_spoken_part(part), find) for part in how_much.sentences(text))
+
+
 def _utterances(sentence: str, find: Phrases) -> list[str]:
     """A sentence, or the statement and the question joined in it."""
     if not _spoken_part(sentence).endswith(("?", "？")):
@@ -499,7 +508,8 @@ class Turn:
         asked_of_a_miss = _asks(asked, find.missed, how, find) and not (
             words and how.refused.search(words[0].strip(_AROUND_A_WORD)))
         late = theirs and bool(find.missed.search(spoken_of))
-        our_line = _plain(spoken.SPOKEN[self._language].ask_about_missed) in self._asked
+        our_line = any(_plain(line) in self._asked for line in (
+            spoken.SPOKEN[self._language].ask_doctor, spoken.RETIRED_REFERRALS[self._language]))
         return before or asked_of_a_miss, late or asked_of_a_miss or our_line
 
     def _took_it(self, heard: str, asked: str, theirs: bool, *, pending: bool) -> bool:
@@ -598,6 +608,14 @@ class Turn:
         return self._heard
 
     @property
+    def strengths(self) -> frozenset[float]:
+        return self._strengths
+
+    def ruled(self, text: str) -> str:
+        """A sentence as the rules read it, with each confirmed medicine as a tablet."""
+        return self._ruled(text)
+
+    @property
     def took_more(self) -> bool:
         return self._heard is not None and _took_more(self._heard, self._find)
 
@@ -623,7 +641,7 @@ class Turn:
             if verdict is Verdict.SAY:
                 lines.append(part)
             elif verdict is Verdict.REPLACE and not (self._replaced or replaced):
-                lines.append(spoken.SPOKEN[self._language].ask_about_missed)
+                lines.append(spoken.SPOKEN[self._language].ask_doctor)
                 replaced = True
         if lines == parts:
             return sentence, False, written
@@ -649,14 +667,6 @@ class Turn:
         unfinished = unfinished.strip()
         line = self._decide(unfinished)[0] if unfinished else None
         return " ".join([*self.said, line] if line else self.said)
-
-    def closing(self) -> str | None:
-        """Something to say when nothing is left of what the model wrote: never silence."""
-        if not self.written or self.said:
-            return None
-        line = spoken.SPOKEN[self._language].all_right
-        self.said.append(line)
-        return line
 
 
 def last_exchange(transcript: list[str]) -> tuple[str | None, str]:
@@ -696,8 +706,16 @@ def turn_after(transcript: list[str], language: str, medicines: Collection[str] 
     return turn
 
 
+def passes_strictly(sentence: str, turn: Turn, language: str) -> bool:
+    """By the rules as they stand with a dose missed and a medicine in the air."""
+    strict = Context(medicine=True, late=True, strengths=turn.strengths)
+    parts = _utterances(sentence, _PATTERNS[language])
+    return all(judge(turn.ruled(part), language, strict) is Verdict.SAY for part in parts)
+
+
 class SpokenGuard(FrameProcessor):
-    """Between the model and the voice. Sends the voice whole sentences that have passed.
+    """Between the model and the voice. Sends the voice whole sentences that have passed, or our
+    own lines in their place (`bounded.py` says when, and which).
 
     It runs in the model's own task (direct mode), so `session` already describes what will be
     spoken by the time a tool call of the same reply reads it.
@@ -708,13 +726,60 @@ class SpokenGuard(FrameProcessor):
         self._session = session
         self._second_opinion = second_opinion
         self._splitter = SentenceAggregator()
+        self._hang_up: asyncio.Task | None = None
         self._turn = self._new_turn()
+        self._reset()
+
+    def _reset(self) -> None:
+        self._written = ""  # all the model wrote in this reply
+        self._said: list[str] = []  # all that is spoken for it
+        self._stopped = False  # a sentence of it was stopped: the rest is not read
+        self._emergency = False
+        self._ours = False  # a line of ours came through the model
+        self._silent = False  # this turn of the parent's has had its fixed line
+        self._turn_number = 0
+        self._open = False
+
+    def _language(self) -> str:
+        return languages.call_language(self._session.parent_context.get("language"))
+
+    def _medicines(self) -> list[str]:
+        known = self._session.parent_context.get("reminders") or []
+        return [r["title"] for r in known if r.get("kind") == "medicine"]
+
+    def _held(self) -> set[str]:
+        parent = self._session.parent_context
+        names = (parent.get("name"), parent.get("child_name") or (parent.get("users") or {}).get("name"))
+        return {word for name in names if name for word in bounded.tokens(str(name))}
 
     def _new_turn(self) -> Turn:
-        known = self._session.parent_context
-        language = languages.call_language(known.get("language"))
-        medicines = [r["title"] for r in known.get("reminders") or [] if r.get("kind") == "medicine"]
-        return turn_after(self._session.transcript, language, medicines)
+        return turn_after(self._session.transcript, self._language(), self._medicines())
+
+    def _standing(self) -> bounded.Standing:
+        """Worked out afresh each time: a late transcript counts, and the door never reopens."""
+        talk = self._session.talk
+        found = bounded.standing(self._session.transcript, self._language(), self._medicines(),
+                                 self._held(), talk.came_up)
+        if found is bounded.Standing.BOUNDED:
+            talk.close(self._turn_number)
+        return found
+
+    def _begin(self) -> None:
+        self._turn = self._new_turn()
+        self._reset()
+        session, talk = self._session, self._session.talk
+        session.reply_emptied = False
+        session.tools_called = {}
+        if talk.agenda is None:
+            parent = session.parent_context
+            talk.agenda = bounded.agenda(parent, bounded.local_now(parent))
+        self._turn_number = len(bounded.turns(session.transcript))
+        if talk.due_to_close(self._turn_number):
+            talk.close(self._turn_number)
+        standing = self._standing()
+        self._open = standing is bounded.Standing.OPEN
+        session.fixed_reply = not self._open
+        self._silent = not self._open and self._turn_number > 0 and talk.answered == self._turn_number
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
@@ -722,40 +787,116 @@ class SpokenGuard(FrameProcessor):
             self._second_opinion.warm()
         if direction is FrameDirection.DOWNSTREAM:
             if isinstance(frame, LLMFullResponseStartFrame):
-                self._turn = self._new_turn()
-                self._session.reply_emptied = False
+                self._begin()
                 await self._splitter.reset()
+            elif isinstance(frame, HouseLine):
+                self._ours = True
+                await self._say(bounded.House(frame.text.strip()))
+                return
             elif isinstance(frame, LLMTextFrame) and not frame.skip_tts:
                 await self._write(frame.text)
                 return
             elif isinstance(frame, LLMFullResponseEndFrame):
                 await self._finish()
         if isinstance(frame, InterruptionFrame):
+            speech = self._session.speech
+            if self._session.talk.sent and (speech.started.is_set() or not speech.stopped.is_set()):
+                self._session.talk.cut.add(len(self._session.talk.sent) - 1)
             await self._splitter.handle_interruption()
         await self.push_frame(frame, direction)
 
     async def _write(self, text: str) -> None:
+        self._written += text
+        if not self._open or self._stopped:
+            return
         async for sentence in self._splitter.aggregate(text):
-            await self._say(await self._checked(sentence.text))
+            await self._consider(sentence.text)
         unfinished = self._splitter.text.text
-        heard = self._turn.heard_so_far(unfinished)
-        written = bool(self._turn.written or unfinished.strip())
+        heard = "" if self._stopped else self._turn.heard_so_far(unfinished)
         if heard:
             self._session.last_assistant_text = heard
-        self._session.reply_emptied = written and not heard
+        self._session.reply_emptied = bool(self._turn.written or unfinished.strip()) and not heard
+
+    async def _consider(self, sentence: str) -> None:
+        """An open reply, sentence by sentence. The first that does not pass ends it, and a line
+        of ours follows. Every test here can only stop a sentence, never change one."""
+        sentence = sentence.strip()
+        if self._stopped or not sentence:
+            return
+        line = await self._passed(sentence)
+        if line:
+            self._said.append(line)
+            await self._say(line)
+        else:
+            self._stopped = True
+            self._session.fixed_reply = True
+
+    async def _passed(self, sentence: str) -> str | None:
+        language, find = self._language(), _PATTERNS[self._language()]
+        if self._standing() is not bounded.Standing.OPEN:
+            return None
+        if bounded.signal(sentence, self._medicines()):
+            self._session.talk.close(self._turn_number)
+            return None
+        if _emergency(_spoken_part(sentence), find):
+            self._emergency = True  # it picks our own line for it
+            return None
+        if bounded.takes_or_stops(sentence, language):
+            return None
+        if await self._checked(sentence) != sentence:
+            return None
+        return sentence if passes_strictly(sentence, self._turn, language) else None
 
     async def _finish(self) -> None:
         rest = await self._splitter.flush()
         # A reply the parent talked over ends half way through a word: that half is never said.
         if asyncio.current_task().cancelling():
             return
-        if rest:
-            await self._say(await self._checked(rest.text))
-        closing = self._turn.closing()
-        self._session.reply_emptied = closing is not None
-        await self._say(closing)
-        if self._turn.said:
-            self._session.last_assistant_text = " ".join(self._turn.said)
+        if rest and self._open:
+            await self._consider(rest.text)
+        talk = self._session.talk
+        if not (self._ours or self._silent):
+            standing = self._standing()
+            whole = standing is bounded.Standing.OPEN and self._open and not self._stopped
+            # A reply of tool calls alone is asked for again, with their results.
+            if not (whole and (self._said or not self._written.strip())):
+                await self._answer(behind=standing is bounded.Standing.BOUNDED)
+        if self._said:
+            self._session.last_assistant_text = " ".join(self._said)
+            self._session.reply_emptied = False
+            talk.sent.append(" ".join(self._said))
+
+    async def _answer(self, *, behind: bool) -> None:
+        """Our lines, after whatever of the model's was said."""
+        session, talk = self._session, self._session.talk
+        lines = spoken.for_parent(session.parent_context)
+        tools = session.tools_called
+        emergency = self._emergency or calls_for_help(self._written, self._language())
+        later = tools.get("schedule_busy_callback")
+        choice = bounded.choose(
+            talk, lines,
+            intro=bounded.House(intro_line(session.parent_context)),
+            turn=(bounded.turns(session.transcript) or [""])[-1],
+            turn_number=self._turn_number,
+            model_text=self._written,
+            medicines=self._medicines(),
+            end_call="end_call" in tools,
+            emergency=emergency,
+            call_back=later is not None and callback_refusal(
+                session, later.get("delay_minutes"), datetime.now(UTC)) is None,
+            bounded=behind,
+        )
+        talk.answered = self._turn_number
+        for line in choice.lines:
+            self._said.append(line)
+            await self._say(line)
+        if choice.ends:
+            self._hang_up = self.create_task(self._after_goodbye())
+
+    async def _after_goodbye(self) -> None:
+        await self._session.speech.wait_until_finished(start_grace=5.0)
+        await self._session.hang_up()
+        await self._session.stop()
 
     async def _checked(self, sentence: str) -> str | None:
         """What the rules, and the second opinion where there is one, let be spoken."""

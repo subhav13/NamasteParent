@@ -10,6 +10,7 @@ from app import database
 from app import logger as app_logger
 from app.logger import logger
 from app.services import doses, questions
+from app.voice import bounded, spoken
 from app.utils.scheduling import local_day_start, utc_now
 from app.voice.gemini_live_bot import build_gemini_pipeline
 from app.voice.hangup import HangupManager
@@ -30,16 +31,25 @@ _finishing: set[asyncio.Task] = set()
 
 
 def resolve_provider() -> str:
-    """The configured provider, or the other one if only its key is present."""
-    keys = {"sarvam": settings.SARVAM_API_KEY, "gemini_live": settings.GEMINI_API_KEY}
-    preferred = settings.VOICE_PROVIDER
-    if keys[preferred]:
-        return preferred
-    for provider, key in keys.items():
-        if key:
-            logger.warning(f"[Voice] {preferred} has no API key. Falling back to {provider}.")
-            return provider
-    raise RuntimeError("No voice provider key: set SARVAM_API_KEY or GEMINI_API_KEY.")
+    """Sarvam, whose every sentence can be checked, unless the owner chooses otherwise.
+
+    Gemini Live makes sound itself, so nothing it says can be checked or kept off medicines. It is
+    never chosen because a key is missing, and choosing it needs ALLOW_UNCHECKED_VOICE."""
+    if settings.VOICE_PROVIDER == "gemini_live":
+        if not settings.ALLOW_UNCHECKED_VOICE:
+            raise RuntimeError(
+                "Gemini Live's speech cannot be checked. Set VOICE_PROVIDER=sarvam, "
+                "or ALLOW_UNCHECKED_VOICE=true to use it all the same."
+            )
+        if settings.GEMINI_API_KEY:
+            return "gemini_live"
+        if settings.SARVAM_API_KEY:
+            logger.warning("[Voice] gemini_live has no API key. Using sarvam.")
+            return "sarvam"
+        raise RuntimeError("No voice provider key: set GEMINI_API_KEY or SARVAM_API_KEY.")
+    if settings.SARVAM_API_KEY:
+        return "sarvam"
+    raise RuntimeError("No voice provider key: set SARVAM_API_KEY.")
 
 
 def validate_voice_config() -> None:
@@ -162,10 +172,14 @@ class _Call:
             if session is None or (self.failed and not heard):
                 await post_call.abort_call(self.log_id, self.parent_id, "voice_session_failed")
                 return
+            talk = session.talk
             await post_call.finalize_call(
                 self.log_id,
                 session.parent_context,
                 "\n".join(session.transcript),
+                # Only what a closed yes to our own question shows: a Gemini call asks none.
+                verified=bounded.verified(session.transcript, talk.agenda or (),
+                                          spoken.for_parent(session.parent_context), talk.sent, talk.cut),
                 accepted_metrics=session.accepted_metrics,
                 dynamic_reschedule=session.dynamic_reschedule,
                 voicemail=session.voicemail,

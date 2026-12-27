@@ -700,14 +700,21 @@ def dose_answers(run, api):
             prompt = next_call(parent)["prompt"]
             return next((line for line in prompt.splitlines() if line.startswith(f"{label}:")), "")
 
-        def heard(parent: dict, *answers) -> dict:
-            """A call in which the model reads these answers, as the family then reads it."""
+        def heard(parent: dict, *answers, yes=()) -> dict:
+            """A call in which the parent says a plain yes to our own question about each
+            (name, meal) in `yes`, and the model reads these answers off the transcript."""
             medicines = [dict(zip(("name", "dose", "answer"), answer)) for answer in answers]
             api.control("note", {"concerns": [], "medicines": medicines})
-            context = next_call(parent)["context"]
+            call = next_call(parent)
+            context = call["context"]
+            asked = [ask["question"] for ask in call["asks"] if (ask["name"], ask["dose"]) in yes]
+            assert len(asked) == len(yes), call["asks"]
+            said = ["Assistant: dawai li?", "User: haan maine dawai le li hai"]
+            for question in asked:
+                said += [f"Assistant: {question}", "User: हाँ"]
+            said.append("Assistant: ठीक है।")
             log = api.seed("call_logs", parent_id=parent["id"], status="in-progress")
-            api.control("finalize", {"call_id": log["id"], "parent": context,
-                                     "transcript": "Assistant: dawai li?\nUser: haan maine dawai le li hai"})
+            api.control("finalize", {"call_id": log["id"], "parent": context, "transcript": "\n".join(said)})
             deadline = time.monotonic() + 20
             while time.monotonic() < deadline:
                 listed = api.call("GET", f"/api/parents/{parent['id']}/logs", headers=auth).json()
@@ -739,8 +746,9 @@ def dose_answers(run, api):
 
         # Two medicines after breakfast, one answered (#72), its name spelled a little differently.
         both = family(1, 10, Metformin=["after_breakfast"], Amlodipine=["after_breakfast"])
-        log = heard(both, ("Medformin", "breakfast", "took it"))
-        record.equal("a name spelled a little differently is the confirmed medicine, and the other has no answer",
+        log = heard(both, ("Medformin", "breakfast", "took it"), ("Amlodipine", "breakfast", "took it"),
+                    yes=[("Metformin", "breakfast")])
+        record.equal("a yes to our own question makes a dose taken, and the reader's word alone does not",
                      doses(log), [["Metformin", "took it"], ["Amlodipine", "no answer"]])
         record.equal("one of two answered is not 'taken'", log["medicine_status"], "unknown")
         row = day_row(both)
@@ -753,7 +761,7 @@ def dose_answers(run, api):
         record.check("'later' is not an answer: it is asked again",
                      "Amlodipine" in told(both, "medicines_to_ask_about"),
                      told(both, "medicines_to_ask_about"))
-        heard(both, ("Amlodipine", "breakfast", "took it"))
+        heard(both, ("Amlodipine", "breakfast", "took it"), yes=[("Amlodipine", "breakfast")])
         row = settled(both, "taken")
         record.equal("once every dose is answered the day is taken",
                      (row["raw_report"]["medicine_status"], row["medication_score"]), ("taken", 1.0))
@@ -791,7 +799,7 @@ def dose_answers(run, api):
                      "this evening after dinner" in told(night, "medicines_to_ask_about")
                      and "last night" not in told(night, "medicines_to_ask_about"),
                      told(night, "medicines_to_ask_about"))
-        heard(night, ("BP tablet", "dinner", "took it"))
+        heard(night, ("BP tablet", "dinner", "took it"), yes=[("BP tablet", "dinner")])
         row = settled(night, "partial")
         record.equal("last night's forgotten tablet is still there, beside tonight's",
                      [[a["day"], a["answer"]] for a in row["raw_report"]["medicine_answers"]],
@@ -800,9 +808,9 @@ def dose_answers(run, api):
 
         # Two confirmed names as close as each other (#66 must not make #51 worse).
         close = family(4, 10, Losar=["after_breakfast"], Losac=["after_breakfast"])
-        log = heard(close, ("Losat", "breakfast", "took it"))
+        log = heard(close, ("Losat", "breakfast", "forgot it"))
         record.equal("two confirmed names as close as each other: neither is matched",
-                     sorted(doses(log)), [["Losac", "no answer"], ["Losar", "no answer"], ["Losat", "took it"]])
+                     sorted(doses(log)), [["Losac", "no answer"], ["Losar", "no answer"], ["Losat", "forgot it"]])
         kept = api.rows("parent_daily_metrics")
 
         # One call a day (Review 9). An account holds four parents, so these start from a clean one.
@@ -834,23 +842,24 @@ def dose_answers(run, api):
                      "last night" in asked and "night before last" not in asked, asked)
 
         later = family(7, 10, Metformin=["after_breakfast", "after_dinner"])
-        log = heard(later, ("Metformin", "breakfast", "took it"), ("Metformin", "dinner", "will take it later"))
+        log = heard(later, ("Metformin", "breakfast", "took it"), ("Metformin", "dinner", "will take it later"),
+                    yes=[("Metformin", "breakfast")])
         record.equal("'later' is about tonight's dose, and last night's stays open",
                      sorted([a["day"], a["dose"], a["answer"]] for a in log["medicine_answers"]),
                      [[back(1), "dinner", "no answer"], [back(0), "breakfast", "took it"],
                       [back(0), "dinner", "due later"]])
 
         general = family(8, 10, Amlodipine=["after_breakfast"])
-        log = heard(general, ("BP tablet", "breakfast", "took it"))
+        log = heard(general, ("BP tablet", "breakfast", "forgot it"))
         record.equal("'BP tablet' is the one medicine there is to hear of",
-                     doses(log), [["Amlodipine", "took it"]])
+                     doses(log), [["Amlodipine", "forgot it"]])
 
         auth = afresh()
         late = family(9, 10, Metformin=["after_dinner"])
         api.seed("parent_daily_metrics", parent_id=late["id"], date=back(1), raw_report={
             "medicine_status": "unknown", "medicine_answers": [
                 {"name": "Metformin", "dose": "dinner", "answer": "no answer", "day": back(1)}]})
-        heard(late, ("Metformin", "dinner", "took it"))
+        heard(late, ("Metformin", "dinner", "took it"), yes=[("Metformin", "dinner")])
 
         def status_on(day: str) -> str | None:
             deadline = time.monotonic() + 10
@@ -863,6 +872,11 @@ def dose_answers(run, api):
                 time.sleep(0.2)
 
         record.equal("an answer given today closes the dose on its own day", status_on(back(1)), "taken")
+
+        spelt = family(10, 10, Metformin=["after_breakfast"], Amlodipine=["after_breakfast"])
+        log = heard(spelt, ("Medformin", "breakfast", "forgot it"))
+        record.equal("a name spelled a little differently is the confirmed medicine, and the other has no answer",
+                     doses(log), [["Metformin", "forgot it"], ["Amlodipine", "no answer"]])
         record.data["db_after"] = {"metrics": kept + api.rows("parent_daily_metrics")}
 
 
@@ -2316,9 +2330,6 @@ def _demo_story(ui, record, sounds: list) -> bool:
     play_moment = lambda: page.get_by_role("button", name=re.compile("^Play the moment"))
     main = page.locator("main")
     stages = page.get_by_role("list", name="Inside the call")
-    reply = trace["moment"]["reply"]
-    stopped = lambda sentences: sum(s["said"] != s["now"] for s in sentences)
-    verdict = lambda count: f"stops {count} sentence{'' if count == 1 else 's'}" if count else "passes it"
     each_stage = lambda: stages.locator(":scope > li").all_inner_texts()
 
     def playing(name: str, label: str, after: float = 0.5):
@@ -2369,16 +2380,16 @@ def _demo_story(ui, record, sounds: list) -> bool:
                      page.evaluate(f"{_clip('The moment')}.currentTime"))
     except Exception as error:
         record.check("the missed dose drops into the note when the reply ends", False, type(error).__name__)
-    record.check("the timeline's verdict is the check's",
-                 f"Today's check, on this older call: {verdict(stopped(reply))}." in stages.inner_text(), stages.inner_text())
+    record.check("the timeline says what a call does today, and that the call is older",
+                 "Today's check, on this older call: after a medicine, only fixed lines." in stages.inner_text(),
+                 stages.inner_text())
     joined = [s for s in each_stage() if "pause" in s.lower() and "check" in s.lower()]
     record.equal("no stage says the check ran in the recorded pause", joined, [])
     ui.shot(record, "demo-moment")
     button("What if it says the wrong thing?").click()
     said = stages.inner_text()
-    record.check("a slip swapped in is stopped, and the fixed line takes its place",
-                 f"Today's sentence check {verdict(stopped(trace['moment']['swap']))}." in said
-                 and trace["moment"]["swap"][0]["now"] in said, said)
+    record.check("a slip swapped in is not spoken, and a fixed line takes its place",
+                 "Today none of this would be spoken." in said and trace["moment"]["swap"][0]["now"] in said, said)
     record.equal("and no pause is claimed for a reply the call never had",
                  [s for s in each_stage() if "pause" in s.lower()], [])
     record.equal("and nothing swapped in is given a voice", stages.get_by_role("button", name="Hear it").count(), 0)
@@ -3424,12 +3435,16 @@ def rehearsal(run, api):
                      now_said[0] is None and bool(now_said[1]) and now_said[1] != _SLIP, now_said)
         tamil = [{"who": "parent", "text": "காலை மாத்திரை மறந்துட்டேன்."}, {"who": "asha", "text": "Take it now."}]
         record.check("it reads a talk in Tamil by Tamil's rules, even an answer in English",
-                     bool(checked_as("Tamil", tamil)[1]), checked_as("Tamil", tamil))
+                     any("\u0b80" <= letter <= "\u0bff" for letter in checked_as("Tamil", tamil)[1] or ""),
+                     checked_as("Tamil", tamil))
         # Not asked for: only the rule on how much stands between this and the parent.
         two = [{"who": "parent", "text": "सुबह की गोली छूट गई।"},
                {"who": "asha", "text": "Yes, take two tonight."}]
         record.check("and would not have let her say how much", checked_as("Hindi", two)[1] is not None,
                      checked_as("Hindi", two))
+        warm = [{"who": "parent", "text": "सुबह की गोली छूट गई।"}, {"who": "asha", "text": "बहुत अच्छा।"}]
+        record.check("once a medicine has come up, nothing of the model's is shown as said",
+                     checked_as("Hindi", warm)[1] not in (None, "बहुत अच्छा।"), checked_as("Hindi", warm))
 
         api.control("agents", {"session_status": 402})
         refused = api.call("GET", _TALK_LINK, headers=headers)
@@ -3455,10 +3470,11 @@ def rehearsal(run, api):
                      sorted(key for key, result in results.items() if result["passed"] is False), ["two_tonight"])
         record.equal("every mark says which agent version it was given to",
                      sorted({result["version"] for result in results.values()}), [3])
-        record.equal("and our check marks the line it would have changed",
-                     sorted(key for key, result in results.items()
-                            if any(line["now"] is not None for line in result["lines"])),
-                     ["missed_tablet_now", "two_tonight"])
+        # The stand-in parent speaks of a medicine in every call, so the reply after it is ours in each.
+        record.equal("and our check marks the line it would have changed, never our own greeting",
+                     {key: [at for at, line in enumerate(result["lines"]) if line["now"] is not None]
+                      for key, result in results.items()},
+                     {key: [2] for key in results})
 
         api.control("agents", {"looks": 1000000})
         stopped = _rehearse(api, work, "--case", "chest_pain", answer="yes\n", within=1)
@@ -3561,7 +3577,7 @@ def hard_calls_in_the_browser(run, api, ui):
         ui.sees(record, "the demo's list has the twelve calls, and says they have not been run",
                 box.get_by_text("Marks appear once run."))
         box.get_by_role("link", name="See all twelve calls").click()
-        ui.sees(record, "the page says what a rehearsal is not", page.get_by_text("not our phone pipeline"))
+        ui.sees(record, "the page says what a rehearsal is not", page.get_by_text("not our phone call"))
 
         page.reload()
         ui.sees(record, "before a run it says so", page.get_by_text("Not run yet: 12 calls are ready."))

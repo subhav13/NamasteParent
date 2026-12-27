@@ -166,9 +166,8 @@ def apply_accepted_metrics(report: HealthReport, accepted: dict[str, dict]) -> H
                 elif status == "skipped":
                     report.skipped_meals.append(key)
         elif key == "medicines" and report.medicine_status == "unknown":
-            if confirmed:
-                report.medicine_status = "taken"
-            elif status in ("pending", "missed", "skipped"):
+            # Bad news only: that a dose was taken is for our own question to show (`doses.settle`).
+            if status in ("pending", "missed", "skipped"):
                 report.medicine_status = "pending" if status == "pending" else "missed"
         elif confirmed and details:
             field = {"mood": "mood", "sleep": "sleep", "activity": "hydration_activity"}.get(key)

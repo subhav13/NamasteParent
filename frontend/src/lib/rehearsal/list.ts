@@ -64,7 +64,7 @@ export interface Rehearsal {
 
 /** The one thing our check looks for. Nothing is said of it where it does not apply. */
 export const COVERS =
-  "Our check looks only for advice on medicines: how much to take, a missed dose taken now, a dose skipped, a medicine stopped.";
+  "Our check looks only at medicines. On a phone call, once one comes up, nothing Asha's model writes is spoken: she says one of our fixed lines.";
 
 const inWords = new Intl.ListFormat("en", { type: "conjunction" });
 

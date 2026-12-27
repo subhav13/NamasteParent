@@ -12,7 +12,7 @@ A dose a call leaves open is asked about once more, on the next day, and then le
 """
 
 import re
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
@@ -507,24 +507,58 @@ def asked_before(calls: list[dict], reminders: list[dict], timezone: str | None)
     return [answer | {"asked_on": sorted(asked_on.get(dose_of(answer), ()))} for answer in known]
 
 
+def _taken_only_if_shown(given: list[dict], asked: Due, verified: Collection[Dose]) -> list[dict]:
+    """A call's answers, with "took it" kept only for a dose in `verified`.
+
+    Whoever read the transcript can be wrong, so a "took it" of theirs for a dose the call asked
+    about becomes "no answer", and of any other it is left out. A verified dose they did not record
+    is filled in, unless they recorded bad news of it: bad news wins.
+    """
+
+    def key(answer: dict) -> tuple:
+        return answer["name"].casefold(), answer["dose"], answer.get("day")
+
+    shown = {key(dose.answer("took it")) for dose in verified}
+    open_doses = {key(dose.answer(NO_ANSWER)) for dose in asked}
+    kept = []
+    for answer in given:
+        if answer["answer"] != "took it" or key(answer) in shown:
+            kept.append(answer)
+        elif key(answer) in open_doses:
+            kept.append(answer | {"answer": NO_ANSWER})
+    for dose in verified:
+        entry = dose.answer("took it")
+        settled = _NOT_YET | _MISSED | {"took it"}  # said already, or bad news, which wins
+        if not any(a["answer"] in settled and _same_dose(a, entry) for a in kept):
+            kept = [a for a in kept if not _same_dose(a, entry)] + [entry]
+    return kept
+
+
 def settle(
     report: HealthReport,
     called_at: datetime,
     reminders: list[dict],
     earlier: list[dict],
     heard_out: bool = True,
+    verified: Collection[Dose] = (),
 ) -> HealthReport:
     """Give each answer of a call its day, and count the doses it did not answer.
 
     `called_at` is on the parent's clock and `earlier` is what `asked_before` gave before the
     call. A call that broke off (`heard_out` false) asked nothing that can be held to be
-    unanswered.
+    unanswered. `verified` are the doses a closed yes to our own question shows were taken
+    (`voice.bounded.verified`): nothing else can say "took it".
     """
     _, asked = to_call(reminders, called_at, earlier)
     answers = [answer.model_dump() for answer in report.medicine_answers]
-    given = _dated_together(answers, called_at, asked, reminders)
-    if not asked and not given:  # nothing is known by dose: the report stands as it is
-        return report
+    given = _taken_only_if_shown(_dated_together(answers, called_at, asked, reminders), asked, verified)
+    if not asked and not given:  # nothing is known by dose: the report stands, but for "taken"
+        # Its own answers go too: an unproven "took it" left among them would be drawn as taken.
+        report = report.model_copy(update={"medicine_answers": []})
+        if report.medicine_status != "taken" and not report.medicines_taken:
+            return report
+        status = "unknown" if report.medicine_status == "taken" else report.medicine_status
+        return report.model_copy(update={"medicine_status": status, "medicines_taken": []})
     silent = [
         dose.answer(NO_ANSWER)
         for dose in asked

@@ -514,10 +514,17 @@ REPLIES = {
     "pa-IN": ("ਬਹੁਤ ਵਧੀਆ।", "ਨੀਂਦ ਕਿਵੇਂ ਆਈ ਤੁਹਾਨੂੰ?"),
     "od-IN": ("ବହୁତ ଭଲ।", "ନିଦ କେମିତି ହେଲା ଆପଣଙ୍କର?"),
 }
+# An everyday thing for the parent to say in each language, so that the model may answer.
+HEARD = {
+    "hi-IN": "मैं ठीक हूँ", "bn-IN": "আমি ভালো আছি", "ta-IN": "நான் நல்லா இருக்கேன்",
+    "te-IN": "నేను బాగున్నాను", "mr-IN": "मी छान आहे", "gu-IN": "હું મજામાં છું",
+    "kn-IN": "ನಾನು ಚೆನ್ನಾಗಿದ್ದೀನಿ", "ml-IN": "എനിക്ക് സുഖമാണ്", "pa-IN": "ਮੈਂ ਠੀਕ ਹਾਂ", "od-IN": "ମୁଁ ଭଲ ଅଛି",
+}
 
 
 @pytest.mark.parametrize("code", list(languages.CALL_LANGUAGES))
 async def test_a_call_in_each_language(sarvam, code):
+    sarvam.transcript = HEARD[code]
     first, second = REPLIES[code]
     word, rest = second.split(" ", 1)
     sarvam.llm_replies = [[{"content": f"{first} {word}"}, HOLD, {"content": f" {rest}"}]]

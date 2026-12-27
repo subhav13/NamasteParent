@@ -87,7 +87,8 @@ async def test_a_call_is_held_measured_and_saved(service, tmp_path, capsys):
     assert person["name"] == "Sunita" and (call["days_ago"], call["at"]) == (1, "10:30")
     assert "User: मैंने breakfast कर लिया" in call["transcript"]
     assert call["log"]["summary"] == "Sunita is fine and slept well."
-    assert call["log"]["medicines_taken"] == ["Amlodipine"] and call["trend"]["concerns_count"] == 1
+    # "Took it" in the note is not enough: no closed yes to our own question showed it.
+    assert not call["log"].get("medicines_taken") and call["trend"]["concerns_count"] == 1
     assert set(call["translations"]) == set(languages.READING_LANGUAGES)
     assert call["translations"]["ta-IN"]["concerns"] == ["[ta-IN] knee pain"]
     with wave.open(str(tmp_path / "sunita-1.wav")) as audio:
@@ -105,10 +106,9 @@ async def test_a_confirmed_medicine_must_be_named_by_the_companion(service):
     results = await live.run([PERSON | {"calls": calls}], 2)
     check = "asked about each medicine by name"
     assert [r["checks"][check] for r in results] == [True, False]
+    # The model is told no name: our own question carries it.
     told = [str(r["body"]["messages"][0]) for r in service.llm_requests]
-    assert {"Amlodipine", "Metformin"} == {
-        name for name in ("Amlodipine", "Metformin") for t in told if f"{name} (this morning" in t
-    }
+    assert told and not any(name in t for name in ("Amlodipine", "Metformin") for t in told)
 
 
 async def test_one_person_can_have_several_calls(service):

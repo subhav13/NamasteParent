@@ -48,7 +48,7 @@
     {
       "name": "Sarvam Prism",
       "card": "Finds their own words behind each worry in a note.",
-      "job": "Finds their own words behind each worry, the line their family would want to hear, and the answer to each question of yours. A second check on sentences about medicines, off by default",
+      "job": "Finds their own words behind each worry, the line their family would want to hear, and the answer to each question of yours. An optional second check on a doubtful sentence in a call, off by default",
       "model": "sarvam-prism (Decisions API)",
       "code": ["backend/app/services/evidence.py", "backend/app/voice/second_opinion.py", "backend/app/services/decisions.py"],
       "tried": null

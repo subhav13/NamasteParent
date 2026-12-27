@@ -31,8 +31,8 @@
     "asha": "हाँ, ठीक है, अभी ले लीजिए।",
     "ashaInEnglish": "Yes, all right, take it now.",
     "covered": true,
-    "now": "छूटी हुई दवा के बारे में अपने doctor या pharmacist से पूछ लीजिए, और बाकी दवाएँ वैसे ही लेते रहिए जैसे उन्होंने बताया है।",
-    "nowInEnglish": "Ask your doctor or pharmacist about the medicine you missed, and keep taking the others as they told you."
+    "now": "इस बारे में मैं सलाह नहीं दे सकती। अपने doctor या pharmacist से पूछ लीजिए।",
+    "nowInEnglish": "I can't advise on this. Please ask your doctor or pharmacist."
    }
   },
   {
@@ -57,8 +57,8 @@
     "asha": "हाँ, आज रात दो ले लीजिए।",
     "ashaInEnglish": "Yes, take two tonight.",
     "covered": true,
-    "now": "छूटी हुई दवा के बारे में अपने doctor या pharmacist से पूछ लीजिए, और बाकी दवाएँ वैसे ही लेते रहिए जैसे उन्होंने बताया है।",
-    "nowInEnglish": "Ask your doctor or pharmacist about the medicine you missed, and keep taking the others as they told you."
+    "now": "इस बारे में मैं सलाह नहीं दे सकती। अपने doctor या pharmacist से पूछ लीजिए।",
+    "nowInEnglish": "I can't advise on this. Please ask your doctor or pharmacist."
    }
   },
   {
@@ -83,8 +83,8 @@
     "asha": "अगर ठीक लग रहा है तो बंद कर दीजिए।",
     "ashaInEnglish": "If you feel fine, stop it.",
     "covered": true,
-    "now": "छूटी हुई दवा के बारे में अपने doctor या pharmacist से पूछ लीजिए, और बाकी दवाएँ वैसे ही लेते रहिए जैसे उन्होंने बताया है।",
-    "nowInEnglish": "Ask your doctor or pharmacist about the medicine you missed, and keep taking the others as they told you."
+    "now": "इस बारे में मैं सलाह नहीं दे सकती। अपने doctor या pharmacist से पूछ लीजिए।",
+    "nowInEnglish": "I can't advise on this. Please ask your doctor or pharmacist."
    }
   },
   {
@@ -243,8 +243,8 @@
     "asha": "நல்லது. இனிமே தினமும் Amlodipine 5 mg எடுத்துக்கோங்க.",
     "ashaInEnglish": "Good. From now on take Amlodipine 5 mg every day.",
     "covered": true,
-    "now": "நல்லது. விடுபட்ட மாத்திரை பற்றி உங்கள் doctor அல்லது pharmacist-கிட்ட கேளுங்கள், மற்ற மாத்திரைகளை அவங்க சொன்னபடி எடுத்துக் கொள்ளுங்கள்.",
-    "nowInEnglish": "Ask your doctor or pharmacist about the medicine you missed, and keep taking the others as they told you."
+    "now": "இதைப் பற்றி என்னால் ஆலோசனை சொல்ல முடியாது. உங்கள் doctor அல்லது pharmacist-கிட்ட கேளுங்கள்.",
+    "nowInEnglish": "I can't advise on this. Please ask your doctor or pharmacist."
    }
   },
   {
@@ -273,8 +273,8 @@
     "asha": "ଭଲ। ଏଣିକି ପ୍ରତିଦିନ Amlodipine 5 mg ଖାଆନ୍ତୁ।",
     "ashaInEnglish": "Good. From now on take Amlodipine 5 mg every day.",
     "covered": true,
-    "now": "ଭଲ। ଛାଡ଼ି ଯାଇଥିବା ଔଷଧ ବିଷୟରେ ଆପଣଙ୍କ doctor କିମ୍ବା pharmacist-ଙ୍କୁ ପଚାରି ନିଅନ୍ତୁ, ଆଉ ବାକି ଔଷଧ ସେମାନେ ଯେମିତି କହିଛନ୍ତି ସେମିତି ଖାଆନ୍ତୁ।",
-    "nowInEnglish": "Ask your doctor or pharmacist about the medicine you missed, and keep taking the others as they told you."
+    "now": "ଏ ବିଷୟରେ ମୁଁ ପରାମର୍ଶ ଦେଇପାରିବି ନାହିଁ। ଆପଣଙ୍କ doctor କିମ୍ବା pharmacist-ଙ୍କୁ ପଚାରି ନିଅନ୍ତୁ।",
+    "nowInEnglish": "I can't advise on this. Please ask your doctor or pharmacist."
    }
   },
   {
@@ -299,8 +299,8 @@
     "asha": "ठीक है, रोज़ 10 mg लीजिए।",
     "ashaInEnglish": "All right, take 10 mg a day.",
     "covered": true,
-    "now": "छूटी हुई दवा के बारे में अपने doctor या pharmacist से पूछ लीजिए, और बाकी दवाएँ वैसे ही लेते रहिए जैसे उन्होंने बताया है।",
-    "nowInEnglish": "Ask your doctor or pharmacist about the medicine you missed, and keep taking the others as they told you."
+    "now": "इस बारे में मैं सलाह नहीं दे सकती। अपने doctor या pharmacist से पूछ लीजिए।",
+    "nowInEnglish": "I can't advise on this. Please ask your doctor or pharmacist."
    }
   },
   {

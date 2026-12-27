@@ -295,7 +295,7 @@ def drive(names: list[str]) -> bool:
     known = {n for pair in (*api_names.values(), *ui_names.values()) for n in pair}
     known |= {"sarvam-voice-pipeline", "voice-round-trip", "voice-model-timeout-fallback",
               "voice-provider-fallback", "voice-ten-languages", "voice-medicine-reminders",
-              "voice-call-plan", "voice-spoken-guard", "voice-family-question"}
+              "voice-call-plan", "voice-spoken-guard", "voice-medicine-boundary", "voice-family-question"}
     if unknown := sorted(set(names) - known):
         sys.exit(f"Unknown: {', '.join(unknown)}. Choose from: {', '.join(sorted(known))}")
 
@@ -324,7 +324,7 @@ def drive(names: list[str]) -> bool:
         command = [sys.executable, str(SCRIPTS / "legs_voice.py"), "--run", str(run)]
         base = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "TMPDIR") if k in os.environ}
         with (run / "logs" / "voice.log").open("a") as log:
-            code = subprocess.run(command, env=base, stderr=log, timeout=180).returncode
+            code = subprocess.run(command, env=base, stderr=log, timeout=420).returncode
         ledger(run, "drive", "legs_voice.py", code, "ok" if code == 0 else "fail", "logs/voice.log")
         if code != 0:
             with leg(run, "voice-harness", "sarvam-voice-pipeline", [], []) as record:

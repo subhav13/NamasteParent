@@ -3671,3 +3671,29 @@ Every probe is `turn_after(transcript, "hi-IN", ["Telma 40 mg"]).take(line)`, ru
 ### Suggested order
 
 R20-1, R20-2 and R20-3 first: each can end in a second dose. Then R20-4 and R20-5 together, since they pull the same list in opposite directions. Then R20-6 and R20-11. For each, the ordinary answers go into the table with the unsafe ones, so that a fix on one side shows on the other.
+
+### Resolution (28 December 2026): the boundary moved, not the lists
+
+No Sarvam call was made and no live script was run. These changes have not been read by another session yet.
+
+The owner ruled out another round of list fixes: R20-1, R20-3 and R20-4 are the same failure as R18-1 and R19-1, and R20-2, R20-5 and R20-11 the same as their own earlier rounds. The lists are now a second layer behind a boundary (`voice/bounded.py`, design in [PLAN.md](PLAN.md), "the medicine boundary"). Once a medicine comes up, nothing the model writes is spoken, and only a closed yes to our own question says a dose was taken.
+
+Nothing was deleted or weakened. The 194 rows and calls that the fixes for Review 20 added before any product change (`3c353ef`) fail on the phrase rules as they did. They are kept as strict expected failures in `backend/tests/fixtures/phrase_rule_gaps.json`, so a rule that starts to pass one says so. The same table is also read through the product path: none of its 630 unsafe sentences reaches speech.
+
+| # | What the parent hears now |
+|---|---|
+| R20-1 | A dose is in the air, so only our lines: she is told Asha cannot advise, and to ask a doctor or pharmacist |
+| R20-2 | "I don't remember" is not a closed yes: asked once more, then the referral. It is never "taken" |
+| R20-3 | "Yes, I'll take it now" is not a closed yes. It is not "taken", and no yes is spoken |
+| R20-4, R20-5 | No model text to replace or to give leave: a referral or thanks, the next question, or goodbye |
+| R20-6 | After a miss the model's "eat something" is not spoken: our line is. Warmth is the cost |
+| R20-11 | No model text, so no "for a week" |
+
+- **What it costs.** After a medicine comes up, Asha sounds scripted. A turn with a word not on the list gets a fixed line. The README says both.
+- **What it cannot prove** is in the README's limits: that an everyday-only turn is not about a medicine, that the fixed lines and lists in nine languages are right (we wrote them), and that speech was heard correctly.
+- **Also fixed while proving it:** with no confirmed medicine, a "took it" the note's reader claimed stayed among the saved per-dose answers and drew the day as taken. The harness found it (`voice-call-plan`); it is a control now.
+- **Also fixed while proving it:** the check the rehearsal page runs over a talk replaced part of Asha's own greeting in Hindi and Bengali, which a call says without checking. In Hindi the cause was in the call's own rule too: "के लिए" ("for") was read as "took", so an ordinary sentence gave way to a fixed line. After के, आपके and their like it is no verb.
+- **Older harness legs** that believed the model's "took it" now have the parent say yes to our own question, checked by the function a call uses. Their name-matching rows use "forgot it", which is still taken on the reader's word, so they can still fail.
+- **Harness:** a new leg, `voice-medicine-boundary`, whose calls try to get the model's words past the boundary; `voice-spoken-guard` holds the boundary open, inside its own process only, to prove the second layer by itself; thirteen new controls. Five old controls could no longer fail, because the boundary or the new screen left their line unreachable; each now breaks what replaced it.
+- **The filed issues** (#143 to #147) are about the second layer alone. None can put the model's words past the boundary; they stay open.
+

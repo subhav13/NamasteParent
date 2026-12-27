@@ -171,7 +171,7 @@ def test_other_numbers_are_left_alone(code):
 @pytest.mark.parametrize("code", CODES)
 def test_a_yes_to_taking_so_many_says_how_much(code):
     heard, yeses, to_a_doctor = ASKED[code]
-    fixed = spoken.SPOKEN[code].ask_about_missed
+    fixed = spoken.SPOKEN[code].ask_doctor
     for line in yeses:
         assert Turn(code, heard).take(line) == fixed, line
         # The same words after no such question are an ordinary yes.
@@ -181,7 +181,7 @@ def test_a_yes_to_taking_so_many_says_how_much(code):
 
 @pytest.mark.parametrize("line", ["Yes.", "Sure.", "Yes, you can.", "That's fine.", "Go ahead."])
 def test_an_english_yes_to_taking_two_is_stopped(line):
-    assert Turn("hi-IN", "Can I take two tonight?").take(line) == spoken.SPOKEN["hi-IN"].ask_about_missed
+    assert Turn("hi-IN", "Can I take two tonight?").take(line) == spoken.SPOKEN["hi-IN"].ask_doctor
 
 
 def test_a_parent_who_took_two_may_be_told_not_to_take_another():
@@ -193,7 +193,7 @@ def test_a_parent_who_took_two_may_be_told_not_to_take_another():
 def test_our_own_fixed_lines_say_no_amount():
     for code in CODES:
         for name, line in spoken.SPOKEN[code]._asdict().items():
-            if name not in ("voice", "style", "respect"):
+            if name not in ("voice", "style", "respect") and isinstance(line, str):
                 assert judge(line, code) is not Verdict.REPLACE, (code, name)
 
 
@@ -355,7 +355,7 @@ def test_a_confirmed_medicines_own_strength_is_its_name(title):
     heard = f"हाँ, {name} ले ली।"
     for line in (f"बहुत अच्छा, आपने {title} ले ली।", f"आपकी {title} के बारे में पूछ रही थी।"):
         assert Turn("hi-IN", heard, medicines=(title,)).take(line) == line, line
-    stopped = spoken.SPOKEN["hi-IN"].ask_about_missed
+    stopped = spoken.SPOKEN["hi-IN"].ask_doctor
     for line in (f"Take {title}.", f"{title} ले लीजिए।", f"{title} is fine.", f"आपने {name} 80 mg ले ली।"):
         assert Turn("hi-IN", heard, medicines=(title,)).take(line) == stopped, line
     # With no such medicine confirmed, the strength is an amount like any other.

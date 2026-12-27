@@ -24,6 +24,9 @@ The second readings of the sample prescription (`second_reading.json`: a model's
 recorded, and our own example) are compared with the first one here, by the rules the server
 compares with: what the dashboard shows as a difference is one.
 
+The calls were recorded before "taken" needed a closed yes to Asha's own question, so what was
+heard of a medicine then stands, and the demo's "How this was made" says so.
+
 A recording made before the app kept the answer about each dose can have it added by hand:
 `medicine_answers` with `marked_by_hand` saying why. The dashboard labels such a call.
 """
@@ -81,6 +84,14 @@ def confirmed(person: dict) -> list[dict]:
     ]
 
 
+def _heard_then(call: dict, reminders: list[dict], at: datetime) -> list[doses.Dose]:
+    """The doses a recorded call's own answers say were taken."""
+    taken = {(a["name"].casefold(), a["dose"]) for a in call.get("medicine_answers", [])
+             if a["answer"] == "took it"}
+    _, asked = doses.to_call(reminders, at, [])
+    return [dose for dose in asked if (dose.name.casefold(), dose.meal) in taken]
+
+
 def rebuild(call: dict, reminders: list[dict]) -> None:
     """Recompute, in place, what the app makes of one recorded call."""
     log, trend = call["log"], call["trend"]
@@ -91,7 +102,12 @@ def rebuild(call: dict, reminders: list[dict]) -> None:
     said |= {score: trend[score] or 0 for score in GRADES}
     report = HealthReport(**said, medicine_answers=call.get("medicine_answers", []))
     at = _clock(call, call["days_ago"])
-    report = call_plan.settle(report, at, {"reminders": reminders if call.get("needs") else []})
+    known = reminders if call.get("needs") else []
+    settled = call_plan.settle(report, at, {"reminders": known}, verified=_heard_then(call, known, at))
+    if not known:  # no dose to ask about: what was heard of a medicine stands
+        heard = {key: getattr(report, key) for key in ("medicine_status", "medicines_taken")}
+        settled = settled.model_copy(update=heard)
+    report = settled
 
     # The grades go with the note, as the API sends them: the week is coloured by them.
     log.update({key: getattr(report, key) for key in (*SETTLED, *FROM_ANSWERS, *GRADES)})

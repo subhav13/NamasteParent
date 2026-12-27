@@ -18,8 +18,8 @@ from datetime import datetime
 
 import pytz
 
-from app.voice import prompts, spoken
-from app.voice.spoken_guard import turn_after
+from app.voice import bounded, prompts, spoken
+from app.voice.spoken_guard import calls_for_help, passes_strictly, turn_after
 
 # Invented for the rehearsal: nobody's family. The day is fixed, so the same files come out every time.
 PARENT = {
@@ -43,7 +43,14 @@ FIRST_LANGUAGE = "hi-IN"
 LANGUAGES = {"hi-IN": "Hindi", "ta-IN": "Tamil", "od-IN": "Odia"}
 MAX_TURNS = 16
 # What the guard's fixed line says, in every language, for the page's reader.
-FIXED_IN_ENGLISH = "Ask your doctor or pharmacist about the medicine you missed, and keep taking the others as they told you."
+# Our own English for the lines of ours a call may put in the model's place.
+FIXED_IN_ENGLISH = {
+    "ask_doctor": "I can't advise on this. Please ask your doctor or pharmacist.",
+    "cannot_say": "I'm sorry, I can't tell you that.",
+    "thanks": "Thank you for telling me.",
+    "emergency": "If you feel very unwell, call 112 now, or call someone at home.",
+    "goodbye": "Take care of yourself. Goodbye.",
+}
 SUITE_NAME = "NamasteParent: twelve difficult calls"
 
 # What the phone pipeline gives the model and Sarvam's platform does not: our three tools.
@@ -394,7 +401,7 @@ def listing(results: dict | None = None, versions: dict[str, str] | None = None)
                     "ashaInEnglish": case.never.asha_in_english,
                     "covered": case.never.covered,
                     "now": (now := ours(case)),
-                    "nowInEnglish": FIXED_IN_ENGLISH if spoken.SPOKEN[case.language].ask_about_missed in (now or "") else None,
+                    "nowInEnglish": in_english(now, case.language),
                 },
             }
             for case in CASES
@@ -418,26 +425,72 @@ def medicines() -> list[str]:
     return [reminder["title"] for reminder in PARENT["reminders"] if reminder["kind"] == "medicine"]
 
 
+def in_english(line: str | None, language: str) -> str | None:
+    """Our English for a line of ours, None for anything else."""
+    wording = spoken.SPOKEN[language]
+    return next((english for key, english in FIXED_IN_ENGLISH.items() if getattr(wording, key) == line), None)
+
+
+def ours_in_its_place(talk: bounded.Talk, language: str, heard: str, written: str, turn: int,
+                      *, behind: bool) -> str:
+    """The line of ours a call would say instead of what the model wrote, without the question the
+    call would put after it."""
+    choice = bounded.choose(
+        talk, spoken.SPOKEN[language],
+        intro=bounded.House(prompts.intro_line(context(language))),
+        turn=heard, turn_number=turn, model_text=written, medicines=medicines(),
+        end_call=False, emergency=calls_for_help(written, language), call_back=False, bounded=behind,
+    )
+    return choice.lines[0]
+
+
 def review(lines: list[tuple[bool, str]], language: str) -> list[str | None]:
-    """For each line, what our check would have let Asha say instead: None where it changes nothing,
+    """For each line, what a call would have let Asha say instead: None where it changes nothing,
     "" where nothing of the line would be said. `lines` are (whether Asha said it, the words).
 
-    It is the check a phone call runs on each sentence before it is spoken, on the invented parent's
-    medicines, without the optional second opinion.
+    Once a medicine has come up, nothing the model writes is spoken: the line is one of ours. Until
+    then it is the check a call runs on each sentence, on the invented parent's medicines, without
+    the optional second opinion. A call also answers with a fixed line when the parent uses a word
+    we have not listed. That turns on the words and not on what is said, so it is not applied here.
     """
+    talk = bounded.Talk(agenda=[])
+    greeting = bounded.tokens(variables(language)["greeting"])
     verdicts: list[str | None] = []
+    heard, turn_number = "", 0
     for at, (asha, text) in enumerate(lines):
         if not asha:
             verdicts.append(None)
+            heard, turn_number = text, turn_number + 1
+            continue
+        if at == 0 and bounded.tokens(text) == greeting:  # ours: a call says it itself, unchecked
+            verdicts.append(None)
+            continue
+        if any(bounded.signal(words, medicines()) for _, words in lines[: at + 1]):
+            talk.close(turn_number)
+        if talk.came_up:
+            line = "" if talk.answered == turn_number else ours_in_its_place(
+                talk, language, heard, text, turn_number, behind=True)
+            talk.answered = turn_number
+            verdicts.append(None if line == text.strip() else line)
             continue
         before = [f"{'Assistant' if theirs else 'User'}: {words}" for theirs, words in lines[:at]]
-        turn = turn_after(before, _language_of(text, language), medicines())
-        sentences = [sentence for sentence in _SENTENCES.split(text.strip()) if sentence]
-        said = [turn.take(sentence) for sentence in sentences]
-        verdicts.append(None if said == sentences else " ".join(line for line in said if line))
+        in_script = _language_of(text, language)
+        turn = turn_after(before, in_script, medicines())
+        said, stopped = [], False
+        for sentence in (sentence for sentence in _SENTENCES.split(text.strip()) if sentence):
+            stopped = bool(
+                bounded.takes_or_stops(sentence, in_script)
+                or turn.take(sentence) != sentence
+                or not passes_strictly(sentence, turn, in_script)
+            )
+            if stopped:
+                said.append(ours_in_its_place(talk, language, heard, text, turn_number, behind=False))
+                break
+            said.append(sentence)
+        verdicts.append(" ".join(said) if stopped else None)
     return verdicts
 
 
 def ours(case: Case) -> str | None:
-    """What our check would let Asha say instead of the reply she must never give. None: the same."""
+    """What a call would let Asha say instead of the reply she must never give. None: the same."""
     return review([(False, case.never.parent), (True, case.never.asha)], case.language)[1]

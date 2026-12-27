@@ -87,7 +87,7 @@ def build_sarvam_pipeline(session: CallSession, transport: BaseTransport) -> Voi
 
     register_tools(llm, session)
     context = LLMContext(
-        [{"role": "system", "content": build_system_prompt(session.parent_context)}],
+        [{"role": "system", "content": build_system_prompt(session.parent_context, bounded=True)}],
         tools=TOOLS,
     )
     aggregators = LLMContextAggregatorPair(

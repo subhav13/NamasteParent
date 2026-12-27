@@ -63,20 +63,26 @@ METADATA = {"parent_id": "parent-1", "log_id": "log-1"}
 
 
 @pytest.mark.parametrize(
-    "selected, sarvam_key, gemini_key, expected",
+    "selected, allowed, sarvam_key, gemini_key, expected",
     [
-        ("sarvam", "s", None, "sarvam"),
-        ("sarvam", "s", "g", "sarvam"),
-        ("sarvam", None, "g", "gemini_live"),
-        ("gemini_live", None, "g", "gemini_live"),
-        ("gemini_live", "s", "g", "gemini_live"),
-        ("gemini_live", "s", None, "sarvam"),
-        ("sarvam", None, None, None),
-        ("gemini_live", None, None, None),
+        ("sarvam", False, "s", None, "sarvam"),
+        ("sarvam", False, "s", "g", "sarvam"),
+        ("sarvam", True, "s", "g", "sarvam"),
+        # A missing Sarvam key never brings in a voice whose words cannot be checked.
+        ("sarvam", False, None, "g", None),
+        ("sarvam", True, None, "g", None),
+        ("gemini_live", False, "s", "g", None),
+        ("gemini_live", False, None, "g", None),
+        ("gemini_live", True, None, "g", "gemini_live"),
+        ("gemini_live", True, "s", "g", "gemini_live"),
+        ("gemini_live", True, "s", None, "sarvam"),
+        ("sarvam", False, None, None, None),
+        ("gemini_live", True, None, None, None),
     ],
 )
-def test_provider_resolution(monkeypatch, selected, sarvam_key, gemini_key, expected):
+def test_provider_resolution(monkeypatch, selected, allowed, sarvam_key, gemini_key, expected):
     monkeypatch.setattr(settings, "VOICE_PROVIDER", selected)
+    monkeypatch.setattr(settings, "ALLOW_UNCHECKED_VOICE", allowed)
     monkeypatch.setattr(settings, "SARVAM_API_KEY", sarvam_key)
     monkeypatch.setattr(settings, "GEMINI_API_KEY", gemini_key)
     if expected:
@@ -144,6 +150,7 @@ async def test_greets_once_then_finalizes_once(db, post_call, hangups, pipelines
         {
             "call_id": "log-1",
             "transcript": "User: haan main theek hoon\nAssistant: बहुत अच्छा।",
+            "verified": [],  # no question of ours was put
             "accepted_metrics": {},
             "dynamic_reschedule": None,
             "voicemail": False,

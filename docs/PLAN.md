@@ -160,6 +160,17 @@ The first step's 22 seconds are in Odia. Most judges will read captions. After t
 | --- | --- |
 | Move the phone calls to Voice Agents | We would lose our check on each sentence before it is spoken |
 
+### PR 4, added after Review 20: the medicine boundary
+
+Six reviews of a sentence check built from phrase lists each found new ways past it, in ten languages. So the check is no longer what keeps a parent safe. `voice/bounded.py` is:
+
+1. **Once a medicine comes up, nothing the model writes is spoken** again in that call, and nothing it writes can mark a dose taken. What is said is made only of our fixed lines, the family's confirmed medicine names and the family's confirmed questions. The model's text only chooses a line.
+2. **Before that, the model may answer only an everyday turn:** every word on a short list for the parent's language. Its sentences also pass the old check as strictly as it goes, and none with a word for taking, stopping or forgetting is said. Anything else gets a fixed line.
+3. **Our code asks each due dose,** in fixed words, at the parent's third turn at the latest. A dose is **taken** only after a closed yes to that question, heard out. Everything else is not known, or bad news the model filed.
+4. **Gemini Live is off** unless `ALLOW_UNCHECKED_VOICE` is set.
+
+It costs warmth: after a medicine comes up Asha sounds scripted. The README says so. Open talk about medicines is left out of this preview on purpose. Deleting the phrase rules is left for later: they are a sound second layer, and their 194 known gaps are kept as strict expected failures (`backend/tests/fixtures/phrase_rule_gaps.json`).
+
 ### PR 5: `feat/m5-this-week`
 
 1. **The agent is two files,** `agents/this-week/AGENT.md` and `agent.json`: `sarvam-105b`, no web, no sandbox, no connectors, six model calls and six function calls at most, and an answer that must match a schema. `scripts/deploy_weekly_agent.py` is for the maintainer.
@@ -1244,7 +1255,7 @@ Next.js dashboard ──JWT──> FastAPI ──> SQLite file, or Cloudflare D1
 | Write thin Sarvam adapters on top of `piopiy-ai[sarvam]`. | `piopiy-ai` 0.6.1 predates the current models. It sends every `saaras*` model to the legacy translate-to-English socket, and sends Bulbul v2-only parameters to v4. Neither works for `saaras:v4` or `bulbul:v4-flash`. |
 | Use the realtime Saaras socket with `endpointing=manual`. | Silero VAD stays the single authority on turn boundaries. Two VADs disagreeing cuts people off mid-sentence. |
 | Default the voice LLM to `sarvam-105b-conversations`. | It never emits reasoning tokens, so the first word is fast. `sarvam-105b` is supported and used for post-call extraction. |
-| `VOICE_PROVIDER=sarvam` by default, `gemini_live` as the fallback. | If Sarvam is selected without a key and Gemini is configured, startup logs the fallback clearly. |
+| `VOICE_PROVIDER=sarvam`. `gemini_live` only with `ALLOW_UNCHECKED_VOICE=true`, never as a fallback. | Gemini Live makes sound itself, so nothing it says can be checked or kept off medicines. |
 | One consolidated SQL schema. | Easier for a new user than replaying dozens of historical migrations. |
 | No SMS, chat-app, or payment code. | Out of scope for this track. A caregiver confirms the parent agreed to be called. `check_subscription` is a stub that always allows. |
 

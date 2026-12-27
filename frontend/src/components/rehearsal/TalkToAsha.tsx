@@ -42,7 +42,7 @@ function Summary({ checked }: { checked: Checked }) {
   return (
     <p className="font-bold text-slate-900">
       {differ === 0
-        ? "Our check, which looks only for advice on medicines, would have changed nothing Asha said."
+        ? "Our check, which looks only at medicines, would have changed nothing Asha said."
         : `Our check would have replaced ${differ} of the ${said} things Asha said.`}
     </p>
   );
