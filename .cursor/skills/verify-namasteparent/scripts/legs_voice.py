@@ -359,10 +359,35 @@ async def spoken_guard_leg() -> None:
                 await settled(lambda: len(lines()) == 8)
                 record.equal("a confirmed medicine named in her script is not given up",
                              lines()[-1] if len(lines()) == 8 else "", f"Assistant: {HINDI.ask_about_missed}")
+                await how_much(server, call, lines, record)
                 transcript(record, call.session)
         finally:
             await server.stop()
         await second_opinion(record)
+
+
+async def how_much(server, call, lines, record) -> None:
+    """How much to take is never said, and what only looks like it is."""
+    named = "बहुत अच्छा, आपने Cardace 5 mg ले ली।"
+    walk = "दिन में दो बार टहल लीजिए।"
+    for heard, reply, expected, label, title in (
+        ("मैंने सुबह की गोली ले ली", "दो टैबलेट काफ़ी हैं।", None,
+         "two tablets are how much, whatever else is said of them", "Cardace"),
+        ("दो गोली लेनी चाहिए क्या?", "डॉक्टर कहते हैं कि यह ठीक है।", None,
+         "a yes to taking two is not excused by naming a doctor", "Cardace"),
+        ("आज मौसम अच्छा है", walk, walk, "a walk twice a day is not taken for a dose", "Cardace"),
+        ("हाँ, Cardace ले ली", named, named,
+         "the strength in a medicine's own name is not taken for an amount", "Cardace 5 mg"),
+    ):
+        call.session.parent_context["reminders"] = [{"kind": "medicine", "title": title}]
+        count, server.transcript, server.llm_replies = len(lines()), heard, [text_reply(reply)]
+        await call.say()
+        try:
+            await until(lambda: len(lines()) > count)
+        except TimeoutError:
+            pass  # the check says what did not happen
+        said = lines()[-1] if len(lines()) > count else ""
+        record.equal(label, said, f"Assistant: {expected or HINDI.ask_about_missed}")
 
 
 async def second_opinion(record) -> None:
