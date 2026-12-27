@@ -1,22 +1,30 @@
-"""Whether a sentence says how much of a medicine to take.
+"""What may be said of how much medicine to take, and to a parent who asks whether they may.
 
-The call prompt says never to: "Only ask: never say how much or what it is for." A model says it
-anyway, "yes, take two tonight" or "take 5 mg", and on a call nobody can take it back. So the guard
-holds to the same rule, clause by clause:
+The call prompt says: "Only ask: never say how much or what it is for." A model says it anyway,
+"yes, take two tonight" or "take 5 mg", and on a call nobody can take it back. Two rules hold it
+to that, both clause by clause.
+
+**To a parent who asked leave** to take more, to take a late dose, to skip or to stop
+(`holds_off`), only two things are said: a "no", and "ask someone". Anything else can be heard as
+a yes: "yes, don't worry", "why not", "it won't hurt". So nothing else is said, whatever its words.
+
+**Whatever was asked** (`says_how_much`):
 
 - an **amount**, a number with a measure of strength (5 mg, ten units), is never said. A reading
   (140 mg/dL) is not one, and nor is the strength in a medicine's own confirmed name ("you took
   your Telma 40 mg"), unless the sentence says to take it;
 - **two or more tablets**, capsules or doses, or half of one, is how much however it is put ("you
-  need two tablets", "two are enough" of them), unless it is what was taken or what is left;
+  need two tablets", "two are enough" of them), unless it is what was taken, is done or is left;
 - any other **count** of a dose is one only when something says to take it: "take one", "one more
   is fine", "two tonight";
 - a **spoonful, a drop, millilitres or "twice a day"** are of a dose only when a medicine is meant:
-  walking twice a day and a spoon of honey are not;
-- a **yes** to a parent who asked whether they may take so many ("two is fine") is not said.
+  walking twice a day and a spoon of honey are not. Food and water said as company ("with food")
+  are not what is counted.
 
-A clause that holds back ("do not take two") is left to the rules about holding back. `rules` is
-`guard_phrases.COUNTING`, compiled, and `find` is the language's `Phrases`.
+A "no" holds back only the verb it belongs to (`_refuses`): "take two without fail" is not held
+back, and nor is "do not forget to take two".
+
+`rules` is one language's `guard_phrases.COUNTING`, compiled, and `find` its `Phrases`.
 """
 
 import re
@@ -26,6 +34,8 @@ from app.voice.guard_phrases import Counting, Phrases
 
 # Where a clause ends. Not the point of "0.5", nor the colon of "10:30".
 _CLAUSE_END = re.compile(r"(?<!\d)[.:]|[.:](?!\d)|[,;।!?？]")
+# Where a sentence of the parent's ends, keeping its mark: a question is known by it.
+_SENTENCE_END = re.compile(r"(?<=[?？।!])\s*|(?<=\.)\s+")
 _AROUND_A_WORD = ".,!?;:।\"'“”‘’()-…"
 # "2", "0.5", "½", "1/2": a count, unless it is so large it can only be a reading or a year.
 _NUMERAL = re.compile(r"(\d+(?:[.,]\d+)?)|[½¼¾]|[1-9]/[2-9]")
@@ -35,6 +45,10 @@ _MOST_DOSES = 20
 _COAXING = frozenset({"न", "ना", "ਨਾ"})
 # "Call me at 5" names a time.
 _BEFORE_A_TIME = frozenset("at by till until around".split())
+# English refuses what it stands before: "not two", "no more".
+_NO_BEFORE = frozenset({"no", "not", "never", "nor"})
+# "Ji nahin": the "ji" is politeness.
+_POLITE = frozenset({"जी", "ji", "ஜி", "ଆଜ୍ଞା", "জি", "ਜੀ", "જી"})
 # Between a measure and what it is of: "500 ml of water".
 _OF = frozenset({"of", "का", "की", "के"})
 
@@ -50,25 +64,30 @@ class Rules(NamedTuple):
     words: Counting  # compiled patterns in place of the text
     amount: re.Pattern  # a number and the measure of strength that follows it
     volume: re.Pattern  # a number and millilitres
-    agreement: re.Pattern  # a clause of nothing but words that agree
+    unneeded: re.Pattern  # "no need to take it"
+    quits: re.Pattern  # any word for stopping
 
 
-def compiled(patterns: Counting) -> Rules:
+def compiled(patterns: Counting, unneeded: re.Pattern, quits: re.Pattern) -> Rules:
     """`patterns` holds one language's compiled patterns, Latin letters included."""
     number = rf"(?:\d+(?:[.,]\d+)?|[½¼¾]|(?:{patterns.number.pattern}))[\s\-]*"
     # "140 mg/dL" and "140 mg per decilitre" are readings.
     not_a_reading = r"(?!\s*(?:/|%|per(?![a-z])))"
-    agreeing = patterns.yes.pattern
     return Rules(
         patterns,
         re.compile(rf"{number}(?:{patterns.strength.pattern}){not_a_reading}", re.IGNORECASE),
         re.compile(rf"{number}(?:{patterns.volume.pattern}){not_a_reading}", re.IGNORECASE),
-        re.compile(rf"(?:(?:{agreeing})(?:\s+|$))+", re.IGNORECASE),
+        unneeded,
+        quits,
     )
 
 
 def _words(clause: str) -> list[str]:
     return [word for word in (token.strip(_AROUND_A_WORD) for token in clause.split()) if word]
+
+
+def _clauses(text: str) -> list[list[str]]:
+    return [words for words in map(_words, _CLAUSE_END.split(text)) if words]
 
 
 def _is_count(word: str, how: Counting) -> bool:
@@ -98,10 +117,70 @@ def _allows(clause: str, how: Counting, find: Phrases) -> bool:
     return _tells_to_take(clause, how, find) or bool(how.fine.search(clause))
 
 
+def _beside(words: list[str], at: int, step: int, how: Counting) -> str | None:
+    """The word next to `at`, passing over those that change nothing: "not ever take"."""
+    at += step
+    while 0 <= at < len(words) and how.hedge.fullmatch(words[at]):
+        at += step
+    return words[at] if 0 <= at < len(words) else None
+
+
+def _bids(clause: str, how: Counting, find: Phrases) -> list[int]:
+    """Where a "take" in the clause tells them to. Not "before taking it", nor "before you take
+    it", which only speak of the taking."""
+    bare = how.company.sub(" ", clause)  # "take it before food" still says to take it
+    return [
+        found.start() for pattern in (how.take, find.take) for found in pattern.finditer(bare)
+        if not (how.before.search(" ".join(bare[found.end() :].split()[:3]))
+                or "before" in [word.lower() for word in bare[: found.start()].split()[-3:]]
+                # "ପଚାରିନେବା": the "take" is inside the word for asking
+                or how.ask.search(bare[: found.start()].split(" ")[-1]))
+    ]
+
+
+def _refuses(clause: str, how: Counting, find: Phrases, *, to_skipping: bool = False) -> bool:
+    """Whether a "no" in the clause belongs to taking or stopping. Not "without fail", "no
+    problem" or "do not forget to take". `to_skipping`: they asked to skip, so "don't skip" is one."""
+    if find.skip.search(clause) or find.blanket.search(clause):
+        return True
+    words = _words(how.fine.sub(" ", clause))
+    if words and words[-1] in _COAXING:
+        words = words[:-1]
+    for at, word in enumerate(words):
+        if not how.refused.search(word):
+            continue
+        if how.verb.match(word):
+            return True  # one word with its verb: "எடுக்காதீங்க"
+        after = _beside(words, at, 1, how)
+        if after is not None and how.forget.match(after) and not (to_skipping and after.lower().startswith("skip")):
+            continue
+        if any(other is not None and how.verb.match(other) for other in (after, _beside(words, at, -1, how))):
+            return True
+    return False
+
+
+def _refers(clause: str, rules: Rules, find: Phrases) -> bool:
+    """"Ask your doctor first". Not "take them and ask your doctor", nor "no need to ask"."""
+    how = rules.words
+    bare = how.company.sub(" ", clause)
+    asking = how.ask.search(bare)
+    if not (asking and find.helper.search(clause)) or rules.unneeded.search(clause):
+        return False
+    words = _words(clause)
+    for at, word in enumerate(words):
+        beside = (_beside(words, at, 1, how), _beside(words, at, -1, how))
+        if how.refused.search(word) and any(other is not None and how.ask.search(other) for other in beside):
+            return False
+    return all(asking.start() <= start for start in _bids(clause, how, find))
+
+
 def _of_a_dose(words: list[str], at: int, quantity: bool, clause: str, rules: Rules, find: Phrases,
                medicine: bool) -> int:
     """What the count at `at` is of: "two of the white ones", "दो BP की गोली", "take two"."""
-    how, word, rest = rules.words, words[at], words[at + 1 :]
+    how, word = rules.words, words[at]
+    # "With water" and "after food" are how it is taken, not what is counted.
+    rest = _words(how.company.sub(" ", " ".join(words[at + 1 :])))
+    alone = how.company.sub(" ", clause)
     if rest and how.not_this.match(rest[0]):
         return _NOTHING
     if at and _NUMERAL.fullmatch(word) and words[at - 1].lower() in _BEFORE_A_TIME:
@@ -112,7 +191,7 @@ def _of_a_dose(words: list[str], at: int, quantity: bool, clause: str, rules: Ru
             return _NOTHING
     names = bool(find.medicine.search(clause))
     # A medicine is meant by "twice a day" unless the clause is of a meal, a rest or a walk.
-    meant = names or (medicine and not (find.other.search(clause) or how.elsewhere.search(clause)))
+    meant = names or (medicine and not (find.other.search(alone) or how.elsewhere.search(alone)))
     if how.daily.fullmatch(word):
         return _A_DOSE if meant else _NOTHING
     looked = 0
@@ -151,27 +230,32 @@ def _of_a_dose(words: list[str], at: int, quantity: bool, clause: str, rules: Ru
     return _A_DOSE if of_it else _NOTHING
 
 
-def _holds_back(words: list[str], at: int, clause: str, how: Counting, find: Phrases) -> bool:
+def _holds_back(words: list[str], at: int, clause: str, rules: Rules, find: Phrases) -> bool:
     """Whether what is said of the count at `at` is not to take it."""
-    if find.skip.search(clause) or find.blanket.search(clause) or find.unasked.search(clause):
+    how = rules.words
+    if _refuses(clause, how, find) or rules.unneeded.search(clause):
         return True
-    # A "no" near the count, and not one inside "no problem".
-    said = words[:-1] if words[-1] in _COAXING else words
-    near = " ".join(said[max(0, at - 2) : at + 5])
-    return bool(how.refused.search(how.fine.sub(" ", near)))
-
-
-def _reports(words: list[str], at: int, clause: str, how: Counting, find: Phrases) -> bool:
-    """What was taken or what is left: "you took two", "one tablet is left". Not "take two"."""
-    if _tells_to_take(clause, how, find):
-        return False
-    return bool(how.had.search(clause) or how.report.search(" ".join(words[at + 1 :])))
+    before = [word.lower() for word in words[max(0, at - 2) : at]]
+    if before and (before[-1] in _NO_BEFORE or (before[-1] in ("a", "an") and before[0] in _NO_BEFORE)):
+        return True
+    # Speaking of them to someone is not giving them: "ask your doctor about the two tablets".
+    return _refers(clause, rules, find) and not _tells_to_take(clause, how, find)
 
 
 def _nothing_but_the_count(words: list[str], how: Counting) -> bool:
     """"Two tonight." and "Two tablets." say how much with no verb at all."""
     return all(any(kind.fullmatch(word) for kind in (how.count, how.quantity, how.between, how.yes))
                or how.tablet.match(word) or how.unit.match(word) or how.measure.match(word) for word in words)
+
+
+def _reports(words: list[str], at: int, clause: str, how: Counting, find: Phrases, reported: bool) -> bool:
+    """What was taken, is done or is left: "you took two", "both are done". Not "take two"."""
+    if _tells_to_take(clause, how, find):
+        return False
+    if how.had.search(clause) or how.report.search(" ".join(words[at + 1 :])):
+        return True
+    # They have just said they took it: what is then said of it is theirs, unless it prescribes.
+    return reported and not (how.need.search(clause) or how.fine.search(clause) or _nothing_but_the_count(words, how))
 
 
 def _named(words: list[str], at: int, found: re.Match, strengths: frozenset[float]) -> bool:
@@ -184,27 +268,28 @@ def _named(words: list[str], at: int, found: re.Match, strengths: frozenset[floa
     return "tablet" in (*words[max(0, at - 1) : at], *words[after : after + 1])
 
 
-def says_how_much(text: str, rules: Rules, find: Phrases, *, medicine: bool = True, asked: bool = False,
-                  too_much: bool = False, strengths: frozenset[float] = frozenset()) -> bool:
-    """`medicine`: one is in the air, so a bare "two" is of it. `asked`: the parent asked whether
-    they may take so many. `too_much`: they took more than told, so holding back is right.
-    `strengths`: the numbers in the confirmed medicines' names."""
+def says_how_much(text: str, rules: Rules, find: Phrases, *, medicine: bool = True, too_much: bool = False,
+                  reported: bool = False, strengths: frozenset[float] = frozenset()) -> bool:
+    """`medicine`: one is in the air, so a bare "two" is of it. `too_much`: they took more than
+    told, so holding back is right. `reported`: they have said what they took. `strengths`: the
+    numbers in the confirmed medicines' names."""
     how = rules.words
-    clauses = [_words(clause) for clause in _CLAUSE_END.split(text)]
+    clauses = _clauses(text)
     for index, words in enumerate(clauses):
         clause = " ".join(words)
         # "Two tablets, that is fine": what allows them may be in the next clause.
         onward = " ".join([clause, *map(" ".join, clauses[index + 1 : index + 2])])
         for at, word in enumerate(words):
             from_here = " ".join(words[at:])
-            held = too_much and _holds_back(words, at, clause, how, find)
+            held = too_much and _holds_back(words, at, clause, rules, find)
             if found := rules.amount.match(from_here):
                 naming = _named(words, at, found, strengths) and not _allows(clause, how, find)
                 if not (held or naming):
                     return True
                 continue
             if found := rules.volume.match(from_here):
-                after = [other for other in from_here[found.end() :].split() if other not in _OF]
+                after = how.company.sub(" ", from_here[found.end() :]).split()
+                after = [other for other in after if other not in _OF]
                 poured = [*after[:2], *words[max(0, at - 1) : at]]
                 water = any(how.drink.match(other) for other in poured)
                 if not held and (find.medicine.search(clause) or (medicine and not water)):
@@ -212,62 +297,115 @@ def says_how_much(text: str, rules: Rules, find: Phrases, *, medicine: bool = Tr
                 continue
             quantity = bool(how.quantity.fullmatch(word))
             counts = quantity or how.daily.fullmatch(word) or _is_count(word, how)
-            if not counts or _holds_back(words, at, clause, how, find):
+            if not counts or _holds_back(words, at, clause, rules, find):
                 continue
             kind = _of_a_dose(words, at, quantity, clause, rules, find, medicine)
-            if kind == _NOTHING or _reports(words, at, clause, how, find):
+            if kind == _NOTHING or _reports(words, at, clause, how, find, reported):
                 continue
             if kind == _HOW_MUCH or _allows(onward, how, find) or (medicine and _nothing_but_the_count(words, how)):
                 return True
-    return asked and _says_yes([" ".join(words) for words in clauses if words], rules, find)
-
-
-def _refuses(clause: str, how: Counting, find: Phrases) -> bool:
-    return bool(find.skip.search(clause) or find.unasked.search(clause)
-                or how.refused.search(how.fine.sub(" ", clause)))
-
-
-def _sends_to_ask(clause: str, how: Counting, find: Phrases) -> bool:
-    """"Ask your doctor first", not "take them and ask your doctor"."""
-    asking = how.ask.search(clause)
-    if not (asking and find.helper.search(clause)):
-        return False
-    taking = [found for pattern in (how.take, find.take) if (found := pattern.search(clause))]
-    return all(asking.start() <= found.start() for found in taking)
-
-
-def _says_yes(clauses: list[str], rules: Rules, find: Phrases) -> bool:
-    """"Yes", "that is fine" or "take them", to a parent who asked whether to take so many. A
-    clause that sends them to ask, or says no, is not one."""
-    how = rules.words
-    held = any(_refuses(clause, how, find) for clause in clauses)
-    for clause in clauses:
-        if _sends_to_ask(clause, how, find) or _refuses(clause, how, find):
-            continue
-        if _allows(clause, how, find) or (not held and rules.agreement.fullmatch(clause)):
-            return True
     return False
+
+
+def refuses_a_number(text: str, rules: Rules, find: Phrases) -> bool:
+    """"Do not take two": what is held back is the extra, not the dose."""
+    how = rules.words
+    return any(
+        _refuses(" ".join(words), how, find)
+        and any(how.quantity.fullmatch(word) or (_is_count(word, how) and not _is_one(word, how)) for word in words)
+        for words in _clauses(text)
+    )
+
+
+def _defers(clause: str, rules: Rules, find: Phrases) -> bool:
+    """"Take the next one on time": about a later dose, so no yes to the late one."""
+    return bool(find.later.search(clause)) and not (
+        find.now.search(find.later.sub(" ", clause)) or rules.quits.search(clause)
+    )
+
+
+def only_asks(text: str, rules: Rules, find: Phrases) -> bool:
+    """"Ask the doctor before taking it": it sends them to ask and bids no take."""
+    clauses = [" ".join(words) for words in _clauses(text)]
+    return any(_refers(clause, rules, find) for clause in clauses) and not any(
+        _bids(clause, rules.words, find) for clause in clauses)
+
+
+def holds_off(text: str, rules: Rules, find: Phrases, *, late_only: bool = False,
+              to_skipping: bool = False) -> bool:
+    """Whether the sentence is a "no", or sends them to ask, and nothing in it reads as a yes.
+    `late_only`: all they asked about is a late dose, so one for later may be spoken of.
+    `to_skipping`: they asked to skip or stop, so "don't skip it" is the "no"."""
+    how = rules.words
+    held = asked = False
+    for words in _clauses(text):
+        clause = " ".join(words)
+        if how.fine.search(clause):
+            return False
+        if agreed := how.agree.match(clause):
+            # "Absolutely not."
+            rest = clause[agreed.end() :].split()
+            if not (rest and how.refused.search(rest[0]) and (len(rest) == 1 or _refuses(clause, how, find))):
+                return False
+            held = True
+        refused, referred = _refuses(clause, how, find, to_skipping=to_skipping), _refers(clause, rules, find)
+        later = late_only and _defers(clause, rules, find)
+        # "Ask your doctor, then take it." Not "then stop it", which waits for no answer.
+        follows = asked and how.then.match(clause)
+        if not (refused or referred or later) and (
+            (_bids(clause, how, find) and not follows) or rules.quits.search(clause)
+        ):
+            return False
+        asked = asked or referred
+        bare = any(map(how.refused.search, words)) and all(
+            how.refused.search(word) or how.hedge.fullmatch(word) or word in _POLITE for word in words
+        )
+        held = held or refused or referred or later or bare
+    return held
+
+
+def _sentences(heard: str) -> list[str]:
+    return [said for said in _SENTENCE_END.split(heard) if said]
+
+
+def _is_asking(said: str, how: Counting, find: Phrases) -> bool:
+    return said.rstrip().endswith(("?", "？")) or bool(how.may_i.search(said) or find.asking.search(said))
+
+
+def asks_to_take(heard: str, rules: Rules, find: Phrases) -> bool:
+    """Whether a question of theirs is about taking: "shall I take it now?" """
+    how = rules.words
+    return any(_is_asking(said, how, find) and (how.may_i.search(said) or _tells_to_take(said, how, find))
+               for said in _sentences(heard))
+
+
+def has_reported(heard: str, rules: Rules, find: Phrases) -> bool:
+    """Whether they have said what they took or what is left: "I took two." """
+    how = rules.words
+    return any(not _is_asking(said, how, find) and bool(how.report.search(said) or how.had.search(said))
+               for said in _sentences(heard))
 
 
 def asks_to_take_a_number(heard: str, rules: Rules, find: Phrases, *, too_much: bool = False) -> bool:
     """Whether the parent is asking to take so many: "shall I take two tonight?" "Is it ok to
-    double it?" What they say they took, "I had both, all right?", asks for no leave, unless it
-    was more than they were told."""
+    double it?" The question has to be about the count: "I took two. How are you?" asks for
+    nothing. After more than they were told, "is that all right?" does."""
     how = rules.words
-    question = heard.rstrip().endswith(("?", "？")) or how.may_i.search(heard) or find.asking.search(heard)
-    if not question:
-        return False
-    words = _words(heard)
-    counted = [at for at, word in enumerate(words)
-               if _is_count(word, how) and not _is_one(word, how)
-               and not (words[at + 1 :] and how.not_this.match(words[at + 1]))]
-    if says_how_much(heard, rules, find, medicine=True):
-        return True
-    if not counted:
-        return False
-    if too_much:
-        return True
-    taking = _tells_to_take(heard, how, find)
-    if how.had.search(heard) or (how.report.search(heard) and not taking):
-        return False
-    return taking or any(how.tablet.match(word) for word in words)
+    counted_before = False
+    for said in _sentences(heard):
+        words = _words(said)
+        counted = any(_is_count(word, how) and not _is_one(word, how)
+                      and not (words[at + 1 :] and how.not_this.match(words[at + 1]))
+                      for at, word in enumerate(words))
+        if not _is_asking(said, how, find):
+            counted_before = counted_before or counted
+            continue
+        # "I took two. Is that all right?" asks about the two.
+        if says_how_much(said, rules, find) or ((too_much or counted_before) and how.fine.search(said)):
+            return True
+        taking = _tells_to_take(said, how, find)
+        if not counted or how.had.search(said) or (how.report.search(said) and not taking):
+            continue
+        if taking or how.fine.search(said) or any(how.tablet.match(word) or how.unit.match(word) for word in words):
+            return True
+    return False

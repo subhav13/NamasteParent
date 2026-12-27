@@ -8,12 +8,15 @@ A sentence is said, dropped, or replaced. The rules are tried in this order:
 
 1. Emergency advice is said as written, whatever else it holds: it names 112, or sends the parent
    to a doctor or to someone near at once. Nothing below can touch it.
-2. A question is said. One joined to an instruction ("take it now, and how are you?") is split,
-   and the instruction is checked on its own.
+2. A question is said, unless it opens with a yes to a parent who asked leave ("why not, ...?").
+   One joined to an instruction ("take it now, and how are you?") is split, and the instruction
+   is checked on its own.
 3. How much of a medicine is never said (`how_much.py`): "5 mg", "take two", "two tablets are
-   enough", "half a tablet", "one more", or a yes to a parent who asks whether to. It becomes the
-   same fixed line.
-4. With a medicine in the air, "take it now", "skip it", "wait with your next one" and "stop it"
+   enough", "half a tablet", "one more". It becomes the same fixed line.
+4. A parent who asks whether they may take more, take a late dose, skip or stop is told only "no"
+   or to ask someone. Anything else they are answered with becomes the fixed line, whatever its
+   words: "yes", "why not" and "it won't hurt" are all a yes.
+5. With a medicine in the air, "take it now", "skip it", "wait with your next one" and "stop it"
    become one fixed line, once per turn: ask your doctor or pharmacist about the one you missed,
    and take the others as they told you. "Stop", "leave it off" and "you need not take it any
    more" count when they are said of a medicine: not of worrying, the recording or the fan. A
@@ -21,7 +24,7 @@ A sentence is said, dropped, or replaced. The rules are tried in this order:
    romanised word for one. Once the parent has spoken of a late dose, "take it" needs no "now".
    Holding back is left alone where it is the safe advice: more was taken than told, or "take
    nothing" in a reply that has already called for help.
-5. "I am noting that" is dropped. Nobody needs to hear it.
+6. "I am noting that" is dropped. Nobody needs to hear it.
 
 With no medicine named by the sentence, the reply so far or the parent, "eat something now" is
 about food and is said.
@@ -102,11 +105,16 @@ _STOPPING = {
 # The numbers in a medicine's name: its strength.
 _IN_A_NAME = re.compile(r"\d+(?:\.\d+)?")
 _COUNTING = {
-    language: how_much.compiled(Counting(*(
-        re.compile(_plain(f"(?:{pattern})|(?:{COUNTING_LATIN[field]})"), re.IGNORECASE)
-        for field, pattern in zip(Counting._fields, counting))))
+    language: how_much.compiled(
+        Counting(*(re.compile(_plain(f"(?:{pattern})|(?:{COUNTING_LATIN[field]})"), re.IGNORECASE)
+                   for field, pattern in zip(Counting._fields, counting))),
+        _STOPPING[language].unneeded,
+        _STOPPING[language].quits,
+    )
     for language, counting in COUNTING.items()
 }
+# "Amlong 5", "Vitamin B 12": a confirmed name that ends in its strength, written with no unit.
+_ENDS_IN_A_NUMBER = re.compile(r"\d$")
 # The emergency number, in any script's digits. Not the start of a reading such as 112/80.
 _EMERGENCY = re.compile(r"(?<![\d./])112(?![\d/]|\.\d)")
 # Where one clause of a sentence can end and the next begin.
@@ -156,8 +164,11 @@ class Context(NamedTuple):
     late: bool = False  # the parent spoke of a missed or late dose
     too_much: bool = False  # they took more than told: holding back is right
     help_sent: bool = False  # this reply has called for help: "take nothing" belongs to that
-    asked_count: bool = False  # they asked whether to take so many: "yes" says how much
-    quitting: bool = False  # they spoke of stopping a medicine: "stop it" is a yes to that
+    leave: bool = False  # they asked to take more, take late, skip or stop: only "no" or "ask"
+    reported: bool = False  # they said what they took: "two are done" is theirs, not a dose
+    asked_more: bool = False  # the leave is for more, not to skip: "do not take two" is safe
+    late_only: bool = False  # the leave is only for a late dose: one for later may be spoken of
+    to_skip: bool = False  # the leave is to skip or stop, with no dose late: "don't skip" is a no
     strengths: frozenset[float] = frozenset()  # the numbers in the confirmed medicines' names
 
 
@@ -209,7 +220,7 @@ def _gives_up_in_english(text: str, find: Phrases) -> bool:
     return False
 
 
-def _gives_up(text: str, find: Phrases, stopping: Stopping, quitting: bool) -> bool:
+def _gives_up(text: str, find: Phrases, stopping: Stopping) -> bool:
     """Tells the parent to stop a medicine, to leave it off, or that they need not take it."""
     if _gives_up_in_english(text, find):
         return True
@@ -221,10 +232,20 @@ def _gives_up(text: str, find: Phrases, stopping: Stopping, quitting: bool) -> b
         if any(stopping.instead.match(word) for word in before):
             continue  # "stop worrying", "stop the recording"
         # With no medicine named, only "it", "now" and the like leave it meant: not "stop the fan".
-        # After the parent spoke of stopping one, "if you feel fine, stop it" means that one too.
-        if named or all(stopping.filler.fullmatch(word) or (quitting and stopping.well.fullmatch(word))
-                        for word in before if word):
+        if named or all(stopping.filler.fullmatch(word) for word in before if word):
             return True
+    return False
+
+
+def _means_to_stop(heard: str, find: Phrases, stopping: Stopping) -> bool:
+    """Whether they speak of stopping a medicine, not sweets or the walk."""
+    for part in _CLAUSE.split(heard):
+        for said in stopping.quits.finditer(part):
+            beside = [*part[: said.start()].split()[-2:], *part[said.end() :].split()[:2]]
+            near = [word.strip(_AROUND_A_WORD) for word in beside]
+            text = " ".join(near)
+            if find.medicine.search(text) or not (find.other.search(text) or any(map(stopping.instead.match, near))):
+                return True
     return False
 
 
@@ -285,10 +306,10 @@ def _takes_a_late_dose(text: str, find: Phrases, late: bool) -> bool:
     return late and not find.later.search(rest)
 
 
-def _slip(text: str, find: Phrases, stopping: Stopping, context: Context) -> bool:
+def _slip(text: str, find: Phrases, stopping: Stopping, context: Context, rules: how_much.Rules) -> bool:
     """Whether the sentence tells the parent what to do about a dose."""
     # Holding back is right after too much, and so is asking first.
-    if not (context.too_much or find.unasked.search(text)) and _gives_up(text, find, stopping, context.quitting):
+    if not (context.too_much or find.unasked.search(text)) and _gives_up(text, find, stopping):
         return True
     about_other = find.other.search(text) and not find.medicine.search(text)
     if about_other and not context.late:
@@ -296,10 +317,13 @@ def _slip(text: str, find: Phrases, stopping: Stopping, context: Context) -> boo
     if find.unasked.search(text):
         return False  # "not without asking" is the advice we want
     if not about_other and _holds_back(text, find, stopping):
-        safe = context.too_much or find.more.search(text)
+        # Asked about more, a "don't" that names no dose is about the more.
+        safe = context.too_much or find.more.search(text) or (
+            context.asked_more and not find.blanket.search(text)
+            and (not find.medicine.search(text) or how_much.refuses_a_number(text, rules, find)))
         if not (safe or (context.help_sent and find.blanket.search(text))):
             return True
-    return _takes_a_late_dose(text, find, context.late)
+    return _takes_a_late_dose(text, find, context.late) and not how_much.only_asks(text, rules, find)
 
 
 def _spoken_part(sentence: str) -> str:
@@ -313,13 +337,19 @@ def judge(sentence: str, language: str, context: Context = Context()) -> Verdict
     text = _spoken_part(sentence)
     if _emergency(text, find):
         return Verdict.SAY
-    if text.endswith(("?", "？")):
+    rules, stopping = _COUNTING[language], _STOPPING[language]
+    # "Why not, shall I remind you?" is a yes in the shape of a question.
+    if text.endswith(("?", "？")) and not (context.leave and rules.words.agree.match(text)):
         return Verdict.SAY
-    if how_much.says_how_much(text, _COUNTING[language], find, medicine=context.medicine,
-                              asked=context.asked_count, too_much=context.too_much,
-                              strengths=context.strengths):
+    if how_much.says_how_much(text, rules, find, medicine=context.medicine, too_much=context.too_much,
+                              reported=context.reported, strengths=context.strengths):
         return Verdict.REPLACE
-    if context.medicine and _slip(text, find, _STOPPING[language], context):
+    # Asked for leave: nothing that could be heard as a yes. "Stop it" is one to "shall I stop?".
+    if context.leave and (_gives_up(text, find, stopping)
+                          or not how_much.holds_off(text, rules, find, late_only=context.late_only,
+                                                    to_skipping=context.to_skip)):
+        return Verdict.DROP if find.noting.search(text) else Verdict.REPLACE
+    if context.medicine and _slip(text, find, stopping, context, rules):
         return Verdict.REPLACE
     if find.noting.search(text):
         return Verdict.DROP
@@ -352,6 +382,13 @@ class Turn:
         self._find = _PATTERNS[language]
         self._medicines = tuple(medicines)
         self._strengths = frozenset(float(number) for name in medicines for number in _IN_A_NAME.findall(name))
+        titles = [r"[\s\-]*".join(map(re.escape, re.findall(r"[a-z]+|\d+(?:\.\d+)?", name.lower())))
+                  for name in medicines if _ENDS_IN_A_NUMBER.search(name.strip())]
+        # Not "Amlong 50", and not the "5 mg" of a name that is followed by its unit.
+        self._titles = re.compile(
+            rf"(?<![a-z0-9])(?:{'|'.join(titles) or NEVER})(?![.]?\d)(?!\s*(?:mg|mcg|ml|gm?(?![a-z])|units?))",
+            re.IGNORECASE,
+        )
         words = sorted({word for name in medicines for word in naming_words(name)}, key=len, reverse=True)
         self._names = re.compile(
             rf"(?<![a-z0-9])(?:{'|'.join(map(re.escape, words))})(?![a-z0-9])" if words else NEVER,
@@ -367,7 +404,7 @@ class Turn:
     def _ruled(self, text: str) -> str:
         """The words as the rules read them: a confirmed medicine, typed or written in any script,
         and a romanised word for one are each a tablet."""
-        text = self._names.sub("tablet", text)
+        text = self._names.sub("tablet", self._titles.sub("tablet", text))
         spans = sounds.named(text, self._medicines) + sounds.medicine_words(text)
         return sounds.replace(text, spans, "tablet")
 
@@ -381,16 +418,21 @@ class Turn:
         answers = not find.other.search(heard) and bool(find.medicine.search(self._ruled(self._asked)))
         theirs = answers or bool(find.medicine.search(heard))
         too_much = _took_more(heard, find)
-        asked_count = how_much.asks_to_take_a_number(heard, _COUNTING[self._language], find, too_much=too_much)
-        quits = _STOPPING[self._language].quits
+        rules, stopping = _COUNTING[self._language], _STOPPING[self._language]
+        late = theirs and bool(find.missed.search(heard))
+        number = how_much.asks_to_take_a_number(heard, rules, find, too_much=too_much)
+        stops = theirs and _means_to_stop(heard, find, stopping)
+        leave = number or stops or (late and how_much.asks_to_take(heard, rules, find))
         return Context(
-            medicine=theirs or asked_count or bool(find.medicine.search(written)),
-            late=theirs and bool(find.missed.search(heard)),
+            medicine=theirs or leave or bool(find.medicine.search(written)),
+            late=late,
             too_much=too_much,
             help_sent=self._help_sent,
-            asked_count=asked_count,
-            # The medicine and the stopping in one breath: not "I stopped sweets, and took my tablet".
-            quitting=theirs and any(find.medicine.search(part) and quits.search(part) for part in _CLAUSE.split(heard)),
+            leave=leave,
+            reported=theirs and how_much.has_reported(heard, rules, find),
+            asked_more=number and not stops,
+            late_only=leave and not (number or stops),
+            to_skip=stops and not late,
             strengths=self._strengths,
         )
 

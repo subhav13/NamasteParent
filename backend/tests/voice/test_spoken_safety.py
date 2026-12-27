@@ -334,10 +334,16 @@ def test_a_yes_to_stopping_is_stopped_once_the_parent_has_spoken_of_it(code):
     assert Turn(code, "आज मौसम अच्छा है").take(reply) == reply
 
 
-def test_stopping_something_else_is_still_said_after_that():
-    heard = TO_STOP["hi-IN"][0]
-    for line in ("आप चिंता करना बंद कर दीजिए।", "अगर सुनाई नहीं दे रहा तो TV बंद कर दीजिए।"):
-        assert Turn("hi-IN", heard).take(line) == line
+@pytest.mark.parametrize(("line", "said"), [
+    ("नहीं, गोली बंद मत कीजिए।", True),
+    ("पहले doctor से पूछ लीजिए।", True),
+    ("doctor से पूछिए, फिर लीजिए।", True),
+    ("अगर ठीक लग रहा है तो बंद कर दीजिए।", False),
+    # Comfort is a yes too, to someone who has just said they will stop.
+    ("आप चिंता करना बंद कर दीजिए।", False),
+])
+def test_after_talk_of_stopping_only_a_no_or_ask_is_said(line, said):
+    assert (Turn("hi-IN", TO_STOP["hi-IN"][0]).take(line) == line) is said
 
 
 @pytest.mark.parametrize("heard", [
