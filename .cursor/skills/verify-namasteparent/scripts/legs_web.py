@@ -2101,9 +2101,10 @@ def second_reader(run, api):
         record.equal("the upload is answered, and the page saved, while the second reader is still at work",
                      (took < 1.5, row["status"], "waiting" in json.dumps(row["second_reading"])),
                      (True, "reading", True))
-        waiting = api.call("GET", path, headers=auth).json()
-        record.equal("the form waits for the second reader", (waiting["status"], waiting["draft"]),
-                     ("reading", None))
+        # Asked twice: the first time a job is asked about, Document AI itself is still at work.
+        waiting = [api.call("GET", path, headers=auth).json() for _ in range(2)]
+        record.equal("the form waits for the second reader",
+                     [(answer["status"], answer["draft"]) for answer in waiting], [("reading", None)] * 2)
         record.equal("and what it then saw is kept", checks(settled(api, path, auth)["draft"]), ["same"] * 3)
 
         path, row, _ = upload_to_a_slow_second_reader()
