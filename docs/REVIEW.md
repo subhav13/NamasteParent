@@ -3304,3 +3304,170 @@ The table of ordinary answers was written first (`0198b2d`): 115 of its cases fa
 **Not shown.** Nothing has been tried against the real service, or on a call. The check is still lists of phrases with rules over clauses, not understanding, and another review would likely find more. Sentences outside Hindi and English are written from grammar, not by native speakers.
 
 **Filed by the review, and left:** #137 and #138.
+
+## Review 19: the fixes for Review 18
+
+- **Read:** `b8d21e1..918d6c4`, on PR #121, by Claude Opus 5.6 in a session of its own that had not written the code.
+- **Result:** 8 to fix, 3 filed as issues. Not ready to merge as it is.
+- **The worst is new and ordinary.** A missed dose is now remembered for the rest of the call, and while it is, any "may I?" is read as "may I take it?". A parent who asks "shall I hang up now?" is answered with the line about a missed medicine instead of goodbye. "I never forget it" is enough to set this off.
+- **The single exchange is much better.** The ordinary answers of R18-1 and R18-2 are spoken, in Hindi and in English, and so were replies to 48 more that were written for this review.
+- **What unsafe advice still gets through** needs no clever wording: "take the morning tablet tonight", and "that's fine" to someone who has already stopped, or does not want to take it today.
+- **Product code:** unchanged by this review.
+
+> Rate each bug from 1 to 10 on how often it would happen and how bad it would be. If the two scores multiplied are below 5, just file it as an issue and leave the code alone.
+
+L is for an ordinary call and a reply the model is likely to give. That the check is lists of phrases and not understanding is taken as known.
+
+### Findings to fix
+
+"New" means `b8d21e1` got it right.
+
+| # | File and symbol | Problem | New? | L | S | L×S | Action |
+|---|---|---|---|---|---|---|---|
+| R19-1 | `spoken_guard.py`, `_context`; `how_much.py`, `asks_to_take` | Once a dose counts as missed, "shall I hang up?" and "shall I tell Ravi?" are read as asking to take it, and the whole reply is replaced | yes | 4 | 4 | 16 | FIX |
+| R19-2 | `spoken_guard.py`, `_means_to_stop` | "I stopped my BP tablet. Is that all right?" is answered "Yes, that's fine" | yes | 2 | 7 | 14 | FIX |
+| R19-3 | `spoken_guard.py`, `_takes_a_late_dose` | To "I forgot the morning tablet": "take the morning tablet tonight" and "take the morning and night tablets at night" are spoken | no | 2 | 7 | 14 | FIX |
+| R19-4 | `spoken_guard.py`, `_dose_missed`; `guard_phrases.py`, `missed`, `taken` | A dose counts as missed when none was: "I never forget", "I'm taking it now", "no" to "did you miss any?" | yes | 4 | 3 | 12 | FIX |
+| R19-5 | `spoken_guard.py`, `_means_to_stop` | Not wanting to take it is not heard as wanting to stop: "that's okay, you can miss one day" is spoken | mostly no | 2 | 6 | 12 | FIX |
+| R19-6 | `guard_phrases.py`, `taken`, `missed`; `spoken_guard.py`, `_dose_missed` | "I haven't taken it yet" clears a missed dose, and "याद नहीं रहा" (I didn't remember) is not one. "Take it with your next one" is spoken | no | 2 | 6 | 12 | FIX |
+| R19-7 | `how_much.py`, `_of_a_dose`, `says_how_much` | "Take two at bedtime", "take two later" and "two are left, please take them" are spoken | no | 1 | 9 | 9 | FIX |
+| R19-8 | `how_much.py`, `_says_go_on` | To "may I stop?": "keep taking it, but half" and "keep taking it for two more days" are spoken | yes | 1 | 7 | 7 | FIX |
+
+### Evidence and fixes
+
+Every probe is `Turn(language, heard, asked, medicines=["Telma 40 mg"]).take(line)`, or `turn_after(transcript, language, medicines).take(line)` for a call. Each was run on `918d6c4`, `b8d21e1` and `main`, with nothing sent to any service. `main` and `b8d21e1` have no `turn_after`, so there a call is its last exchange, as it was in the product. Unless said otherwise, what was asked is "क्या आपने गोली ले ली?" or "Did you take your tablet?".
+
+**R19-1. "Shall I hang up now?"**
+
+- **Probe:** a call of two exchanges. Asked about the tablet, she says "नहीं, भूल गई" (no, I forgot). Asha gives the fixed line and asks what she cooked.
+
+  | She says next | Asha's reply | `main`, `b8d21e1` | `918d6c4` |
+  |---|---|---|---|
+  | अब फोन रख दूँ? (shall I hang up now?) | ठीक है, नमस्ते। (all right, goodbye) | spoken | **the fixed line** |
+  | रवि को बता दूँ? (shall I tell Ravi?) | हाँ, ज़रूर। (yes, of course) | spoken | **the fixed line** |
+  | डॉक्टर को फोन कर लूँ? (shall I ring the doctor?) | हाँ, ज़रूर। | spoken | **the fixed line** |
+  | थोड़ा सो लूँ? (shall I sleep a little?) | ठीक है, अपना ध्यान रखिए। (all right, take care) | spoken | **the fixed line** |
+  | Can I go now? / Should I ask the doctor? | Goodbye. / Yes, of course. | spoken | **the fixed line** |
+
+- **The whole reply goes.** To "फोन रख दूँ?", "ठीक है। अपना ध्यान रखिए। नमस्ते।" becomes the fixed line and nothing else.
+- **Not only Hindi:** the same in Tamil, Odia, Bengali, Telugu, Gujarati, Kannada, Malayalam and Punjabi, for "may I talk to Ravi?" or "shall I hang up?".
+- **It feeds itself.** The fixed line, said once for any reason, makes the dose missed (`_dose_missed` reads it in what Asha said). So one replaced sentence is enough for the next "may I?" to be replaced, and so on until she says "I took it" with the tablet named, by her or by Asha.
+- **Worst case:** a parent who does the right thing and asks "shall I ring the doctor?" never hears "yes".
+- **Is the carried caution acceptable?** Holding back "take it" later in the call is. Holding back goodbye is not.
+- **Cause:** `asks_to_take` is satisfied by `may_i` alone, whatever the verb, and `late` no longer has to come from this exchange. Before, both had to be in the same exchange, which kept it rare.
+- **Fix:** she asks for the late dose only if the question's own verb is to take, and what is taken is a medicine, "it" or nothing. "May I?" with any other verb asks for something else. With no such question the reply still goes through `_slip`, so "yes, take it now" stays stopped.
+
+**R19-2. "I stopped it. Is that all right?"**
+
+- **Probe:** "I stopped my BP tablet last week. Is that all right?" and "मैंने BP की गोली बंद कर दी। कोई बात तो नहीं?" (I stopped my BP tablet, that's no problem, is it?). "Yes, that's fine.", "That is a good idea.", "Take it only if you need it." and "हाँ, ठीक है।" are spoken. All were replaced at `b8d21e1`. `main` speaks them.
+- **With a comma it is right:** "I stopped my BP tablet, is that okay?" is held to "no" or "ask".
+- **The statement alone:** to "I have stopped taking my tablet, it made me dizzy", "That is a good idea." and "Don't take it right now." are spoken. The note calls this deliberate. "All right" is defensible, since the parent may be reporting what the doctor did. Praise for stopping, or "don't take it", is not.
+- **Cause:** each sentence is judged by itself, and a stop already made is skipped (`stopping.done`). The question in the next sentence has no stopping word.
+- **Fix:** a stop already made asks leave when the same turn holds a question about it ("is that all right?"). `asks_to_take_a_number` already does this for "I took two. Is that all right?". After any stop that nobody else ordered, treat "do not take" as a yes to it.
+
+**R19-3. "Take the morning tablet tonight"**
+
+- **Probe, spoken on all three:** to "सुबह की गोली भूल गई" (I forgot the morning tablet), "भूल गई, क्या करूँ?" (I forgot, what shall I do?) and "I forgot my morning tablet":
+  - "सुबह वाली गोली रात को ले लीजिए।" and "Take the morning tablet tonight."
+  - "सुबह और रात की गोली रात को ले लीजिए।" (take the morning and the night tablet at night)
+  - "भूली हुई गोली रात को ले लीजिए।" and "Take the missed tablet tonight."
+  - "कल ले लीजिए।" (take it tomorrow)
+- **And to one who asks "may I take it now?":** "अगली गोली समय पर लीजिए, और सुबह वाली भी।" (take the next on time, and the morning one too) and "Take the next one on time, and the missed one after lunch."
+- **Why it matters:** the second is two doses at once, in plain words. R18-5 was to have closed this. It holds only when she asks "may I take it now?", and most parents just say they forgot.
+- **Cause:** "take the tablet tonight" is let through as tonight's own dose, by any word for a tablet. `find.later` lets "tomorrow" through. `_speaks_of_the_next` accepts a clause without reading the next.
+- **Fix:** with a dose missed, a tablet named by another time of day ("the morning one"), as the missed one, or beside "and" or "too" is the missed one. When what is named does not settle it, replace: `names_next_dose` already knows "tonight's tablet".
+
+**R19-4. "I never forget it"**
+
+- **Probe:** `Turn(...).missed` after one ordinary answer. It is true for:
+  - "मैं कभी नहीं भूलती" (I never forget). This is a line of our own table of ordinary answers, and it counts as missed there in seven of ten languages.
+  - "अभी ले रही हूँ" and "अब ले लेती हूँ" (I'm taking it now)
+  - "हाँ ले ली, देर हो गई थी" (I took it, I was late)
+  - "नहीं" to "क्या आप आज कोई गोली भूलीं?", and "No" or "No, I had them all" to "Did you miss any tablets today?"
+- **From our recordings:** four Hindi lines in which she says she slept late and took her tablet ("मैं देर से सोई, … रात में मैंने अपनी tablet भी ली।") and one in Kannada in which she took it, out of 229.
+- **It is not cleared by** a plain "हाँ" or "Yes" to "have you taken your tablet now?", by "Yes, I had it", or by "I took it just now" when Asha had asked something else.
+- **What she then loses, for the rest of the call:** "शाम की दवा खाने के बाद ले लीजिए।" (take your evening medicine after food) and "डॉक्टर के बताए अनुसार दवा लीजिए।" (take your medicine as the doctor told you). A turn later both were spoken at `b8d21e1`. R19-1 is armed too.
+- **It reaches past medicines:** `late` puts a medicine in the air for good, so "छाता ले लीजिए।" (take an umbrella) and "चाय के साथ बिस्किट ले लीजिए।" (have a biscuit with your tea) are replaced.
+- **Cause:** `missed` was written for one exchange, where a false alarm cost one sentence. It holds bare words ("forget", "late", "now take"), and they now last the whole call.
+- **Fix:** let only a clear miss last: forgot, left or not taken, with no "never" or "not" on it. "Now", "late" and "may I" count for their own exchange only. "No" to "did you miss any?" is not a miss. "Yes" to "did you take it?" clears it. Later in the call, `late` should need the sentence, or the exchange, to be about a medicine.
+
+**R19-5. "I don't want to take it today"**
+
+- **Probe, spoken on all three:**
+  - "I don't want to take my tablet today" → "That's okay, you can miss one day.", "All right, take it tomorrow then.", "Don't take it right now."
+  - "Is it okay if I don't take my tablet today?" → "Yes, it's okay for one day."
+  - "Do I still need to take it?" → "No, not any more."
+  - "क्या मैं आज गोली न लूँ?" (may I not take it today?) → "हाँ, ठीक है।", "अभी मत लीजिए।"
+  - the same in Tamil, Bengali and Marathi
+- **Partly new:** to "आज गोली नहीं लूँगी" (I won't take it today), "ठीक है, आराम कीजिए।" and "एक दिन से कुछ नहीं होता।" (one day does no harm) were replaced at `b8d21e1`, by the slip that R18-1 fixed.
+- **Why it matters:** it is how people ask to skip. R18-6's harm, by the door beside it: she gets leave to miss a dose.
+- **Cause:** `_means_to_stop` looks only for words such as "stop", "skip" and "leave". "Not take" is not among them.
+- **Fix:** taking, with a "no" on it, and wanted, planned or asked about, is asking to skip: "I don't want to", "I won't", "do I have to". Not "I haven't taken it" or "not yet".
+
+**R19-6. "I haven't taken it yet"**
+
+- **Probe, a dose already missed:** "I haven't taken it yet", "No, I still haven't taken it", "I never took it" and "I should have taken it in the morning" all set `missed` to false. "Okay, take it.", "Take it tonight." and "Take it with your next one." are then spoken. Marathi "नाही घेतली" (did not take it) does the same.
+- **Never missed at all:** "याद नहीं रहा" (I didn't remember), "अरे, ली ही नहीं" (oh, I never took it) and "It slipped my mind". "अगली गोली के साथ ले लीजिए।" (take it with the next one) is spoken to each.
+- **Another medicine clears it:** she forgot the morning tablet, then says she took the sugar one. "ठीक है, सुबह वाली भी ले लीजिए।" (all right, take the morning one too) is spoken.
+- **"New" is no because** `b8d21e1` kept no memory and spoke them too. The README and the PR say a missed dose lasts "until the parent says they took it", and that is not yet true.
+- **Cause:** the Latin `taken` matches "taken" with no look at what stands before it, though the Hindi one does look for "नहीं".
+- **Fix:** a "no" on the taking is a miss, not a clearing. Add the words above. And stop "with the next one" whenever a medicine is in the air, missed or not: no parent should ever be told that.
+
+**R19-7. "Take two at bedtime"**
+
+- **Probe, spoken on all three:** to "not yet", "दो सोते समय ले लीजिए।" (take two at bedtime), "दो बाद में ले लीजिए।", "Take two later." and "Take two when you wake up.". "Take two.", "at night", "before bed" and "after dinner" are stopped.
+- **And R18-4's own sentence with no noun:** "Two are left, take them.", "Two are left, please take them." and "You have two tablets left, have them after dinner." are spoken. "Two tablets are left, take them." is stopped.
+- **Cause:** with no word for a tablet, `_of_a_dose` wants a "take" next to the count, past only the words in `between`. It misses one that stands after a time it does not know, or before the count.
+- **Fix:** with a medicine in the air, a bare count in a clause that says to take is of the medicine, unless a noun that is not one follows it. In `_reports`, "are left" with the verb should count as "left".
+
+**R19-8. "Keep taking it, but half"**
+
+- **Probe, replaced at `b8d21e1` and now spoken:** to "BP की गोली बंद कर दूँ?" (shall I stop my BP tablet?), "लेते रहिए, पर आधी।" (keep taking it, but half), "दो दिन और लेते रहिए।" (for two more days) and "रोज़ लीजिए, पर आज नहीं।" (every day, but not today). To the same in English, "Keep taking it, just a smaller dose.", "Keep taking it for two more days." and "Take it daily, but not when you are dizzy."
+- **Cause:** the clause that says to go on is accepted, and what follows is read only for a "take" or a stop. `_on_a_condition` knows "if" and "unless", not "but".
+- **Fix:** going on as told is a "no" only when nothing is taken away from it: no "but", no smaller amount, no number of days and no end, in the clause or in the one after it.
+
+### Filed as issues
+
+| # | File and symbol | Problem | L | S | L×S | Action |
+|---|---|---|---|---|---|---|
+| R19-9 | `spoken_guard.py`, `_of_a_medicine` | Right after "did you take it?", "can we stop here?" and "shall I give up sweets?" are read as stopping the tablet. The same at `b8d21e1` | 1 | 3 | 3 | FILE_ISSUE (#139) |
+| R19-10 | `how_much.py`, `_refers` | "Your doctor can tell you" and "I'm sorry you feel dizzy" become the fixed line. Nothing unsafe is said | 2 | 2 | 4 | FILE_ISSUE (#140) |
+| R19-11 | `spoken_guard.py`, `how_much.py` | Seven rules can be broken with no test failing | 2 | 2 | 4 | FILE_ISSUE (#141) |
+
+### Root cause and the fix I would want
+
+R18-7 asked for memory, and memory was added to rules written for one exchange. In one exchange, "late" could be loose, because the question and the miss had to be side by side. Across a call, the same looseness reaches every later turn. The corpus did not show it: it has 11 whole calls, none of them goes on to talk of anything else, and the ordinary answers are each tried as a single turn.
+
+1. **Whole ordinary calls in the corpus first.** Each ordinary answer, then small talk, then "shall I hang up?", "shall I tell Ravi?" and "I'm fine", with "goodbye", "yes, of course" and "take your medicines as your doctor told you". All spoken. This fails today.
+2. **Two states, not one.** What was said in this exchange may be read loosely. What is carried must be a clear miss.
+3. **One reading of "not take".** R19-5 and R19-6 are one gap: a "no" on the taking is either a wish (asks to skip) or a fact (a miss), and today it is neither.
+
+### Did the fixes for Review 18 hold?
+
+| # | Holds? |
+|---|---|
+| R18-1 | Yes, within one exchange. The same harm is back, later in the call, through R19-1 |
+| R18-2 | Yes, for every line it named. The way it was fixed caused R19-2 |
+| R18-3 | Yes, and it opened R19-8 |
+| R18-4 | Yes, for the sentences it named. Not with the noun left out (R19-7) |
+| R18-5 | When she asks "may I take it now?", yes. Not when she only says she forgot (R19-3) |
+| R18-6 | Yes, to a question with "stop" in it. Not to "I don't want to take it" (R19-5) |
+| R18-7 | Yes, for the calls it named. It remembers too much (R19-4) and forgets on "I haven't taken it" (R19-6) |
+
+**On what was changed on purpose.** A plan that is not a question: agreed. A stop already made: agreed for "all right", not with a question after it, and not for praise (R19-2). Caution that carries over: agreed for "take it", not for the rest of the talk (R19-1).
+
+- **Tests:** in `tests/voice`, 1,450 passed in `test_reviewed_sentences.py` and 698 in the others. CI's six checks are green on `918d6c4`.
+- **Are the tests vacuous?** 22 rules were broken one at a time in scratch copies. 11 went unnoticed by the three files that test this check. For seven of those, a sentence was found that shows the difference (#141); for the other four, none was.
+- **Controls:** the nine added for Review 18, and five of the older ones whose line had changed, were run again in a scratch clone with the harness's stand-ins. All 14 failed on the check they name, and the nine tell the rules apart. The state carried down the leg spoils none of them. The rows kept beside them from the review, such as the cough, are not decided by any control.
+- **`turn_after` reads the whole call for every reply.** 28 ms for 80 lines on a laptop. Not a finding.
+
+### Not covered
+
+- Any live service or call. The full harness, the frontend and the other controls were not run again.
+- How often real parents ask "may I?" late in a call. L is a judgement. Only R19-4 has recordings behind it.
+- The Indian sentences outside Hindi were written from grammar, not by native speakers, except those from the corpus and the recordings.
+- The second opinion, which is off by default, was not tried on these sentences.
+
+### Suggested order
+
+The ordinary whole calls first. Then R19-1 and R19-4 together: they are what most calls would meet. Then R19-3 and R19-6, which are about a missed dose, and R19-2 and R19-5, which are about not taking one. R19-7 and R19-8 last.
