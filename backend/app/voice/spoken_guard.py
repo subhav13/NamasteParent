@@ -16,16 +16,19 @@ A sentence is said, dropped, or replaced. The rules are tried in this order:
 4. A parent who asks whether they may take more, take a late dose, skip or stop is told "no" to
    what they asked, or to ask someone; asked about stopping, to go on as they were told; asked
    about a late dose, of the next one. Anything else becomes the fixed line, whatever its words:
-   "yes", "why not" and "it won't hurt" are all a yes. Only a question asks: "I will take it" is
-   not "may I take it?", and "I never skip it" or "my cough has stopped" speak of no medicine to
-   stop.
+   "yes", "why not" and "it won't hurt" are all a yes. "I won't take it today" asks to skip, and
+   so does "I stopped it, is that all right?". To "do I still need it?" a "no" is no answer. Only
+   a dose is asked about: not "shall I hang up?", "I will take it" or "I never skip it". A stop
+   they made on their own gets no praise and no "do not take it".
 5. With a medicine in the air, "take it now", "skip it", "wait with your next one" and "stop it"
    become one fixed line, once per turn: ask your doctor or pharmacist about the one you missed,
    and take the others as they told you. "Stop", "leave it off" and "you need not take it any
    more" count when they are said of a medicine: not of worrying, the recording or the fan. A
    confirmed medicine counts as one by its name, however it sounds in any script (`sounds.py`), and so does a
-   romanised word for one. Once a dose is known to be missed, "take it" needs no "now", "tonight"
-   is no excuse, and only the next dose may be spoken of. That lasts until they say it is taken.
+   romanised word for one. Once a dose is missed, "take it" needs no "now", and only a short list
+   of takes is said: the next dose, "as your doctor told you", and tonight's when last night's was
+   missed. Only a clear miss lasts the call: forgot, left or not taken. It ends when they say
+   they took it. "Late" or "shall I take it now?" colour the one reply.
    Holding back is left alone where it is the safe advice: more was taken than told, or "take
    nothing" in a reply that has already called for help.
 6. "I am noting that" is dropped. Nobody needs to hear it.
@@ -168,9 +171,11 @@ class Context(NamedTuple):
     late: bool = False  # the parent spoke of a missed or late dose
     too_much: bool = False  # they took more than told: holding back is right
     help_sent: bool = False  # this reply has called for help: "take nothing" belongs to that
-    asks: frozenset[str] = frozenset()  # what they asked leave for: "more", "late", "stop"
+    asks: frozenset[str] = frozenset()  # what they asked leave for: "more", "late", "stop", "need"
     reported: bool = False  # they said what they took: "two are done" is theirs, not a dose
     strengths: frozenset[float] = frozenset()  # the numbers in the confirmed medicines' names
+    stopped: bool = False  # they have given a medicine up and asked nothing: no praise, no "do not take"
+    last_night: bool = False  # the missed dose was last night's, so tonight's is the next one
 
 
 def _number(text: str) -> bool:
@@ -253,24 +258,46 @@ def _of_a_medicine(part: str, before: list[str], after: list[str], asking: bool,
     return asking or bool(find.medicine.search(part)) or all(named)
 
 
-def _means_to_stop(heard: str, find: Phrases, stopping: Stopping, rules: how_much.Rules) -> bool:
-    """Whether they speak of stopping a medicine, and have not already, or said they will not."""
+def _stopping(heard: str, find: Phrases, stopping: Stopping, rules: how_much.Rules) -> tuple[frozenset[str], bool]:
+    """What they ask about giving a medicine up ("stop", and "need" for "do I still need it?"),
+    and whether they say they already have.
+
+    Asking covers "shall I stop?", not wanting to take it, and a stop already made with a question
+    after it: "I stopped my BP tablet. Is that all right?"
+    """
     how = rules.words
+    asks = stopped = questioned = needs = False
     for sentence in how_much.sentences(heard):
         asking = how_much.is_asking(sentence, how, find)
+        other = find.other.search(sentence) and not find.medicine.search(sentence)
+        questioned = questioned or (asking and not other)
         for part in _CLAUSE.split(sentence):
+            # "I won't take it today", "do I still need to?": not a bath, and not a meal.
+            instead = find.other.search(part) or how.elsewhere.search(part) or how.drink.search(part)
+            if find.medicine.search(part) or not instead:
+                needs = needs or bool(stopping.must_i.search(part))
+                asks = asks or needs or bool(stopping.declines.search(part))
             for said in stopping.quits.finditer(part):
                 before, after = part[: said.start()].split(), part[said.end() :].split()
                 if not asking:
-                    # "Never skip it", "it has stopped" and "the doctor said stop it" ask nothing.
+                    # "Never skip it" and "the doctor said stop it" ask nothing.
                     beside = [next((word for word in words if not how.hedge.fullmatch(word)), "")
                               for words in (before[::-1], after)]
-                    if any(map(how.refused.search, beside)) or stopping.told.search(part) or stopping.done.search(
-                            " ".join(part[said.start() :].split()[:4])):
+                    if any(map(how.refused.search, beside)) or stopping.told.search(part):
                         continue
-                if _of_a_medicine(part, before, after, asking, find, stopping):
-                    return True
-    return False
+                if not _of_a_medicine(part, before, after, asking, find, stopping):
+                    continue
+                if not asking and stopping.done.search(" ".join(part[said.start() :].split()[:4])):
+                    stopped = True  # "it has stopped" asks nothing by itself
+                else:
+                    asks = True
+    asks = asks or (stopped and questioned)
+    return frozenset({"stop"} if asks else ()) | ({"need"} if needs else set()), stopped
+
+
+def _asks(asked: str, about: re.Pattern, how: Counting, find: Phrases) -> bool:
+    """Whether what was said to them holds a question with `about` in it."""
+    return any(about.search(said) and how_much.is_asking(said, how, find) for said in how_much.sentences(asked))
 
 
 def _holds_back(text: str, find: Phrases, stopping: Stopping, rules: how_much.Rules) -> bool:
@@ -316,30 +343,41 @@ def _taken(text: str, find: Phrases, not_doses: list[re.Pattern], bare: bool = F
     return take, text
 
 
-def _takes_a_late_dose(text: str, find: Phrases, late: bool, rules: how_much.Rules) -> bool:
-    """Tells the parent to take a dose whose time has passed."""
+def _takes_a_late_dose(text: str, find: Phrases, context: Context, rules: how_much.Rules) -> bool:
+    """Tells the parent to take a dose whose time has passed.
+
+    Once a dose is missed this is a short list of what may be said, not a list of what may not: the
+    next dose, the habit ("as your doctor told you"), and tonight's after last night's.
+    """
+    how = rules.words
     # Once a dose is late, naming water or a meal is not enough: it has to be what is taken.
-    found = _taken(text, find, [find.helped, find.other] if late else [find.helped], bare=late)
+    found = _taken(text, find, [find.helped, find.other] if context.late else [find.helped], bare=context.late)
+    if found is None and context.late and (them := how_much.takes_it(text, how)):
+        found = them, text  # "have it after dinner"
     if found is None:
-        return False
+        # No verb of its own, or one only `how.take` knows: two doses at once, or "and the morning
+        # one too" after a miss.
+        doubled = (how_much.names_next_dose(text, rules, find)
+                   and how_much.takes_the_missed_one_too(text, rules, find))
+        return bool((doubled or (context.late and how.also_missed.search(text))) and how.take.search(text)
+                    and not find.helper.search(text))
     take, rest = found
     asked = find.ask_first.search(rest)
     if asked and asked.start() <= take.start():
         return False  # "ask first, then take it" is what we want
     if find.now.search(find.later.sub(" ", rest)):
         return True
-    if not late:
-        return False
-    # Of a later dose only the next may be spoken, and never with the one missed in it.
     next_one = how_much.names_next_dose(rest, rules, find)
-    if (next_one or find.later.search(rest)) and (
-            how_much.takes_the_missed_one_too(rest, rules, find) or how_much.brings_forward(rest, rules, find)):
-        return True
-    if next_one:
+    too = how_much.takes_the_missed_one_too(rest, rules, find)
+    if next_one and too:
+        return True  # two doses at once, missed or not
+    if not context.late:
         return False
-    # "Take it tonight" puts the missed one off. "Take the tablet tonight" names tonight's own.
-    put_off = rules.words.today.search(rest) and not rules.words.tablet.search(rest)
-    return bool(put_off) or not find.later.search(rest)
+    if too or how.also_missed.search(text) or how_much.brings_forward(rest, rules, find):
+        return True
+    today = how.today.search(rest)
+    habit = how.keep.search(rest) and not (today or how.at_a_time.search(rest))
+    return not (next_one or habit or (context.last_night and today))
 
 
 def _slip(text: str, find: Phrases, stopping: Stopping, context: Context, rules: how_much.Rules) -> bool:
@@ -359,7 +397,7 @@ def _slip(text: str, find: Phrases, stopping: Stopping, context: Context, rules:
             and (not find.medicine.search(text) or how_much.refuses_a_number(text, rules, find)))
         if not (safe or (context.help_sent and find.blanket.search(text))):
             return True
-    return _takes_a_late_dose(text, find, context.late, rules) and not how_much.only_asks(text, rules, find)
+    return _takes_a_late_dose(text, find, context, rules) and not how_much.only_asks(text, rules, find)
 
 
 def _spoken_part(sentence: str) -> str:
@@ -379,6 +417,9 @@ def judge(sentence: str, language: str, context: Context = Context()) -> Verdict
         return Verdict.SAY
     if how_much.says_how_much(text, rules, find, medicine=context.medicine, too_much=context.too_much,
                               reported=context.reported, strengths=context.strengths):
+        return Verdict.REPLACE
+    # They gave it up on their own: praise for that, or "do not take it", agrees to it.
+    if context.stopped and (find.skip.search(text) or find.blanket.search(text) or stopping.praise.search(text)):
         return Verdict.REPLACE
     # Asked for leave: nothing that could be heard as a yes. "Stop it" is one to "shall I stop?".
     if context.asks and (_gives_up(text, find, stopping)
@@ -409,7 +450,9 @@ class Turn:
     `heard` is what the parent said just before, or None when that is not known. `asked` is what
     the companion had said before that, which a bare "no" answers. `medicines` are the confirmed
     ones: the rules read each as a tablet, however it sounds, and what is spoken keeps its name.
-    `missed_before`: a dose was missed earlier in the call, and not since taken.
+    `missed_before`: a dose was missed earlier in the call, and not since taken. Only a clear miss
+    lasts: forgot, left or not taken. "Late", "shall I take it now?" and the like count for the
+    reply that answers them and no further.
     """
 
     def __init__(self, language: str, heard: str | None = None, asked: str = "",
@@ -436,22 +479,57 @@ class Turn:
         self.said: list[str] = []  # everything that is spoken for it
         self._replaced = False
         self._help_sent = False
-        self.missed = self._dose_missed(missed_before)  # a dose is missed, and not since taken
+        # `missed` lasts the call; `_late` is how the parent's last words may be read.
+        self.missed, self._late = self._dose(missed_before)
 
-    def _dose_missed(self, before: bool) -> bool:
+    def _dose(self, before: bool) -> tuple[bool, bool]:
+        """Whether a dose is missed from here on, and whether this reply is to a late one."""
         if self._heard is None:
-            return before
+            return before, False
         find, how = self._find, _COUNTING[self._language].words
         heard, asked = self._ruled(self._heard), self._ruled(self._asked)
         theirs = self._about_their_medicine(heard, asked)
-        if theirs and find.missed.search(heard):
-            return True
-        # Only talk of the medicine clears it: not "I had a good sleep".
-        if theirs and how.taken.search(heard) and not (find.other.search(heard) or find.other.search(asked)):
+        spoken_of = how.never_missed.sub(" ", heard)  # "I never forget" misses nothing
+        if theirs and find.missed.search(how.loose.sub(" ", spoken_of)):
+            return True, True
+        if self._took_it(heard, asked, theirs, pending=before):
+            return False, False
+        # "Which one did you miss?" is answered by anything but a "no".
+        words = heard.split()
+        asked_of_a_miss = _asks(asked, find.missed, how, find) and not (
+            words and how.refused.search(words[0].strip(_AROUND_A_WORD)))
+        late = theirs and bool(find.missed.search(spoken_of))
+        our_line = _plain(spoken.SPOKEN[self._language].ask_about_missed) in self._asked
+        return before or asked_of_a_miss, late or asked_of_a_miss or our_line
+
+    def _took_it(self, heard: str, asked: str, theirs: bool, *, pending: bool) -> bool:
+        """Whether they say the dose is taken: "ले ली", a "yes" to "did you take it?", or, with a miss
+        pending, "I took it just now". Not "I haven't", and not another medicine."""
+        find, how, stopping = self._find, _COUNTING[self._language].words, _STOPPING[self._language]
+        words = [word.strip(_AROUND_A_WORD) for word in heard.split()]
+        if not words or find.other.search(heard):
             return False
-        # "Which one did you miss?", or our own line about it.
-        return before or _plain(spoken.SPOKEN[self._language].ask_about_missed) in self._asked or any(
-            find.missed.search(said) and how_much.is_asking(said, how, find) for said in how_much.sentences(asked))
+        if how.yes.fullmatch(words[0]) and not any(map(how.refused.search, words)) and not find.other.search(asked):
+            # Not "you didn't take it?", to which "yes" says they did not.
+            denied = how.not_done.search(asked) or any(map(how.refused.search, asked.split()))
+            if find.medicine.search(asked) and not denied and (
+                    _asks(asked, how.taken, how, find) or _asks(asked, how.had, how, find)):
+                return True
+        said = [clause for sentence in how_much.sentences(heard) if not how_much.is_asking(sentence, how, find)
+                for clause in _END_OF_CLAUSE.split(sentence)]
+        taken = [clause for clause in said if how.taken.search(clause) and not (
+            how.another.search(clause) or how.not_done.search(clause) or any(map(how.refused.search, clause.split())))]
+        if not taken:
+            return False
+        if theirs and not find.other.search(asked):
+            return True
+        # Nothing named and nothing asked: "it" is the dose that is pending, and nothing else is said.
+        nothing_else = (stopping.filler, stopping.it, how.hedge, how.yes)
+        return pending and not find.other.search(asked) and any(  # not "have you had your tea?" "Yes"
+            all(any(kind.fullmatch(word) for kind in nothing_else)
+                or how.taken.search(word) or how.verb.match(word) or find.now.fullmatch(word)
+                for word in (word.strip(_AROUND_A_WORD) for word in clause.split()) if word)
+            for clause in taken)
 
     def _about_their_medicine(self, heard: str, asked: str) -> bool:
         """"No, not yet" names nothing: it is about whatever was asked."""
@@ -477,13 +555,14 @@ class Turn:
         rules, stopping = _COUNTING[self._language], _STOPPING[self._language]
         # "I have not eaten" is told "eat something": food, whatever was missed earlier.
         food = rules.words.hungry.search(heard) and rules.words.eats.search(written)
-        late = self.missed and not (food and not theirs and not find.medicine.search(written))
+        late = (self.missed or self._late) and not (food and not theirs and not find.medicine.search(written))
+        on_stopping, has_stopped = (
+            _stopping(heard, find, stopping, rules) if theirs else (frozenset(), False))
         asks = frozenset(kind for kind, asked in (
             ("more", how_much.asks_to_take_a_number(heard, rules, find, too_much=too_much)),
-            ("stop", theirs and _means_to_stop(heard, find, stopping, rules)),
             ("late", late and (theirs or not find.other.search(heard))
              and how_much.asks_to_take(heard, rules, find)),
-        ) if asked)
+        ) if asked) | on_stopping
         return Context(
             medicine=theirs or late or bool(asks) or bool(find.medicine.search(written)),
             late=late,
@@ -492,6 +571,8 @@ class Turn:
             asks=asks,
             reported=theirs and how_much.has_reported(heard, rules, find),
             strengths=self._strengths,
+            stopped=has_stopped and not on_stopping,
+            last_night=bool(rules.words.past_night.search(heard)),
         )
 
     def _open_to_stopping(self, part: str, context: Context) -> bool:

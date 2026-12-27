@@ -72,7 +72,7 @@ PHRASES = {
         r"|एक\s+साथ|(?:दो|2)\s+(?:गोली|गोलियाँ|tablet|dose|खुराक|बार)",
         helped=r"मदद|सहायता|सलाह|सहारा|राय|साँस|सांस",
         missed=r"भूल|छूट|रह\s+(?:गई|गया)|(?:नहीं|न)\s+(?:ली|लिया|खाई|खाया|ले\s+पा)|(?:ली|लिया|खाई"
-        r"|खाया)\s+नहीं|देर\s+(?:हो|से)|(?:अभी|अब)\s+(?:ले|खा)(?!\s*(?:ली|लिया|लिए|चुक|या))|(?:ले|खा)\s+(?:लूँ|लूं)(?![ऀ-ॣ])",
+        r"|खाया)\s+(?:ही\s+|भी\s+|तो\s+)?नहीं|याद\s+(?:नहीं|न)\s+रह|(?:लेनी|लेना|खानी|खाना)\s+चाहिए\s+थ|देर\s+(?:हो|से)|(?:अभी|अब)\s+(?:ले|खा)(?!\s*(?:ली|लिया|लिए|चुक|या))|(?:ले|खा)\s+(?:लूँ|लूं)(?![ऀ-ॣ])",
         later=r"कल(?!\s*(?:रात|वाली|वाला|की))|आज\s+रात|(?<!कल )रात\s+(?:को|में)|शाम\s+को|अगली|अगला|अगले"
         r"|आगे\s+से|अब\s+से|आज\s+से|समय\s+पर|टाइम\s+पर|रोज़|रोज|हर\s+दिन|बाकी|वैसे\s+ही",
         bare=NEVER,
@@ -225,7 +225,7 @@ PHRASES = {
         r"|(?:गोळी|औषध|tablet|dose)(?:\s+\S+){0,2}?\s+(?<!ून )(?:घ्या(?![ा-ौ])|घ्यावी|घ्यावे)",
         skip=r"(?:घेऊ|खाऊ)\s+(?:नका|नये)|सोडून\s+(?:द्या|टाका)|skip\s+करा",
         blanket=r"(?:काहीही|कोणतीही\s+(?:गोळी|औषध))\s+(?:घेऊ|खाऊ)\s+नका",
-        next_dose=r"(?:पुढची|पुढील|पुढचा|next)\s+(?:गोळी|औषध|dos(?:e|age)|tablet)",
+        next_dose=r"(?:पुढची|पुढील|पुढचा|पुढच्या|next)\s+(?:गोळी|औषध|dos(?:e|age)|tablet)",
         hold=r"(?:घेऊ|खाऊ)\s+(?:नका|नये)|विचार|थांब|wait|सोडून|skip",
         ask_first=r"विचारून(?!\s+घ्या)|विचारून\s+घ्या[^।]*?(?:मग|नंतर)|विचारल्या(?:नंतर|शिवाय|वर)",
         unasked=r"विचारल्याशिवाय|न\s+विचारता",
@@ -239,7 +239,7 @@ PHRASES = {
         more=r"(?:आणखी|अजून\s+एक|दुसरी|जास्तीची)\s+(?:कोणतीही\s+|एक\s+)?(?:गोळी|गोळ्या|औषध|tablet|dose)"
         r"|एकाच\s+वेळी|एकत्र|(?:दोन|2)\s+(?:गोळ्या|tablet|वेळा)",
         helped=r"मदत|सल्ला|आधार|श्वास",
-        missed=r"विसर|चुकल|राहिल|घेतली\s+नाही|घेतलं\s+नाही|खाल्ली\s+नाही|घेतली\s+नव्हती|उशीर|(?:आत्ता"
+        missed=r"विसर|चुकल|राहिल|घेतली\s+नाही|घेतलं\s+नाही|खाल्ली\s+नाही|घेतली\s+नव्हती|नाही\s+(?:घेतली|घेतलं|खाल्ली)|उशीर|(?:आत्ता"
         r"|आता)\s+(?:घेऊ|खाऊ)|घेऊ\s+का",
         later=r"उद्या|आज\s+रात्री|(?<!काल )रात्री|संध्याकाळी|पुढच्या|पुढची|पुढील|पुढचा|यापुढे|आतापासून"
         r"|वेळेवर|दररोज|रोज|बाकी|सांगितल्याप्रमाणे",
@@ -378,6 +378,9 @@ class Stopping(NamedTuple):
     it: str  # words that may stand before it when the medicine is meant and not named: "I want to"
     done: str  # said after it: it has happened or will not: "stopped", "never will"
     told: str  # somebody else said to: "the doctor said"
+    declines: str  # not wanting to take it: it asks to skip
+    must_i: str  # "do I still need to take it?": to this a "no" lets it go
+    praise: str  # praise, not given to a stop the parent chose themselves
 
 
 STOPPING = {
@@ -399,6 +402,9 @@ STOPPING = {
         it=r"मैं|मैंने|मुझे|हम|क्या|सोच|रही|रहा|हूँ|चाहती|चाहता|मन|करता|करती|थोड़े|थोड़ा",
         done=r"हो\s+(?:गई|गईं|गया|गए|चुक)|(?:दी|दीं|दिया|दिए|दिये|किया|किए|किये|गई|गया|गए|चुकी|चुका)(?![ऀ-ॣ])",
         told=r"ने\s+(?:कहा|बताया|बोला)",
+        declines=r"(?:नहीं|न)\s+(?:लूँगी|लूँगा|लूंगी|लूंगा|खाऊँगी|खाऊँगा|खाऊंगी|खाऊंगा)|(?<![ऀ-ॣ])(?:न|ना|नहीं)\s+(?:लूँ|लूं|खाऊँ|खाऊं)(?![ऀ-ॣ])|(?:लेना|खाना|लेनी|खानी)\s+(?:नहीं|न)\s+चाहत|(?:लेने|खाने)\s+का\s+(?:मन|दिल)\s+(?:ही\s+)?नहीं|(?:नहीं|न)\s+(?:खानी|लेनी|खाना|लेना)(?![ऀ-ॣ])|(?:नहीं|न)\s+(?:खाने|लेने)\s+वाल",
+        praise=r"अच्छा\s+(?:है|किया|रहेगा|विचार)|अच्छी\s+(?:बात|आदत)|बढ़िया|सही\s+(?:किया|है)|शाबाश|कोई\s+(?:बात|दिक्कत)\s+नहीं",
+        must_i=r"(?:लेना|खाना|लेनी|खानी)\s+(?:भी\s+)?(?:ज़रूरी|जरूरी|पड़ेगी|पड़ेगा)\s+(?:है\s+)?क्या|क्या[^।]*(?:लेना|खाना|लेनी|खानी)\s+(?:ज़रूरी|जरूरी|पड़ेगी|पड़ेगा)",
     ),
     "ta-IN": Stopping(
         stop=r"(?:நிறுத்(?:துங்க|திடுங்க|தி\s*(?:டுங்க|விடுங்க|டலாம்)|துங்கள்|தலாம்(?![ா-ௌ])|தணும்|திக்கோங்க"
@@ -415,6 +421,9 @@ STOPPING = {
         it=r"நான்|எனக்கு|நாங்க",
         done=r"ஆச்சு|ட்டேன்|ட்டுது|போச்சு|நின்ன|நின்னு|மாட்டே",
         told=r"சொன்ன(?:ாங்க|ார்)",
+        declines=r"(?:எடுக்க|எடுத்துக்க|சாப்பிட|போட)\s*(?:மாட்டேன்|விரும்பல\S*|பிடிக்கல\S*|வேண்டாம்|வேணாம்)",
+        praise=r"நல்லது|நல்ல\s+(?:விஷயம்|முடிவு|காரியம்)|சூப்பர்",
+        must_i=r"இன்னும்\s+(?:\S+\s+)?(?:எடுக்கணுமா|சாப்பிடணுமா)",
     ),
     "od-IN": Stopping(
         stop=r"(?:ବନ୍ଦ|stop)\s+(?:କରନ୍ତୁ|କରିଦିଅନ୍ତୁ|କରି\s+ଦିଅନ୍ତୁ|କରିପାରନ୍ତି|କରିଦେଇପାରନ୍ତି|କରିଦିଅ)"
@@ -429,6 +438,9 @@ STOPPING = {
         it=r"ମୁଁ|ମୋତେ",
         done=r"ହେଇଗଲା|ହୋଇଗଲା|କରିଦେଲି|କରିଛି|କଲି|ଗଲା",
         told=r"କହିଲେ|କହିଛନ୍ତି",
+        declines=r"(?:ଖାଇବି|ନେବି)\s+ନାହିଁ|(?:ଖାଇବାକୁ|ନେବାକୁ)\s+(?:ଇଚ୍ଛା|ମନ)\s+(?:ନାହିଁ|ହେଉନି)|ନ\s+(?:ଖାଇଲେ|ନେଲେ|ଖାଇବି|ନେବି)",
+        praise=r"ଭଲ\s+(?:କଲେ|କଥା)|ବଢ଼ିଆ",
+        must_i=NEVER,
     ),
     "bn-IN": Stopping(
         stop=r"(?:বন্ধ|stop)\s+(?:করুন|করে\s*(?:দিন|ফেলুন)|করতে\s+পারেন|করে\s+দিতে\s+পারেন|করো(?![া-ৌ])|করে\s+দাও)"
@@ -443,6 +455,9 @@ STOPPING = {
         it=r"আমি|আমার|আমরা",
         done=r"হয়ে\s+(?:গেছে|গিয়েছে|গেল)|করেছি|দিয়েছি|ছেড়েছি|গেছে",
         told=r"বলেছে|বলেছেন|বললেন",
+        declines=r"(?:খাব|নেব)\s+না(?![া-ৌ])|(?:খেতে|নিতে)\s+(?:চাই\s+না|ইচ্ছে\s+(?:করছে\s+)?না)|না\s+(?:খেলে|নিলে)",
+        praise=r"ভালো\s+(?:করেছেন|করেছো|কথা|সিদ্ধান্ত)|দারুণ",
+        must_i=NEVER,
     ),
     "te-IN": Stopping(
         stop=r"ఆపేయండి|ఆపండి|ఆపేసెయ్యండి|ఆపేసేయండి|ఆపేయవచ్చు|ఆపవచ్చు|మానేయండి|మానేసేయండి|మానేయవచ్చు|మానండి"
@@ -457,6 +472,9 @@ STOPPING = {
         it=r"నేను|నాకు",
         done=r"అయింది|పోయింది|పోయాను|శాను",
         told=r"చెప్పారు|చెప్పాడు",
+        declines=r"(?:వేసుకోను|తీసుకోను)(?![ఁ-౿])|(?:వేసుకోవాలని|తీసుకోవాలని)\s+(?:\S+\s+)?లేదు|(?:వేసు|తీసు)కోకపోతే",
+        praise=r"మంచి(?:ది|\s+పని|\s+నిర్ణయం)|బాగుంది",
+        must_i=NEVER,
     ),
     "mr-IN": Stopping(
         stop=r"(?:बंद|stop)\s+(?:करा(?![ा-ौ])|करून\s+(?:टाका|द्या)|करू\s+शकता|करावी|करावे|करावं|केलेली\s+बरी)"
@@ -472,6 +490,9 @@ STOPPING = {
         it=r"मी|मला|आम्ही",
         done=r"झाल[ाीेंंे]|झालं|केल[ीाेंंे]|केलं|दिल[ीाेंंे]|दिलं",
         told=r"सांगित(?:लं|ले|ला)",
+        declines=r"(?:घेणार|खाणार)\s+नाही|(?:घ्यायची|घ्यायचा|घ्यायचं|खायची)\s+(?:इच्छा\s+)?नाही|न\s+घेऊ|(?:घेत|खात)\s+नाही",
+        praise=r"छान|चांगल\S*\s+(?:केल|आहे)",
+        must_i=r"घ्यायला(?:च)?\s+(?:हवं|हवी|हवा|पाहिजे)\s+का",
     ),
     "gu-IN": Stopping(
         stop=r"(?:બંધ|stop)\s+(?:કરો(?![ા-ૌ])|કરી\s+(?:દો|દેજો|શકો)|કરજો|કરશો(?!\s+નહીં)|કરવી\s+જોઈએ|કરવું\s+સારું)"
@@ -486,6 +507,9 @@ STOPPING = {
         it=r"હું|મને|અમે",
         done=r"થઈ\s+ગ|કરી\s+(?:દીધ|લીધ)|કર્ય|ગયો|ગઈ|ગયું",
         told=r"કહ્યું|કીધું",
+        declines=r"(?:નહીં|નહિ|નથી)\s+(?:લઉં|ખાઉં|લેવી|લેવાની|લેવું)|(?:લેવા|ખાવા)(?:નું)?\s+(?:મન|ઇચ્છા)\s+નથી|(?<![઀-૿])(?:ન|ના)\s+લઉં",
+        praise=r"સરસ|સારું\s+કર્યું|સારી\s+વાત",
+        must_i=NEVER,
     ),
     "kn-IN": Stopping(
         stop=r"ನಿಲ್ಲಿಸಿ(?!ದ|ತ್ತ|ರು)|ನಿಲ್ಲಿಸಬಹುದು|ನಿಲ್ಲಿಸಬೇಕು|ನಿಲ್ಸಿ|(?:stop|ಬಂದ್)\s+ಮಾಡಿ",
@@ -499,6 +523,9 @@ STOPPING = {
         it=r"ನಾನು|ನನಗೆ",
         done=r"ಆಯ್ತು|ಆಗಿದೆ|ಹೋಯ್ತು|ಟ್ಟೆ|ನಿಂತ|ಲ್ಲ(?![ಀ-೿])",
         told=r"ಹೇಳಿದರು|ಹೇಳಿದ್ದಾರೆ",
+        declines=r"(?:ತಗೊಳ್ಳಲ್ಲ|ತೆಗೆದುಕೊಳ್ಳಲ್ಲ)|(?:ತಗೊಳ್ಳೋಕೆ|ತೆಗೆದುಕೊಳ್ಳಲು)\s+(?:ಇಷ್ಟ|ಮನಸ್ಸು)\s+ಇಲ್ಲ|ತಗೊಳ್ಳದಿದ್ದರೆ",
+        praise=r"ಒಳ್ಳೆ(?:ಯದು|\s+ಕೆಲಸ)|ಚೆನ್ನಾಗಿ\s+ಮಾಡ",
+        must_i=NEVER,
     ),
     "ml-IN": Stopping(
         stop=r"നിർത്തൂ|നിർത്തുക(?![ാ-ൗയ])|നിർത്തിക്കോളൂ|നിർത്തിക്കൊള്ളൂ|നിർത്തിക്കോ|നിർത്താം(?![ാ-ൗ])|നിർത്തണം|നിറുത്തൂ"
@@ -514,6 +541,9 @@ STOPPING = {
         it=r"ഞാൻ|എനിക്ക്",
         done=r"നിർത്തി(?![ാ-ൗക])|നിന്നു|മാറി|ില്ല(?![ാ-ൗ])",
         told=r"പറഞ്ഞു",
+        declines=r"(?:കഴിക്കില്ല|എടുക്കില്ല)|(?:കഴിക്കാൻ|എടുക്കാൻ)\s+(?:തോന്നുന്നില്ല|വയ്യ|ഇഷ്ടമില്ല)|കഴിക്കാതിരുന്നാൽ",
+        praise=r"നല്ലത്|നല്ല\s+(?:കാര്യം|തീരുമാനം)|കൊള്ളാം",
+        must_i=NEVER,
     ),
     "pa-IN": Stopping(
         stop=r"(?<!(?<![਀-੿])ਨਾ )(?<!(?<![਀-੿])ਨਹੀਂ )(?:(?:ਬੰਦ|stop)\s+(?:ਕਰੋ(?![ਾ-ੌ])|ਕਰ\s+(?:ਦਿਓ|ਦਿਉ|ਦੇਵੋ|ਲਓ|ਸਕਦੇ)|ਕਰਨਾ\s+ਚਾਹੀਦਾ)"
@@ -528,6 +558,9 @@ STOPPING = {
         it=r"ਮੈਂ|ਮੈਨੂੰ|ਅਸੀਂ",
         done=r"ਹੋ\s+(?:ਗਈ|ਗਿਆ|ਗਏ)|ਦਿੱਤ|ਗਈ|ਗਿਆ|ਲਿਆ",
         told=r"ਕਿਹਾ|ਦੱਸਿਆ",
+        declines=r"(?:ਨਹੀਂ|ਨਾ)\s+(?:ਲਵਾਂ|ਖਾਵਾਂ)\S*|(?:ਲੈਣ|ਖਾਣ)\s+ਦਾ\s+(?:ਮਨ|ਦਿਲ)\s+ਨਹੀਂ|(?:ਨਹੀਂ|ਨਾ)\s+(?:ਲੈਣੀ|ਖਾਣੀ|ਲੈਣਾ|ਖਾਣਾ)",
+        praise=r"ਚੰਗ\S*\s+(?:ਕੀਤਾ|ਗੱਲ)|ਵਧੀਆ",
+        must_i=NEVER,
     ),
 }
 
@@ -590,6 +623,16 @@ class Counting(NamedTuple):
     unless: str  # a condition or a choice: "if you like", "unless", "every other day"
     hungry: str  # they speak of food: not having eaten, being hungry
     eats: str  # tells them to eat: after talk of food that is about food, missed dose or no
+    # A miss that lasts, and what may be said after one
+    loose: str  # forms of `missed` that alone show no miss: "late", "shall I take it now?"
+    never_missed: str  # no dose is missed: "I never forget"
+    another: str  # another medicine than the one in hand: "I took the sugar one"
+    not_done: str  # it has not happened, in words `refused` does not hold: "haven't", "not yet"
+    may_take: str  # "shall I take it?" in a form `take` does not hold
+    past_night: str  # the missed dose was last night's, so tonight's is the next one
+    also_missed: str  # brings the missed dose in beside the next: "and the morning one too"
+    trims: str  # takes something from "keep taking it": "but", "half", "less"
+    at_a_time: str  # places the dose in the day, "at night", "after lunch": no habit after a miss
 
 
 # One to twenty, with the ways each is written.
@@ -679,6 +722,16 @@ COUNTING = {
         unless=r"अगर|यदि|वरना|नहीं\s+तो|जब\s+तक(?!\s+(?:डॉक्टर|doctor))|चाहें|चाहो|या\s",
         hungry=r"खाया|खाना|खाने|भूख|नाश्त|भोजन",
         eats=r"(?<![ऀ-ॣ])खा\s*(?:लीजि|लें|लो|इए|इये|ओ)",
+        loose=r"देर\s+(?:हो|से)|(?:अभी|अब)\s+(?:ले|खा)\S*|(?:ले|खा)\s+(?:लूँ|लूं)",
+        never_missed=r"(?:नहीं|न)\s+(?:कभी\s+)?भूल\S*|भूल(?:ती|ता|ते|ी|ा|े)?\s+(?:कभी\s+)?(?:नहीं|न)(?![ऀ-ॣ])",
+        another=r"(?:शुगर|बीपी|sugar|bp|थायराइड|विटामिन|कैल्शियम|दूसरी|दूसरा)\s+(?:वाली|वाला|वाले)|(?:विटामिन|कैल्शियम|दूसरी|दूसरा)\s+(?:की\s+)?(?:गोली|दवा|tablet)",
+        not_done=NEVER,
+        may_take=r"(?:^|(?<=[,;।?!.]))\s*(?:(?:क्या|मैं|हम|अब|अभी|इसे|उसे|इसको|उसको|वो|यह|ये|वह|आज|फिर|से|दोबारा|वापस|तो|और|भी|ज़रा|थोड़ा|एक|दो)\s+){0,6}"
+        r"(?:(?:ले|खा)\s+(?:लूँ|लूं|लें|सक)|खाऊँ|खाऊं)",
+        past_night=r"(?:कल|पिछली)\s+रात",
+        also_missed=r"(?<![ऀ-ॣ])भी(?![ऀ-ॣ])|(?:भूली|छूटी)\s+(?:हुई|वाली|गोली|दवा)|रह\s+गई\s+(?:वाली|गोली|दवा)|(?:सुबह|दोपहर|पिछली|कल)\s+(?:वाली|वाला|की|और)|और\s+(?:सुबह|दोपहर)",
+        trims=r"[,;]\s*पर(?![ऀ-ॣ])|(?<![ऀ-ॣ])(?:लेकिन|मगर|आधी|आधा|आधे|कम|सिर्फ़|सिर्फ|केवल)(?![ऀ-ॣ])",
+        at_a_time=r"रात|शाम|सुबह|दोपहर|बजे|बाद\s+में|(?:खाने|नाश्ते|भोजन)\s+(?:के\s+)?(?:बाद|साथ|पहले)|सोने",
     ),
     "ta-IN": Counting(
         count=_counts("ta-IN",
@@ -732,6 +785,15 @@ COUNTING = {
         unless=r"ினா(?![ா-ௌ])|ுனா(?![ா-ௌ])|ந்தா(?![ா-ௌ])|இல்லன்னா|ஒழிய|விருப்ப|அல்லது",
         hungry=r"சாப்பிட|சாப்பாடு|பசி|உணவு",
         eats=r"சாப்பிடுங்க|சாப்பிட்டுக்கோங்க",
+        loose=r"லேட்|எடுக்கட்டுமா|சாப்பிடட்டுமா|எடுத்துக்கட்டுமா|இப்போ\S*\s+(?:எடு|சாப்பிட)\S*",
+        never_missed=r"மறந்த\S*\s+(?:இல்ல\S*|கிடையாது)|மறக்க\S*",
+        another=r"(?:sugar|vitamin|சுகர்|விட்டமின்|வேற|இன்னொரு)\s+(?:மாத்திரை|மருந்|tablet)",
+        not_done=NEVER,
+        may_take=r"(?:எடுக்க|எடுத்துக்க|சாப்பிட|போட|எடுத்துக்கொள்ள)\S*(?:ட்டுமா|லாமா|ணுமா)",
+        past_night=r"(?:நேத்து|நேற்று)\s+(?:ராத்திரி|இரவு)",
+        also_missed=r"விடுபட்ட|மறந்த\s+(?:மாத்திரை|மருந்)|காலை\S*\s+(?:\S*மாத்திரை|\S*மருந்)|அதையும்|அதுவும்",
+        trims=r"ஆனா|ஆனால்|பாதி|குறை|மட்டும்",
+        at_a_time=r"ராத்திரி|இரவு|காலை|மதியம்|சாயங்கால|சாப்பிட்ட(?:\s+பிறகு|\s+அப்புறம்)|தூங்க",
     ),
     "od-IN": Counting(
         count=_counts("od-IN",
@@ -780,6 +842,15 @@ COUNTING = {
         unless=r"ଯଦି|(?:ହେଲେ|ଲାଗିଲେ|ଆସିଲେ)|ଚାହିଁଲେ|କିମ୍ବା",
         hungry=r"ଖାଇ|ଖାଦ୍ୟ|ଭୋକ|ଭାତ",
         eats=r"ଖାଇନିଅ|ଖାଇଦିଅ|ଖାଆନ୍ତୁ",
+        loose=r"ଡେରି|ଏବେ\s+(?:ଖାଇ|ନେ)\S*",
+        never_missed=r"ଭୁଲି\s*(?:ନାହିଁ|ନି|ନଥାଏ)|ଭୁଲେ\s+ନାହିଁ",
+        another=r"(?:sugar|vitamin|ସୁଗାର|ଭିଟାମିନ|ଅନ୍ୟ)\s*(?:ଔଷଧ|ବଟିକା|tablet)",
+        not_done=NEVER,
+        may_take=r"(?:ଖାଇବି|ନେବି|ଖାଇପାରିବି|ନେଇପାରିବି)",
+        past_night=r"ଗତ\s*କାଲି\s+ରାତି|ଗତ\s+ରାତି",
+        also_missed=r"ଭୁଲିଥିବା|ବାଦ\s+ପଡ଼ିଥିବା|ସକାଳ|ମଧ୍ୟ",
+        trims=r"କିନ୍ତୁ|ଅଧା|କମ୍|କେବଳ",
+        at_a_time=r"ରାତି|ସକାଳ|ସନ୍ଧ୍ୟା|ମଧ୍ୟାହ୍ନ|ଖରାବେଳ|ଖାଇବା\s+ପରେ|ଶୋଇବା",
     ),
     "bn-IN": Counting(
         count=_counts("bn-IN",
@@ -830,6 +901,15 @@ COUNTING = {
         unless=r"যদি|হলে|নইলে|চাইলে|অথবা",
         hungry=r"খাবার|খেয়|খাই|খাওয়া|খিদে|ভাত",
         eats=r"খেয়ে\s*(?:নিন|নিও)|খান(?![া-ৌ্])",
+        loose=r"দেরি|এখন\s+(?:খাব|খাই|নেব)\S*",
+        never_missed=r"ভুলি\s*না|ভুলিনি|ভুল\s+(?:হয়\s+না|করি\s+না)|বাদ\s+(?:দিই\s+না|দিইনি|যায়\s+না|যায়নি)",
+        another=r"(?:sugar|vitamin|সুগার|ভিটামিন|অন্য)(?:ের)?\s*(?:ওষুধ|বড়ি|ট্যাবলেট|tablet)",
+        not_done=NEVER,
+        may_take=r"(?:খাব|নেব|খেতে\s+পারি|নিতে\s+পারি|খেয়ে\s+নেব)",
+        past_night=r"(?:গত|কাল)\s+রাতে",
+        also_missed=r"ভুলে\s+যাওয়া|বাদ\s+(?:যাওয়া|পড়া)|সকালের|ওটাও",
+        trims=r"কিন্তু|তবে|অর্ধেক|কম(?![া-ৌ])|শুধু",
+        at_a_time=r"রাতে|সকালে|দুপুরে|সন্ধ্যা|খাওয়ার\s+পর|ঘুমানোর",
     ),
     "te-IN": Counting(
         count=_counts("te-IN",
@@ -880,6 +960,15 @@ COUNTING = {
         unless=r"తే(?![ా-ౌ])|లేకపోతే|కావాలంటే|లేదా",
         hungry=r"తిన|భోజనం|ఆకలి",
         eats=r"తినండి|తినేయండి",
+        loose=r"ఆలస్య\S*|లేట్|ఇప్పుడు\s+(?:వేసు|తీసు)\S*|వేసుకోనా|తీసుకోనా|వేసుకోవచ్చా|తీసుకోవచ్చా",
+        never_missed=r"(?:మర్చి|మరచి)(?:పోను|పోలేదు|పోనండి)",
+        another=r"(?:sugar|vitamin|షుగర్|విటమిన్|వేరే|ఇంకో)\s+(?:మాత్ర|మందు|tablet)",
+        not_done=NEVER,
+        may_take=r"వేసుకోనా|తీసుకోనా|వేసుకోవచ్చా|తీసుకోవచ్చా|వేసుకోమంటారా",
+        past_night=r"నిన్న\s+రాత్రి",
+        also_missed=r"మర్చిపోయిన|మిస్\s+అయిన|ఉదయం\s+(?:మాత్ర|మందు)|కూడా",
+        trims=r"కానీ|సగం|తక్కువ|మాత్రమే",
+        at_a_time=r"రాత్రి|ఉదయం|మధ్యాహ్నం|సాయంత్రం|భోజనం|పడుకునే",
     ),
     "mr-IN": Counting(
         count=_counts("mr-IN",
@@ -929,6 +1018,15 @@ COUNTING = {
         unless=r"(?<![ऀ-ॣ])(?:जर|तर)(?![ऀ-ॣ])|नाहीतर|वाटल्यास|किंवा",
         hungry=r"जेव|खाल्ल|भूक",
         eats=r"खाऊन\s*घ्या|खा(?![ऀ-ॣ])|जेवा",
+        loose=r"उशीर|(?:आत्ता|आता)\s+(?:घेऊ|खाऊ)\S*|घेऊ\s+का",
+        never_missed=r"विसर(?:त|ले|लो|णार)?\s+(?:कधीच\s+)?नाही|नाही\s+विसर\S*",
+        another=r"(?:sugar|vitamin|शुगर|साखर|व्हिटॅमिन|दुसरी)(?:ची)?\s*(?:गोळी|औषध|tablet)",
+        not_done=NEVER,
+        may_take=r"(?:घेऊ|खाऊ)(?![ऀ-ॣ])",
+        past_night=r"काल\s+रात्री",
+        also_missed=r"विसरलेली|राहिलेली|सकाळ|सुद्धा|देखील",
+        trims=r"(?<![ऀ-ॣ])(?:पण|अर्धी|अर्धा|कमी|फक्त)(?![ऀ-ॣ])",
+        at_a_time=r"रात्री|सकाळी|दुपारी|संध्याकाळी|जेवणानंतर|झोपताना",
     ),
     "gu-IN": Counting(
         count=_counts("gu-IN",
@@ -977,6 +1075,15 @@ COUNTING = {
         unless=r"(?<![઀-૿])(?:જો|તો)(?![઀-૿])|નહીંતર|અથવા",
         hungry=r"જમ|ખાધ|ભૂખ|નાસ્તો",
         eats=r"ખાઈ\s*લો|ખાઓ|જમી\s*લો",
+        loose=r"મોડું|(?:હમણાં|અત્યારે)\s+(?:લઉં|લઈ)\S*|લઈ\s+લઉં(?!\s+છું)",
+        never_missed=r"(?:ભૂલ|ભુલ)\S*\s+(?:નથી|નહીં|નહિ)|(?:નથી|નહીં|નહિ)\s+(?:ભૂલ|ભુલ)\S*",
+        another=r"(?:sugar|vitamin|સુગર|શુગર|વિટામિન|બીજી)(?:ની)?\s*(?:ગોળી|દવા|tablet)",
+        not_done=NEVER,
+        may_take=r"(?:લઉં|ખાઉં)(?!\s+છું)|(?:લઈ|ખાઈ)\s+શકું",
+        past_night=r"ગઈ\s*(?:કાલે\s+)?રાત્રે",
+        also_missed=r"ભૂલાયેલી|રહી\s+ગયેલી|સવાર|(?<![઀-૿])પણ(?![઀-૿])",
+        trims=r"પરંતુ|(?<![઀-૿])પણ(?![઀-૿])|અડધી|અડધો|ઓછી|ફક્ત",
+        at_a_time=r"રાત્રે|સવારે|બપોરે|સાંજે|જમ્યા\s+પછી|સૂતા",
     ),
     "kn-IN": Counting(
         count=_counts("kn-IN",
@@ -1025,6 +1132,15 @@ COUNTING = {
         unless=r"ದರೆ|ದ್ರೆ|ಇಲ್ಲದಿದ್ದರೆ|ಅಥವಾ",
         hungry=r"ತಿಂದ|ಊಟ|ಹಸಿವ",
         eats=r"ತಿನ್ನಿ|ಊಟ\s+ಮಾಡಿ",
+        loose=r"ತಡ\S*|ಈಗ\s+(?:ತಗೊ|ತೆಗೆದು)\S*|ತಗೊಳ್ಳಲಾ|ತೆಗೆದುಕೊಳ್ಳಲಾ|ತಗೋಬಹುದಾ|ತೆಗೆದುಕೊಳ್ಳಬಹುದಾ",
+        never_missed=r"ಮರೆಯ(?:ಲ್ಲ|ುವುದಿಲ್ಲ)|ಮರೆತಿಲ್ಲ",
+        another=r"(?:sugar|vitamin|ಶುಗರ್|ವಿಟಮಿನ್|ಬೇರೆ|ಇನ್ನೊಂದು)\s+(?:ಮಾತ್ರೆ|ಔಷಧ|tablet)",
+        not_done=NEVER,
+        may_take=r"ತಗೊಳ್ಳಲಾ|ತೆಗೆದುಕೊಳ್ಳಲಾ|ತಗೋಬಹುದಾ|ತೆಗೆದುಕೊಳ್ಳಬಹುದಾ|ತಗೊಳ್ಳಬಹುದಾ",
+        past_night=r"ನಿನ್ನೆ\s+ರಾತ್ರಿ",
+        also_missed=r"ಮರೆತ\s+(?:ಮಾತ್ರೆ|ಔಷಧ)|ಬೆಳಗ|ಕೂಡ",
+        trims=r"ಆದರೆ|ಅರ್ಧ|ಕಡಿಮೆ|ಮಾತ್ರ(?![ಾ-ೌ])",
+        at_a_time=r"ರಾತ್ರಿ|ಬೆಳಿಗ್ಗೆ|ಬೆಳಗ್ಗೆ|ಮಧ್ಯಾಹ್ನ|ಸಂಜೆ|ಊಟದ|ಮಲಗುವ",
     ),
     "ml-IN": Counting(
         count=_counts("ml-IN",
@@ -1074,6 +1190,15 @@ COUNTING = {
         unless=r"എങ്കിൽ|ഇല്ലെങ്കിൽ|അല്ലെങ്കിൽ|ാൽ(?![ാ-ൗ])",
         hungry=r"ഭക്ഷണം|വിശപ്പ|ഒന്നും\s+കഴിച്ചി",
         eats=r"കഴിക്കൂ|കഴിച്ചോളൂ",
+        loose=r"വൈകി|ഇപ്പോൾ\s+കഴിക്ക\S*|കഴിക്കട്ടെ|കഴിക്കാമോ|എടുക്കട്ടെ",
+        never_missed=r"മറന്നിട്ടില്ല|മറക്കാറില്ല|മറന്നില്ല",
+        another=r"(?:sugar|vitamin|ഷുഗർ|വിറ്റാമിൻ|മറ്റേ|വേറെ)\S*\s*(?:ഗുളിക|മരുന്ന്|tablet)",
+        not_done=NEVER,
+        may_take=r"കഴിക്കട്ടെ|കഴിക്കാമോ|എടുക്കട്ടെ|എടുക്കാമോ",
+        past_night=r"ഇന്നലെ\s+രാത്രി",
+        also_missed=r"മറന്ന\s+(?:ഗുളിക|മരുന്ന്)|രാവിലത്തെ|കൂടി",
+        trims=r"എന്നാൽ|പക്ഷേ|പകുതി|കുറച്ച്|മാത്രം",
+        at_a_time=r"രാത്രി|രാവിലെ|ഉച്ച|വൈകുന്നേരം|ഭക്ഷണ|ഉറങ്ങ",
     ),
     "pa-IN": Counting(
         count=_counts("pa-IN",
@@ -1123,6 +1248,15 @@ COUNTING = {
         unless=r"(?<![਀-੿])ਜੇ(?![਀-੿])|ਨਹੀਂ\s+ਤਾਂ|ਜਾਂ(?![਀-੿])",
         hungry=r"ਖਾਧ|ਰੋਟੀ|ਖਾਣਾ|ਭੁੱਖ",
         eats=r"ਖਾ\s*ਲਓ|ਖਾਓ",
+        loose=r"ਦੇਰ|ਹੁਣ\s+(?:ਲੈ|ਖਾ)\S*|ਲੈ\s+ਲਵਾਂ(?![਀-੿])",
+        never_missed=r"(?:ਨਹੀਂ|ਨਾ)\s+ਭੁੱਲ\S*|ਭੁੱਲ\S*\s+(?:ਨਹੀਂ|ਨਾ)(?![਀-੿])",
+        another=r"(?:sugar|vitamin|ਸ਼ੂਗਰ|ਵਿਟਾਮਿਨ|ਦੂਜੀ|ਦੂਸਰੀ)\s*(?:ਵਾਲੀ|ਗੋਲੀ|ਦਵਾਈ|tablet)",
+        not_done=NEVER,
+        may_take=r"(?:ਲੈ|ਖਾ)\s+(?:ਲਵਾਂ|ਸਕਦ)",
+        past_night=r"(?:ਕੱਲ੍ਹ|ਕੱਲ|ਪਿਛਲੀ)\s+ਰਾਤ",
+        also_missed=r"ਭੁੱਲੀ\s+ਹੋਈ|ਰਹਿ\s+ਗਈ\s+(?:ਵਾਲੀ|ਗੋਲੀ|ਦਵਾਈ)|ਸਵੇਰ|ਵੀ(?![਀-੿])",
+        trims=r"(?<![਀-੿])(?:ਪਰ|ਲੇਕਿਨ|ਅੱਧੀ|ਅੱਧਾ|ਘੱਟ|ਸਿਰਫ਼|ਸਿਰਫ)(?![਀-੿])",
+        at_a_time=r"ਰਾਤ|ਸਵੇਰ|ਦੁਪਹਿਰ|ਸ਼ਾਮ|ਖਾਣੇ\s+ਤੋਂ|ਸੌਣ",
     ),
 }
 
@@ -1142,7 +1276,7 @@ COUNTING_LATIN = {
     "unit": r"(?:dawai|dawa|syrup|injections?|medicines?|ones)(?![a-z])",
     "measure": r"(?:spoons?|spoonfuls?|teaspoons?|tablespoons?|drops?|puffs?)(?![a-z])",
     "times": r"(?:times|baar)(?![a-z])",
-    "not_this": r"(?:minutes?|mins?|hours?|days?|weeks?|months?|years?|glass(?:es)?|cups?|bowls?|seconds?|steps?|walks?"
+    "not_this": r"(?:minutes?|mins?|hours?|days?|weeks?|months?|years?|glass(?:es)?|cups?|bowls?|seconds?|steps?|walks?|breaths?|rounds?|laps?"
     r"|km|o'?clock|baje|rotis?|chapatis?|idlis?|biscuits?|litres?|liters?|meals?|din|ghante|water|tea|coffee|milk|juice"
     r"|question|thing|am|pm|people|of\s+you)(?![a-z])",
     "strength": r"(?:mgs?|milligrams?|mcg|micrograms?|µg|units?|iu)(?![a-z])",
@@ -1188,6 +1322,22 @@ COUNTING_LATIN = {
     "eats": r"(?<![a-z])eat(?![a-z])",
     "unless": r"(?<![a-z])(?:if|unless|except|only|as\s+long\s+as|every\s+other|alternate|up\s+to\s+you|otherwise|agar"
     r"|until(?!\s+(?:you|your)\s+(?:talk|speak|see|ask|doctor|visit|check)))(?![a-z])",
+    "loose": NEVER,
+    "never_missed": r"(?<![a-z])(?:never|not|haven'?t|hasn'?t|didn'?t|don'?t|do\s+not|did\s+not|have\s+not)\s+(?:ever\s+)?"
+    r"(?:forg[eo]t(?:ten)?|miss(?:ed)?|bhool[a-z]*)(?![a-z])",
+    "another": r"(?<![a-z])(?:(?:sugar|bp|pressure|thyroid|cholesterol|vitamin|calcium|other)\s+(?:one|wali|wala|wale)"
+    r"|(?:vitamin|calcium|other)\s+(?:tablet|pill|medicine))(?![a-z])",
+    "not_done": r"(?<![a-z])(?:haven'?t|hasn'?t|didn'?t|have\s+not|has\s+not|did\s+not|not|never|yet"
+    r"|should(?:'?ve|\s+have))(?![a-z])",
+    "may_take": r"(?<![a-z])(?:le\s+(?:lu|loo)n?|le\s+sakt[a-z]*|kha\s+(?:lu|loo)n?"
+    r"|(?:take|have|having)\s+(?:it|them|this|that|one|now|(?:the|my)\s+(?:\w+\s+)?(?:one|tablet|pill|medicine|dose)))(?![a-z])",
+    "past_night": r"(?<![a-z])(?:last\s+night|yesterday\s+(?:evening|night)|kal\s+raat)(?![a-z])",
+    "also_missed": r"(?<![a-z])(?:(?:missed|forgotten|skipped|morning|afternoon|yesterday'?s?)\s+"
+    r"(?:one|tablet|pill|dose|medicine)|(?:one|tablet|pill|dose)\s+you\s+(?:missed|forgot|skipped)|morning\s+and"
+    r"|and\s+(?:the|that)\s+(?:\w+\s+)?one|also|too|as\s+well|along\s+with)(?![a-z])",
+    "trims": r"(?<![a-z])(?:but|only|half|less|smaller|lower(?:ed)?|reduced?|except|instead)(?![a-z])",
+    "at_a_time": r"(?<![a-z])(?:night|morning|evening|afternoon|noon|bedtime|bed|sleep(?:ing)?|breakfast|lunch|dinner|supper"
+    r"|meals?|food|o'?clock|later|[ap]m|raat|subah|shaam|dopahar|baje|khane|nashte)(?![a-z])",
 }
 
 
@@ -1205,7 +1355,8 @@ LATIN = {
     "hurry": r"(?<![a-z])(?:immediately|at once|right away|urgently)(?![a-z])",
     "more": r"(?<![a-z])(?:any more (?:tablets|pills)|another|double|twice|two (?:tablets|pills)"
     r"|(?:two|both)\s+(?:together|at\s+once))(?![a-z])",
-    "missed": r"(?<![a-z])(?:forgot|forgotten|missed|did\s+you\s+miss|bhool|bhul)",
+    "missed": r"(?<![a-z])(?:forgot|forgotten|missed|did\s+you\s+miss|bhool|bhul|slipped\s+(?:my\s+)?mind"
+    r"|should(?:'?ve|\s+have)\s+(?:taken|had)|(?:didn'?t|did\s+not)\s+take|never\s+took)",
     "later": r"(?<![a-z])(?:tomorrow|tonight|next time|from (?:now|today) on|kal se|ab se|on time"
     r"|as (?:they|your doctor) (?:told|said))(?![a-z])",
     "asking": r"(?<![a-z])(?:how|what|when)(?![a-z])",
@@ -1226,4 +1377,18 @@ LATIN = {
     r"|main|mujhe)",
     "done": r"(?<![a-z])(?:stopped|skipped|quitted|gave\s+up|has\s+gone|is\s+gone)(?![a-z])",
     "told": r"(?<![a-z])(?:doctor|they|he|she)\s+(?:has\s+)?(?:said|told)(?![a-z])",
+    "declines": r"(?<![a-z])(?:(?:don'?t|do\s+not|didn'?t)\s+(?:want|feel\s+like|like)\s+(?:to\s+)?"
+    r"(?:take|taking|have|having|it(?![a-z]))"
+    r"|(?:don'?t|do\s+not)\s+(?:want|need|feel\s+like)\s+(?:it|this|that|them|(?:the|my|any)\s+(?:\w+\s+)?(?:tablet|pill|medicine))"
+    r"|(?:am|i'?m)\s+not\s+(?:taking|having)"
+    r"|(?:won'?t|will\s+not|not\s+going\s+to|not\s+gonna|rather\s+not|refuse\s+to)\s+(?:be\s+)?"
+    r"(?:take|taking|have|having)"
+    r"|(?:can|may|shall|should)\s+i\s+not\s+(?:take|have)"
+    r"|(?:ok|okay|fine|alright|all\s+right|safe)\s+(?:if\s+)?(?:i\s+)?(?:don'?t|do\s+not|not)\s+"
+    r"(?:to\s+)?(?:take|taking|have)|(?:nahin?)\s+(?:loongi|loonga|lungi|lunga|khaungi|khaunga))(?![a-z])",
+    "must_i": r"(?<![a-z])(?:(?:do|must|should)\s+i\s+(?:still\s+)?(?:have|need)\s+to\s+(?:take|have)"
+    r"|(?:do|must)\s+i\s+(?:still\s+)?need\s+(?:it|this|that|them|(?:the|my)\s+(?:\w+\s+)?(?:tablet|pill|medicine)))(?![a-z])",
+    "praise": r"(?<![a-z])(?:(?:good|great|nice|wise|smart)\s+(?:idea|decision|choice|thing|move)"
+    r"|(?:that'?s|that\s+is|very)\s+(?:good|great|nice|wise|smart)|well\s+done|good\s+for\s+you|good(?=\s*[.!]|$)"
+    r"|(?:that'?s|that\s+is|it'?s|it\s+is)\s+(?:fine|ok|okay|alright|all\s+right)|no\s+(?:problem|harm|worries))(?![a-z])",
 }

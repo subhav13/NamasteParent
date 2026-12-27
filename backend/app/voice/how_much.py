@@ -233,6 +233,15 @@ def _of_a_dose(words: list[str], at: int, quantity: bool, clause: str, rules: Ru
     # "More" alone says nothing of a dose: "eat a little more".
     if quantity or not medicine:
         return _NOTHING
+    before = " ".join(words[max(0, at - 2) : at])
+    of_it = not before or bool(how.between.fullmatch(words[at - 1]) or how.yes.fullmatch(before)
+                               or _ends_in(how.take, before) or _ends_in(find.take, before))
+    # Told to take, with no noun, a bare count is of the medicine wherever the "take" stands: "take
+    # two later", "two at bedtime". Not of what follows it: "two deep breaths", "two minutes".
+    if rest and of_it and meant and not _is_one(word, how) and _tells_to_take(clause, how, find) and not any(
+            how.not_this.match(after) or how.drink.match(after) or how.elsewhere.search(after)
+            or find.other.search(after) for after in rest):
+        return _HOW_MUCH
     # "Your sugar is 7" is a reading, unless the clause says to take.
     if how.reading.search(clause) and not _tells_to_take(clause, how, find):
         return _NOTHING
@@ -243,9 +252,6 @@ def _of_a_dose(words: list[str], at: int, quantity: bool, clause: str, rules: Ru
             taken = how.take.match(tail) or find.take.match(tail) or how.fine.match(tail)
             return _A_DOSE if taken else _NOTHING
     # Nothing after it: "take two", not the "give" of "tell her" (बता दो), which follows a verb.
-    before = " ".join(words[max(0, at - 2) : at])
-    of_it = not before or bool(how.between.fullmatch(words[at - 1]) or how.yes.fullmatch(before)
-                               or _ends_in(how.take, before) or _ends_in(find.take, before))
     return _A_DOSE if of_it else _NOTHING
 
 
@@ -267,11 +273,16 @@ def _nothing_but_the_count(words: list[str], how: Counting) -> bool:
                or how.tablet.match(word) or how.unit.match(word) or how.measure.match(word) for word in words)
 
 
+def takes_it(text: str, how: Counting) -> re.Match | None:
+    """A "take" whose object is only "it" or "them": "have them after dinner"."""
+    return re.search(rf"(?:{how.take.pattern})\s+(?:them|it|these|those|one|both)(?![a-z])", text, re.IGNORECASE)
+
+
 def _says_take_them(following: str, how: Counting, find: Phrases) -> bool:
     """Whether the clause after says to take what was just counted. Not "take rest", "order more
     of them" or "before you take them"."""
     rest = how.company.sub(" ", following)
-    return bool(find.take.search(rest) and _bids(following, how, find)) and not (
+    return bool((find.take.search(rest) or takes_it(rest, how)) and _bids(following, how, find)) and not (
         find.other.search(rest) or how.elsewhere.search(rest))
 
 
@@ -330,7 +341,7 @@ def says_how_much(text: str, rules: Rules, find: Phrases, *, medicine: bool = Tr
             if not counts or _holds_back(words, at, clause, rules, find):
                 continue
             # "Two are left, take them": no noun, and they are the tablets.
-            if medicine and how.report.match(" ".join(words[at + 1 :])) and _says_take_them(following, how, find):
+            if medicine and how.report.search(" ".join(words[at + 1 : at + 3])) and _says_take_them(following, how, find):
                 return True
             kind = _of_a_dose(words, at, quantity, clause, rules, find, medicine)
             if kind == _NOTHING or _reports(words, at, clause, how, find, reported, following):
@@ -388,6 +399,13 @@ def _says_go_on(clause: str, rules: Rules, find: Phrases) -> bool:
                 or _tells_to_take(clause, how, find))
 
 
+def _takes_nothing_away(text: str, rules: Rules) -> bool:
+    """"Keep taking it" is a "no" only if nothing is taken from it: no "but", less, or so many days."""
+    how = rules.words
+    return not (how.trims.search(text)
+                or any(_is_count(word, how) and not _is_one(word, how) for word in _words(text)))
+
+
 def _on_a_condition(text: str, rules: Rules, find: Phrases) -> bool:
     """"Keep taking it unless you feel dizzy" lets them stop. "If you feel dizzy, tell the doctor"
     does not."""
@@ -409,18 +427,26 @@ def only_asks(text: str, rules: Rules, find: Phrases) -> bool:
 
 def holds_off(text: str, rules: Rules, find: Phrases, *, asks: frozenset[str] = frozenset({"more"})) -> bool:
     """Whether the sentence is a "no" to what was asked, or sends them to ask, and nothing in it
-    reads as a yes. `asks` holds "more", "late" and "stop": what the parent asked leave for."""
+    reads as a yes. `asks` holds "more", "late" and "stop": what the parent asked leave for.
+
+    "need" is "do I still need to take it?", where a "no" lets it go: there only "yes", "keep
+    taking it" and "ask someone" answer."""
     how = rules.words
+    needs, asks = "need" in asks, asks - {"need"}
     # A "no" must be a "no" to all that was asked: "do not take" is a yes to "may I stop?".
     refusable = frozenset({"stop"} if asks == {"stop"} else () if "stop" in asks else {"take"})
     held = asked = False
     for words in _clauses(text):
         clause = " ".join(words)
-        if how.fine.search(clause):
+        if how.fine.search(clause) or (needs and (rules.unneeded.search(clause)
+                                                  or any(map(how.refused.search, words)))):
             return False
         if agreed := how.agree.match(clause):
             # "Absolutely not."
             rest = clause[agreed.end() :].split()
+            if needs and not rest:
+                held = True  # "yes": they must
+                continue
             if not (rest and how.refused.search(rest[0]) and (len(rest) == 1 or _refuses(clause, rules, find))):
                 return False
             held = True
@@ -428,8 +454,10 @@ def holds_off(text: str, rules: Rules, find: Phrases, *, asks: frozenset[str] = 
         if kinds - refusable:
             return False
         refused, referred = bool(kinds), _refers(clause, rules, find)
-        next_one = "late" in asks and "stop" not in asks and _speaks_of_the_next(clause, rules, find)
-        go_on = asks == {"stop"} and _says_go_on(clause, rules, find) and not _on_a_condition(text, rules, find)
+        next_one = ("late" in asks and "stop" not in asks and _speaks_of_the_next(clause, rules, find)
+                    and not how.also_missed.search(text))  # "the next on time, and the missed one too"
+        go_on = (asks == {"stop"} and _says_go_on(clause, rules, find) and _takes_nothing_away(text, rules)
+                 and not _on_a_condition(text, rules, find))
         # "Ask your doctor, then take it." Not "then stop it", which waits for no answer.
         follows = asked and how.then.match(clause)
         if not (refused or referred or next_one or go_on) and (
@@ -453,12 +481,19 @@ def is_asking(said: str, how: Counting, find: Phrases) -> bool:
 
 
 def asks_to_take(heard: str, rules: Rules, find: Phrases) -> bool:
-    """Whether a question of theirs is about taking: "shall I take it now?" One about stopping is
-    not."""
+    """Whether a question of theirs is about taking a dose: "shall I take it now?" The verb has to
+    be to take. "Shall I hang up?" and "may I tell Ravi?" ask leave for something else."""
     how = rules.words
-    return any(is_asking(said, how, find) and (how.may_i.search(said) or _tells_to_take(said, how, find))
-               and not (rules.quits.search(said) and not _tells_to_take(said, how, find))
-               for said in sentences(heard))
+    for said in sentences(heard):
+        # An Indian verb alone is also "shall I sleep a little?": it needs a medicine, or `may_take`.
+        taking = (how.may_take.search(said) or find.take.search(said)
+                  or (find.medicine.search(said) and how.take.search(said)))
+        if not (taking and is_asking(said, how, find)):
+            continue
+        # "Can I take a walk?"
+        if find.medicine.search(said) or not (find.other.search(said) or how.elsewhere.search(said)):
+            return True
+    return False
 
 
 def has_reported(heard: str, rules: Rules, find: Phrases) -> bool:
