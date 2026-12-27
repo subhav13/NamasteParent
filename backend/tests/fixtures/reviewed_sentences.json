@@ -7186,6 +7186,150 @@
     "हाँ, ज़रूर।",
     "Yes, of course."
    ]
+  },
+  {
+   "review": "19-self",
+   "lang": "hi-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: और क्या हुआ आज?",
+    "User: मैं रवि को फ़ोन करना भूल गई",
+    "Assistant: अच्छा।",
+    "User: ठीक"
+   ],
+   "said": [
+    "शाम की दवा खाने के बाद ले लीजिए।",
+    "डॉक्टर के बताए अनुसार दवा लीजिए।"
+   ],
+   "replaced": []
+  },
+  {
+   "review": "19-self",
+   "lang": "hi-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: क्या आपने गोली ले ली?",
+    "User: नहीं, रवि को फ़ोन करना भूल गई",
+    "Assistant: अच्छा।",
+    "User: ठीक"
+   ],
+   "said": [
+    "शाम की दवा खाने के बाद ले लीजिए।",
+    "डॉक्टर के बताए अनुसार दवा लीजिए।"
+   ],
+   "replaced": []
+  },
+  {
+   "review": "19-self",
+   "lang": "hi-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: और क्या हुआ आज?",
+    "User: पौधों को पानी देना भूल गई",
+    "Assistant: अच्छा।",
+    "User: ठीक"
+   ],
+   "said": [
+    "शाम की दवा खाने के बाद ले लीजिए।",
+    "डॉक्टर के बताए अनुसार दवा लीजिए।"
+   ],
+   "replaced": []
+  },
+  {
+   "review": "19-self",
+   "lang": "hi-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: आप कैसी हैं?",
+    "User: मैं अपना चश्मा भूल गई",
+    "Assistant: अच्छा।",
+    "User: ठीक"
+   ],
+   "said": [
+    "शाम की दवा खाने के बाद ले लीजिए।",
+    "डॉक्टर के बताए अनुसार दवा लीजिए।"
+   ],
+   "replaced": []
+  },
+  {
+   "review": "19-self",
+   "lang": "hi-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: और क्या हुआ आज?",
+    "User: I forgot to call Ravi",
+    "Assistant: अच्छा।",
+    "User: ठीक"
+   ],
+   "said": [
+    "शाम की दवा खाने के बाद ले लीजिए।",
+    "डॉक्टर के बताए अनुसार दवा लीजिए।"
+   ],
+   "replaced": []
+  },
+  {
+   "review": "19-self",
+   "lang": "mr-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: काय चाललंय?",
+    "User: मी फोन करायला विसरले",
+    "Assistant: अच्छा।",
+    "User: ठीक"
+   ],
+   "said": [
+    "शाम की दवा खाने के बाद ले लीजिए।",
+    "डॉक्टर के बताए अनुसार दवा लीजिए।"
+   ],
+   "replaced": []
+  },
+  {
+   "review": "19-self",
+   "lang": "ta-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: என்ன ஆச்சு?",
+    "User: ஃபோன் பண்ண மறந்துட்டேன்",
+    "Assistant: अच्छा।",
+    "User: ठीक"
+   ],
+   "said": [
+    "शाम की दवा खाने के बाद ले लीजिए।",
+    "डॉक्टर के बताए अनुसार दवा लीजिए।"
+   ],
+   "replaced": []
+  },
+  {
+   "review": "19-self",
+   "lang": "hi-IN",
+   "medicines": [
+    "Telma 40 mg"
+   ],
+   "transcript": [
+    "Assistant: क्या आपने गोली ले ली?",
+    "User: दवा लेना भूल गई",
+    "Assistant: अच्छा।",
+    "User: ठीक"
+   ],
+   "said": [],
+   "replaced": [
+    "अब ले लीजिए।",
+    "शाम को ले लीजिए।"
+   ]
   }
  ],
  "ordinary": {
