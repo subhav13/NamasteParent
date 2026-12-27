@@ -3,19 +3,22 @@
 
 Real: routes, sign-in, the database layer and its schema, scheduler tick and timers, webhook
 check, call rules. Stand-ins: Piopiy dialler, voice agent connection, Sarvam's translate,
-transliterate, speech, Dictate and Document AI endpoints, and with `--db d1` a local server in
+transliterate, speech, Dictate, Document AI and Content Studio endpoints, and with `--db d1` a local server in
 place of Cloudflare D1.
 """
 
 import argparse
+import array
 import asyncio
 import base64
 import importlib.util
+import io
 import json
 import os
 import re
 import sys
 import types
+import wave
 from email import message_from_bytes
 from email.policy import HTTP
 from pathlib import Path
@@ -63,6 +66,7 @@ isolate(
         "SARVAM_TRANSLITERATE_URL": f"http://127.0.0.1:{args.port}/__verify__/sarvam/transliterate",
         "SARVAM_DICTATE_URL": f"http://127.0.0.1:{args.port}/__verify__/sarvam/dictate",
         "SARVAM_SECOND_READER_URL": f"http://127.0.0.1:{args.port}/__verify__/sarvam/second-reader",
+        "SARVAM_DUBBING_URL": f"http://127.0.0.1:{args.port}/__verify__/sarvam/dubbing",
         "VOICE_AGENT_ENABLED": "false",
         "SCHEDULER_BACKEND": "local",
         "CORS_ORIGINS": f"http://127.0.0.1:{args.web_port}",
@@ -146,6 +150,14 @@ DICTATIONS: list[dict] = []
 DICTATING: dict = {}
 DICTATE_SPEC = json.loads(
     (Path(__file__).parents[4] / "backend/tests/fixtures/dictate.json").read_text()
+)
+# What Content Studio was asked, the sound sent to it, and whether a job says it will clone: None
+# says what was asked for, as the real one does.
+DUBBING: list[dict] = []
+DUB_JOBS: dict[str, dict] = {}
+DUB_ANSWER = {"cloning": None}
+DUB_SPEC = json.loads(
+    (Path(__file__).parents[4] / "backend/tests/fixtures/dubbing.json").read_text()
 )
 NOTE = {"concerns": [], "medicines": []}  # what the stand-in for Sarvam 105B writes of a call
 READ = json.loads((Path(__file__).parent / "read_document.json").read_text())
@@ -276,6 +288,9 @@ def reset() -> None:
     DOCUMENT_ANSWER.update(status=200, job="completed", read=None)
     SECOND_READS.clear()
     SECOND_ANSWER.update(status=200, rows=None, finish="stop", delay=0)
+    DUBBING.clear()
+    DUB_JOBS.clear()
+    DUB_ANSWER.update(cloning=None)
 
 
 def tables() -> dict[str, list[dict]]:
@@ -309,6 +324,7 @@ async def state() -> dict:
         "speeches": SPEECHES,
         "transliterations": TRANSLITERATIONS,
         "dictations": DICTATIONS,
+        "dubbing": DUBBING,
         "timers": sorted(local_scheduler._timers),
     }
 
@@ -629,6 +645,103 @@ async def sarvam_dictate(request: Request) -> JSONResponse:
 async def dictate_answer(changes: dict = Body(...)) -> dict:
     DICTATING.update(changes)
     return DICTATING
+
+
+def _dubbing(request: Request, what: str, **kept) -> None:
+    """Every request of Content Studio's, with whether it carried the key."""
+    DUBBING.append({"what": what, "method": request.method, "key": DUB_SPEC["key_header"] in request.headers, **kept})
+
+
+def _keyed(request: Request) -> None:
+    if request.headers.get(DUB_SPEC["key_header"]) != "verify-sarvam-key":
+        raise HTTPException(401, "No key.")
+
+
+@app.post("/__verify__/sarvam/dubbing/jobs")
+async def dubbing_create(request: Request) -> JSONResponse:
+    """Stands where Content Studio does: it refuses what the documentation says the real one would."""
+    body = await request.json()
+    _dubbing(request, "create", body=body)
+    _keyed(request)
+    if not set(body) <= set(DUB_SPEC["create_fields"]) or not set(body["target_langs"]) <= set(DUB_SPEC["target_langs"]):
+        return JSONResponse({"error": {"message": "refused"}}, status_code=400)
+    job = f"dub_{len(DUB_JOBS) + 1}"
+    DUB_JOBS[job] = {"body": body, "sound": b"", "looked": {}}
+    cloning = body.get("voice_cloning", True) if DUB_ANSWER["cloning"] is None else DUB_ANSWER["cloning"]
+    upload = f"http://127.0.0.1:{args.port}/__verify__/dubbing-store/{job}?sig=x"
+    answer = json.loads(json.dumps(DUB_SPEC["create_response"]))
+    answer["data"] |= {"job_id": job, "upload_url": upload, "voice_cloning": cloning}
+    return JSONResponse(answer)
+
+
+@app.put("/__verify__/dubbing-store/{job}")
+async def dubbing_upload(job: str, request: Request) -> Response:
+    sound = await request.body()
+    _dubbing(request, "upload", job=job, bytes=len(sound))
+    if request.headers.get("x-ms-blob-type") != DUB_SPEC["upload_headers"]["x-ms-blob-type"]:
+        return Response(status_code=400)
+    DUB_JOBS[job]["sound"] = sound
+    return Response(status_code=201)
+
+
+@app.post("/__verify__/sarvam/dubbing/jobs/{job}/start")
+async def dubbing_start(job: str, request: Request) -> dict:
+    _dubbing(request, "start", job=job)
+    _keyed(request)
+    return {"status": "success"}
+
+
+@app.get("/__verify__/sarvam/dubbing/jobs/{job}/live-status")
+async def dubbing_status(job: str, request: Request) -> dict:
+    """Still running the first time it is asked."""
+    _dubbing(request, "status", job=job)
+    _keyed(request)
+    looked = DUB_JOBS[job]["looked"]
+    looked["status"] = looked.get("status", 0) + 1
+    state = "in_progress" if looked["status"] == 1 else "completed"
+    return {"status": "success", "data": {"job_id": job, "status": state}}
+
+
+@app.get("/__verify__/sarvam/dubbing/jobs/{job}/export-status")
+async def dubbing_exports(job: str, request: Request, limit: int = DUB_SPEC["export_status_default_limit"]) -> dict:
+    """Five entries unless more are asked for, as the API does."""
+    _dubbing(request, "exports", job=job, limit=limit)
+    _keyed(request)
+    store = f"http://127.0.0.1:{args.port}/__verify__/dubbing-store/{job}"
+    entries = [
+        {"id": f"{language}-{kind}", "target_language": language, "export_type": kind, "status": "completed",
+         "download_url": f"{store}/{language}/{kind}?sig=x"}
+        for language in DUB_JOBS[job]["body"]["target_langs"] for kind in DUB_JOBS[job]["body"]["export_options"]
+    ]
+    return {"status": "success", "data": {"exports": entries[:limit]}}
+
+
+@app.get("/__verify__/dubbing-store/{job}/{language}/{kind}")
+async def dubbing_download(job: str, language: str, kind: str, request: Request) -> Response:
+    """The "dub" is the sound that was sent, so a leg can see where each turn was put. Its subtitles
+    are a line for each stretch of sound."""
+    _dubbing(request, "download", job=job, language=language, kind=kind)
+    sound = DUB_JOBS[job]["sound"]
+    if kind == "audio":
+        return Response(sound, media_type="audio/wav")
+    with wave.open(io.BytesIO(sound), "rb") as opened:
+        rate, samples = opened.getframerate(), array.array("h", opened.readframes(opened.getnframes()))
+    step, stretches = rate // 10, []
+    for at in range(0, len(samples), step):
+        if any(samples[at : at + step]):
+            if stretches and at - stretches[-1][1] < step * 5:
+                stretches[-1][1] = at + step
+            else:
+                stretches.append([at, at + step])
+    stamp = lambda n: f"00:{n // rate // 60:02d}:{n // rate % 60:02d},{n % rate * 1000 // rate:03d}"
+    cues = "".join(f"{i}\n{stamp(a)} --> {stamp(b)}\n{language} line {i}\n\n" for i, (a, b) in enumerate(stretches, 1))
+    return Response(cues.encode("utf-8-sig"), media_type="text/plain")
+
+
+@app.post("/__verify__/dub-answer")
+async def dub_answer(changes: dict = Body(...)) -> dict:
+    DUB_ANSWER.update(changes)
+    return DUB_ANSWER
 
 
 @app.post("/__verify__/start-call/{parent_id}/{call_id}")

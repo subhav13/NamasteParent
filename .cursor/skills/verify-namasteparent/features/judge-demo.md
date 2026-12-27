@@ -25,6 +25,11 @@ The shipped dashboard with three invented people, answered from recorded data in
 - Whole calls to listen to, notes in 11 languages, a sample prescription, ready sentences from the table of 25.
 - What it cannot do (adding, uploading) says so. Where a number would be dialled, it says that this is where you ring.
 - A story in order: a call marked `needs` is shown once that document is confirmed.
+- The moment in other languages. `scripts/dub_demo.py` sends the demo's own clip to Content Studio
+  (`services/dubbing.py`), one job for each speaker so that neither voice is cloned, and writes
+  `public/demo/dubs.json`. The page asks for that list only after the original has been heard to its end, and offers
+  each language that has a file. No dub has been made yet, so the list is empty and nothing is offered. No route of
+  the app imports the dubbing code.
 
 Code: `frontend/src/lib/demo/`, `src/app/demo/`, `src/components/demo/`; sounds and the sample page in `frontend/public/demo/`.
 
@@ -38,10 +43,15 @@ python $V drive judge-demo
 | --- | --- |
 | `ui-judge-demo` | The CI budget test and `build_demo_trace.py --check`. On a 360 px phone: the moment played on the landing page to the note, a slip swapped in, "For engineers", the whole call, then the four steps. The moment on four screens at once (360×780 and 1280×720, by both ways in): the reply's English and the note are on screen with no scrolling, and a visitor who scrolled is left alone. Step 4 at seven in the morning. A medicine is left out and neither step 4 nor the dashboard blames it, then both are taken up as recorded, the note in Hindi, Asha's question heard from where she asks to where she stops, "We talked today". Then the dashboard from a fresh load: a call played, a note in Bengali, no medicine named until the prescription is confirmed, then the call that asks, a sentence in Odia, exit |
 | `ui-no-server` | A second export built with no server address, served like Pages: no "Sign in" or "Get started", no sign-in form, and the demo still opens |
+| `api-dubbing` | `dub_demo.py` as a person runs it, against a stand-in: the price and no request without a yes, another file refused, a job that says it will clone dropped before upload, then three languages (six files, one more than the API lists unasked) with no clone asked for, the key never sent to a storage address, each line where its original was and the pause kept |
+| `ui-dubbed-moment` | With the real, empty list, nothing is offered. With two dubs put in its place: nothing before the original ends, Hindi then English, the label, nothing downloaded before a tap, one sound at a time, the subtitle marked, a 360 px phone; the dashboard's card says it has not been tried live |
 
 ## Gotchas
 
 - The browser refuses every request to the API and records it, so "nothing was asked" is observed, not assumed.
+- Content Studio is a stand-in that hands back the sound it was sent: it shows where each turn is put, not what a
+  dub sounds like. Only `scripts/dub_demo.py` against Sarvam shows that, and it spends credits. `api-dubbing` needs a
+  Mac, as the script does (`afconvert`).
 - `data.json` and the sounds come from `scripts/check_calls_live.py --people scripts/demo_people.json --save DIR` and the page
   from `scripts/check_documents_live.py --out DIR demo`. What was said is never edited by hand: the demo says nobody did.
 - `trace.json` (what the code sends each Sarvam product, and the slips) is written by `scripts/build_demo_trace.py`; the English under each turn of a recording is our own, typed into `data.json`. `pytest` checks both.

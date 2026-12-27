@@ -1,5 +1,6 @@
 """Drive legs against a launched instance: the dashboard in a browser, the rest over HTTP."""
 
+import array
 import base64
 import io
 import json
@@ -10,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import wave
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -1932,7 +1934,7 @@ def prescription_in_the_browser(run, api, ui):
         record.data["db_after"] = api.snapshot()
 
 
-MORE_THINGS = "Two more things, 20 seconds each"
+MORE_THINGS = "Three more things, 20 seconds each"
 # As Document AI reads the stand-in's page.
 AS_READ = [
     {"name": "Metformin", "strength": "500 mg", "frequency": "1-0-1", "food": "After food", "duration": "30 days"},
@@ -2887,6 +2889,185 @@ def _gone(locator) -> bool:
         return False
 
 
+# --- the dubbed moment ---------------------------------------------------------
+
+DUBBING_MOCKED = ["Sarvam Content Studio (a stand-in that hands back the sound it was sent)",
+                  "the 15 minute wait for a job's files shortened to 5 seconds"]
+_DEMO_SOUND = _REPOSITORY / "frontend/public/demo"
+NOT_HERS = "Dubbed by Content Studio in ready-made voices. Not Basanti's voice."
+
+
+def _moment() -> dict:
+    return json.loads((_REPOSITORY / "frontend/src/lib/demo/moment.json").read_text(encoding="utf-8"))
+
+
+def _dub(api: Api, out: Path, *languages: str, setup: str = "", answer: str = "yes\n"):
+    """scripts/dub_demo.py as a person runs it, cut off from everything but this machine."""
+    url = f"{api.base}/__verify__/sarvam/dubbing"
+    code = (
+        f"import sys; sys.path.insert(0, {str(Path(__file__).parent)!r}); from isolation import isolate; "
+        f"isolate({{'SARVAM_API_KEY': 'verify-sarvam-key', 'SARVAM_DUBBING_URL': {url!r}}}); "
+        f"sys.path.insert(0, {str(_REPOSITORY / 'scripts')!r}); import dub_demo; {setup}\n"
+        "wait = dub_demo.dubbing.finished\n"
+        "dub_demo.dubbing.finished = lambda client, job, languages, every, within: wait(client, job, languages, 0.1, 5)\n"
+        "sys.exit(dub_demo.main(sys.argv[1:]))"
+    )
+    command = [sys.executable, "-c", code, "--out", str(out), "--every", "0", "--languages", *languages]
+    return subprocess.run(command, input=answer, capture_output=True, text=True, timeout=120, cwd=_REPOSITORY)
+
+
+def _loudest(sound: Path, start: float, end: float, work: Path) -> int:
+    plain = work / "plain.wav"
+    subprocess.run(["afconvert", "-f", "WAVE", "-d", "LEI16@24000", "-c", "1", str(sound), str(plain)],
+                   check=True, capture_output=True)
+    with wave.open(str(plain), "rb") as opened:
+        samples = array.array("h", opened.readframes(opened.getnframes()))
+    return max((abs(v) for v in samples[round(start * 24000) : round(end * 24000)]), default=0)
+
+
+def dubbing_the_demo(run, api):
+    """What the maintainer's script asks of Content Studio, and what it saves. Needs a Mac, as the script does."""
+    with api.leg(run, "api-dubbing", DEMO, ["scripts/dub_demo.py", "the dubbing client over a real socket",
+                                           "afconvert on this machine"], DUBBING_MOCKED) as record, \
+            tempfile.TemporaryDirectory(prefix="namasteparent-dubbing-") as folder:
+        _start(api, record)
+        work = Path(folder)
+        asked = lambda what: [r for r in api.state()["dubbing"] if r["what"] == what]
+        quiet = lambda: api.state()["dubbing"] == []
+        moment = _moment()
+
+        unsure = _dub(api, work / "unsure", "hi-IN", answer="\n")
+        record.check("the price is said, and nothing is sent without yes",
+                     "about ₹" in unsure.stdout and quiet(), unsure.stdout[-300:] + unsure.stderr[-300:])
+
+        other = work / "other"
+        other.mkdir()
+        clip = f"{moment['call']}-moment.m4a"
+        (other / clip).write_bytes((_DEMO_SOUND / clip).read_bytes() + bytes(16))
+        refused = _dub(api, work / "refused", "hi-IN",
+                       setup=f"from pathlib import Path; dub_demo.rebuild_demo.SOUNDS = Path({str(other)!r})")
+        record.check("another file is refused, and nothing is sent",
+                     refused.returncode != 0 and "not the one the demo plays" in refused.stderr and quiet(),
+                     refused.stderr[-300:])
+
+        api.control("dub-answer", {"cloning": True})
+        cloned = _dub(api, work / "cloned", "hi-IN")
+        record.check("a job that says it will clone a voice is dropped before any sound is sent",
+                     cloned.returncode == 1 and "Stopped" in cloned.stdout and asked("upload") == []
+                     and asked("start") == [], cloned.stdout[-300:])
+
+        api.restore()
+        done = _dub(api, work / "out", "hi-IN", "en-IN", "bn-IN")
+        record.equal("the run ends well", done.returncode, 0)
+        bodies = [r["body"] for r in asked("create")]
+        record.check("every job asks for one speaker, a ready-made voice and no clone",
+                     len(bodies) == 2 and len({b.get("voice_id") for b in bodies}) == 2
+                     and all(b.get("voice_cloning") is False and b.get("num_speakers") == 1
+                             and b.get("editor_flow") is False and b.get("voice_id") for b in bodies), bodies)
+        sent = api.state()["dubbing"]
+        record.check("the key goes to the API and to no storage address",
+                     all(r["key"] == (r["what"] not in ("upload", "download")) for r in sent) and bool(asked("upload")),
+                     sorted({(r["what"], r["key"]) for r in sent}))
+        manifest = work / "out" / "dubs.json"
+        saved = json.loads(manifest.read_text(encoding="utf-8")) if manifest.exists() else {"dubs": {}, "turns": []}
+        record.equal("more than the five files the API lists unless asked are all saved",
+                     sorted(saved["dubs"]), ["bn-IN", "en-IN", "hi-IN"])
+        turns = saved["turns"]
+        overlaps = lambda line, turn, slack=0.0: (line["asha"] == turn["asha"]
+            and line["start"] >= turn["start"] - slack and line["end"] <= turn["end"] + slack)
+        record.check("each line is heard where its original was",
+                     bool(saved["dubs"]) and all(
+                         all(any(overlaps(line, turn, 0.5) for turn in turns) for line in dub["lines"])
+                         and all(any(overlaps(line, turn, 0.5) for line in dub["lines"]) for turn in turns)
+                         for dub in saved["dubs"].values()),
+                     {k: [(v["start"], v["end"]) for v in d["lines"]] for k, d in saved["dubs"].items()})
+        answer = next((i for i, turn in enumerate(turns) if not turn["asha"]), 0)
+        if answer and "hi-IN" in saved["dubs"]:
+            sound = work / "out" / saved["dubs"]["hi-IN"]["file"]
+            pause = _loudest(sound, turns[answer - 1]["end"] + 0.3, turns[answer]["start"] - 0.3, work)
+            spoken = _loudest(sound, turns[answer]["start"], turns[answer]["end"], work)
+            record.check("the pause before she answers stays", pause < 600 < spoken,
+                         {"loudest in the pause": pause, "loudest in her answer": spoken})
+        else:
+            record.check("the pause before she answers stays", False, "nothing was saved")
+
+
+def dubbed_moment_in_the_browser(run, api, ui):
+    with leg(run, "ui-dubbed-moment", DEMO, ["exported dashboard in Chrome"],
+             ["Cloudflare Pages routing (a local static server)",
+              "a list of two dubs, put in place of the real one, which is empty until a run",
+              "the original's sound standing in for a dub's"]) as record:
+        moment = _moment()
+        saved = json.loads((_DEMO_SOUND / "dubs.json").read_text(encoding="utf-8"))
+        clip = (_DEMO_SOUND / f"{moment['call']}-moment.m4a").read_bytes()
+        dub = lambda code, text: {"file": f"{moment['call']}-moment.{code}.m4a", "on": "2026-12-30", "lines": [
+            {"asha": True, "start": 0.2, "end": 4.6, "text": text}]}
+        listed = saved | {"dubs": {"en-IN": dub("en-IN", "Line one"), "hi-IN": dub("hi-IN", "पहली पंक्ति")}}
+
+        def visit(dubs: dict | None):
+            ui.fresh()
+            page, fetched = ui.page, []
+            page.on("request", lambda r: fetched.append(r.url.rsplit("/", 1)[1]))
+            if dubs is not None:
+                page.route("**/demo/dubs.json", lambda route: route.fulfill(json=dubs))
+                page.route(re.compile(r"-moment\.[a-z]{2}-IN\.m4a$"),
+                           lambda route: route.fulfill(body=clip, content_type="audio/mp4"))
+            page.set_viewport_size({"width": 360, "height": 780})
+            page.goto(f"{ui.web}/")
+            page.get_by_role("button", name=re.compile("^Play the moment")).click()
+            page.wait_for_function(f"() => {{ const a = {_clip('The moment')}; return !!a && !a.paused && a.currentTime > 0.3 }}")
+            return page, fetched
+
+        def to_the_end(page):
+            page.evaluate(f"(() => {{ const a = {_clip('The moment')}; a.currentTime = a.duration - 0.3 }})()")
+            page.get_by_role("button", name="Play it again").wait_for()
+
+        offered = lambda page: page.get_by_role("button", name=re.compile("^Hear it in "))
+
+        page, fetched = visit(None)
+        with page.expect_response("**/demo/dubs.json"):
+            to_the_end(page)
+        page.wait_for_timeout(300)
+        record.equal("with no dub made, no other language is offered", offered(page).count(), 0)
+
+        page, fetched = visit(listed)
+        page.wait_for_timeout(500)
+        record.equal("no other language is offered before the original has been heard to its end",
+                     (offered(page).count(), "dubs.json" in fetched), (0, False))
+        to_the_end(page)
+        ui.sees(record, "then the moment can be heard in another language", offered(page))
+        record.equal("Hindi first, then English", [t.strip() for t in offered(page).all_inner_texts()],
+                     ["Hindi", "English"])
+        ui.sees(record, "the label says whose voice it is not", page.get_by_text(NOT_HERS))
+        record.equal("and no dub is downloaded until it is asked for",
+                     [name for name in fetched if "-IN.m4a" in name], [])
+        page.get_by_role("button", name="Play it again").click()
+        page.wait_for_function(f"() => !{_clip('The moment')}.paused")
+        page.get_by_role("button", name="Hear it in Hindi").click()
+        try:
+            page.wait_for_function(f"() => {{ const a = {_clip('The moment in Hindi')}; return !a.paused && a.currentTime > 0.3 }}")
+            record.check("a tap plays the dub", True)
+        except Exception as error:
+            record.check("a tap plays the dub", False, type(error).__name__)
+        record.check("and the original stops, so one voice is heard", page.evaluate(f"{_clip('The moment')}.paused"))
+        subtitle = page.get_by_role("list", name="Subtitles in Hindi").locator("li[aria-current]")
+        ui.sees(record, "its subtitle is marked as it is said", subtitle.filter(has_text="पहली पंक्ति"))
+        record.check("it all fits a phone", page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),
+                     page.evaluate("document.documentElement.scrollWidth"))
+        ui.shot(record, "dubbed-moment")
+
+        page.goto(f"{ui.web}/demo")
+        page.get_by_role("link", name="Go to the dashboard").first.click()
+        things = page.get_by_role("region", name=MORE_THINGS)
+        things.get_by_text("Hear her in your language", exact=True).click()
+        exhibit = things.locator("details").filter(has_text="Hear her in your language")
+        ui.sees(record, "the dashboard's card says each voice is its own job", exhibit.get_by_text("its own job"))
+        ui.sees(record, "and that it has not been tried live", exhibit.get_by_text("Not tried live yet."))
+        record.equal("with nothing to hear until it has", (exhibit.locator("audio").count(),
+                                                           exhibit.get_by_role("link").count()), (0, 0))
+        record.equal("nothing left this machine", ui.blocked, [])
+
+
 # --- the harness itself --------------------------------------------------------
 
 # What a page's own script could do to make a noise: a player never put on the page, one that
@@ -2939,7 +3120,8 @@ def harness_quiet(run, api, ui):
 
 
 API_LEGS += [older_database_upgrade, choose_languages, translate, prescriptions]
-API_LEGS += [family_calls, note_evidence, dose_answers, speech_and_letters, ask_her, second_reader]
+API_LEGS += [family_calls, note_evidence, dose_answers, speech_and_letters, ask_her, second_reader, dubbing_the_demo]
 UI_LEGS = [status_today, status_stale, care_brief, care_truth, add_parent, change_schedule, check_in_now,
            register_and_sign_in, languages_in_the_browser, prescription_in_the_browser, judge_demo,
-           dashboard_without_a_server, harness_quiet, ask_her_in_the_browser, two_readers_in_the_browser]
+           dashboard_without_a_server, harness_quiet, ask_her_in_the_browser, two_readers_in_the_browser,
+           dubbed_moment_in_the_browser]
