@@ -6,7 +6,10 @@
   "coordination": "(?:,\\s*(?:(?:and|or|nor)\\s+)?|\\s+(?:or|nor|and)\\s+)",
   "nounGroup": "^(?!(?:appetite|relief)\\b)(?:(?!(?:but|yet|then|however|reported|reports|developed|had|has|and|or|nor)\\b)[\\w-]+(?:\\s+|$)){1,4}$",
   "listStart": "\\b(?:no|without|den(?:y|ies|ied))\\s+",
-  "predicate": "^\\s+(?:(?:[a-z]+ly)\\s+){0,2}(?:[a-z]{2,}ed|is|are|was|were|has|have|had|continues|persists|worsens|hurts|began|got|grew)\\b",
   "unclearClause": "\\b(?:unclear|uncertain|unsure|unknown|not|never|possibly|perhaps|maybe|might)\\b",
-  "listEnd": "^\\s*(?:$|[.,;:!?]|\\b(?:or|nor|and|but|yet)\\b)"
+  "listEnd": "^\\s*(?:$|[.,;:!?]|\\b(?:or|nor|and|but|yet)\\b)",
+  "negativeReport": "(?:\\b(?:not|never)|n't)\\s+(?:report|mention|note)(?:\\s+any)?\\s+$",
+  "auxiliary": "^(?:is|are|was|were|has|have|had|been|being|getting|still|now|already|recently|suddenly|not|never)$",
+  "reporting": "^(?:reported|noted|mentioned|documented|described)$",
+  "change": "^(?:continue[ds]?|continuing|persist(?:s|ed|ing)?|worsen(?:s|ed|ing)?|worse|hurt[s]?|began|started|developed|returned|increased|severe|present|ongoing)$"
 }

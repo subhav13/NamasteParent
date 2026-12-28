@@ -910,3 +910,36 @@ async def test_r28_predicate(backend, add_parent, add_log, llm, sentence, level)
         warning = call_notes.URGENT if level == "high" else call_notes.FOLLOW_UP
         assert warning in log["summary"] and warning in row["raw_report"]["concerns"]
         assert row["coverage_report"]["risk_level"] == level and row["vitality_score"] < 100
+
+
+@pytest.mark.parametrize("sentence,level", [
+    ("No fever or trouble breathing was reported.", "none"),
+    ("No fever or shortness of breath reported.", "none"),
+    ("No fever, dizziness, or shortness of breath has been reported.", "none"),
+    ("No fever or trouble breathing was noted overnight.", "none"),
+    ("Fever and shortness of breath were not reported.", "none"),
+    ("She did not report trouble breathing.", "none"),
+    ("She had no fever and shortness of breath continued throughout the night.", "high"),
+    ("She had no fever and chest pain worsened overnight.", "high"),
+    ("She denied fever but reported shortness of breath.", "high"),
+    ("No fever and trouble breathing was getting worse.", "high"),
+    ("No fever and trouble breathing was possibly reported.", "medium"),
+    ("No fever and shortness of breath was discussed.", "medium"),
+    ("She had no tea and read the newspaper.", "none"),
+])
+async def test_r29_reporting_scope(backend, add_parent, add_log, llm, sentence, level):
+    parent = add_parent(takes_medications=True)
+    log = add_log(parent, status="in-progress")
+    llm.summary = sentence
+    await finalize(parent, log)
+    row, = backend.db.rows("parent_daily_metrics")
+    saved = log["extracted_data"]["concerns"]
+    assert saved == row["raw_report"]["concerns"]
+    assert not log["extracted_data"]["medicines_taken"]
+    if level == "none":
+        assert not saved and row["vitality_score"] == 100
+        assert call_notes.URGENT not in log["summary"]
+    else:
+        warning = call_notes.URGENT if level == "high" else call_notes.FOLLOW_UP
+        assert warning in saved and warning in log["summary"]
+        assert row["coverage_report"]["risk_level"] == level and row["vitality_score"] < 100

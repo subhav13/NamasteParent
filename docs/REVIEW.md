@@ -4164,3 +4164,11 @@ At `dc2d469`, the new persistence fixtures failed 11 of 13 cases on SQLite and t
 | R28-2 | 1 × 9 = 9 | Inspect what follows a coordinated symptom. A bare noun can inherit denial. An independent affirmative predicate can raise urgency. An unclear relationship requests follow-up. Test the persisted warning, coverage and score alongside the dashboard. The bounded English rules cannot classify every construction. |
 
 The verification contract retains all 233 named mutations, the D1 refusal and four Review 27 sensitivity checks. Three more restore the previous occurrence logic, saved urgency rules and dashboard logic separately. The isolated worker proof used distinct port ranges and temporary copies, with named failures on both stores and cleanup confirmed. The timeout case in #166 remains unchanged.
+
+## Review 29 — shared reporting predicates
+
+R29-1 scored 2 × 5 = 10. On `5e038510`, seven of thirteen new saved-note cases failed on each of SQLite and the D1 stand-in. The dashboard also raised an emergency for a denied list. The same thirteen cases now pass on both stores and in the dashboard test.
+
+A reporting verb can apply to the entire denied list. The rules inspect the predicate after auxiliaries, distinguish an independently asserted change from a shared report, and leave unclear relationships for human follow-up. The protected note excludes a denied report from its pain fallback while retaining concerns outside that span. This is bounded English parsing. It cannot establish a diagnosis or confirm ingestion.
+
+The two new fault checks per layer restore the prior reporting behavior and separately suppress affirmative changes. Both must fail on their corresponding fixtures. The previous head stopped after 80 successful named mutations. Its incomplete run does not count toward this candidate.

@@ -653,3 +653,25 @@ it("R28 evaluates the predicate of a symptom after a denied noun", () => {
     if (sentence.includes("unclear")) assert.notEqual(card.level, "clear");
   }
 });
+
+it("R29 distinguishes shared reporting from independent events on the dashboard", () => {
+  for (const [sentence, level] of [
+    ["No fever or trouble breathing was reported.", "none"],
+    ["No fever or shortness of breath reported.", "none"],
+    ["No fever, dizziness, or shortness of breath has been reported.", "none"],
+    ["No fever or trouble breathing was noted overnight.", "none"],
+    ["Fever and shortness of breath were not reported.", "none"],
+    ["She did not report trouble breathing.", "none"],
+    ["She had no fever and shortness of breath continued throughout the night.", "high"],
+    ["She had no fever and chest pain worsened overnight.", "high"],
+    ["She denied fever but reported shortness of breath.", "high"],
+    ["No fever and trouble breathing was getting worse.", "high"],
+    ["No fever and trouble breathing was possibly reported.", "medium"],
+    ["No fever and shortness of breath was discussed.", "medium"],
+    ["She had no tea and read the newspaper.", "none"],
+  ] as const) {
+    const card = brief(input([call(0, { concerns: [sentence] })]));
+    assert.equal(card.reasons.some(reason => reason.kind === "urgent"), level === "high", sentence);
+    if (level === "medium") assert.notEqual(card.level, "clear", sentence);
+  }
+});

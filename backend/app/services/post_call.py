@@ -22,7 +22,7 @@ from app.services.memory_service import condense_memory
 from app.services.metrics_service import process_call_report, vitality_score
 from app.services.recording_service import delete_recording
 from app.services.summarize import apply_accepted_metrics, has_medicine_metric, mentions_pain, summarize_transcript
-from app.services.urgency import urgent_signal
+from app.services.urgency import urgent_signal, without_denied_reports
 from app.utils.scheduling import parse_iso, to_local, utc_now
 from app.voice.heuristics import has_recording_refusal, is_carrier_recording
 
@@ -227,7 +227,7 @@ def _medicines_left_out(
         text == call_notes.URGENT or urgent_signal(text) for text in represented
     ):
         changes["concerns"].insert(0, call_notes.URGENT)
-    elif not represented and mentions_pain(report.summary):
+    elif not represented and mentions_pain(without_denied_reports(report.summary)):
         changes["concerns"].append(call_notes.FOLLOW_UP)
     if alert:
         changes["concerns"].insert(0, alert)

@@ -431,11 +431,16 @@ const JOIN = /(?:,\s*(?:(?:and|or|nor)\s+)?|\s+(?:or|nor|and)\s+)/i;
 const NOUN = /^(?!(?:appetite|relief)\b)(?:(?!(?:but|yet|then|however|reported|reports|developed|had|has|and|or|nor)\b)[\w-]+(?:\s+|$)){1,4}$/i;
 const EVENT = /^(?:collapsed|fell|fainted|slipped|passed out|blacked out)\b/i;
 const UNCERTAIN = /\b(?:unsure|uncertain|unclear|possible|possibly|maybe|might)(?:\s+(?!(?:but|then|and|yet)\b)[\w-]+){0,5}\s+$/i;
-const PREDICATE = /^\s+(?:(?:[a-z]+ly)\s+){0,2}(?:[a-z]{2,}ed|is|are|was|were|has|have|had|continues|persists|worsens|hurts|began|got|grew)\b/i;
+const NEGATIVE_REPORT = /(?:\b(?:not|never)|n't)\s+(?:report|mention|note)(?:\s+any)?\s+$/i;
+const AUXILIARY = /^(?:is|are|was|were|has|have|had|been|being|getting|still|now|already|recently|suddenly|not|never)$/i;
+const REPORTING = /^(?:reported|noted|mentioned|documented|described)$/i;
+const CHANGE = /^(?:continue[ds]?|continuing|persist(?:s|ed|ing)?|worsen(?:s|ed|ing)?|worse|hurt[s]?|began|started|developed|returned|increased|severe|present|ongoing)$/i;
 const UNCLEAR = /\b(?:unclear|uncertain|unsure|unknown|not|never|possibly|perhaps|maybe|might)\b/i;
 const LIST_END = /^\s*(?:$|[.,;:!?]|\b(?:or|nor|and|but|yet)\b)/i;
 export const urgencyRules = {
-  predicate: PREDICATE.source, unclearClause: UNCLEAR.source, listEnd: LIST_END.source,
+  negativeReport: NEGATIVE_REPORT.source, auxiliary: AUXILIARY.source,
+  reporting: REPORTING.source, change: CHANGE.source,
+  unclearClause: UNCLEAR.source, listEnd: LIST_END.source,
   urgent: URGENT.source, denied: DENIED.source, listStart: LIST_START.source,
   coordination: JOIN.source, nounGroup: NOUN.source, event: EVENT.source, uncertain: UNCERTAIN.source,
 };
@@ -452,14 +457,23 @@ export function isUrgent(worry: string): boolean {
   for (const found of worry.matchAll(URGENT)) {
     const before = worry.slice(0, found.index);
     if (UNCERTAIN.test(before)) continue;
-    if (DENIED.test(before)) continue;
-    if (!inDeniedList(before) || EVENT.test(worry.slice(found.index))) return true;
+    if (DENIED.test(before) || NEGATIVE_REPORT.test(before)) continue;
+    const coordinated = inDeniedList(before);
+    if (EVENT.test(worry.slice(found.index))) return true;
     const end = found.index + found[0].length;
     const tail = worry.slice(end, end + 128);
-    if (!LIST_END.test(tail)) {
-      const clause = tail.split(/[.;:!?]/, 1)[0].split(JOIN, 1)[0];
-      if (PREDICATE.test(clause) && !UNCLEAR.test(clause)) return true;
+    if (LIST_END.test(tail)) {
+      if (coordinated) continue;
+      return true;
     }
+    // Match the backend's distinction between a shared report and a new state.
+    const clause = tail.split(/[.;:!?]/, 1)[0].split(JOIN, 1)[0];
+    const words = clause.trim().toLowerCase().split(/\s+/);
+    const head = words.findIndex(word => !AUXILIARY.test(word));
+    const predicate = words[head] ?? "";
+    const negated = words.slice(0, head).some(word => word === "not" || word === "never");
+    if (REPORTING.test(predicate) && (coordinated || negated)) continue;
+    if (!coordinated || (CHANGE.test(predicate) && !UNCLEAR.test(clause))) return true;
   }
   return false;
 }
