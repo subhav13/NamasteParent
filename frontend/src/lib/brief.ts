@@ -507,7 +507,8 @@ function newEvent(member: Member): boolean {
 function nominalClause(member: Member): Member {
   if (member.owner || member.frame || member.finiteHead || rx.subject.test(member.text)) return member;
   const hit = rx.urgent.exec(member.noun) ?? rx.pain.exec(member.noun);
-  if (!hit || rx.event.test(hit[0]) || rx.finite.test(hit[0])) return member;
+  if (!hit) return { ...member, uncertainOwner: member.uncertainOwner || !rx.finiteHead.test(member.text) };
+  if (rx.event.test(hit[0]) || rx.finite.test(hit[0])) return member;
   const end = hit.index + hit[0].length;
   const subject = member.noun.slice(0, end);
   const tail = member.noun.slice(end).trim();
@@ -518,30 +519,31 @@ function nominalClause(member: Member): Member {
   return { ...member, uncertainOwner: true };
 }
 
+// A coordinated object list is local to one predicate scope.
 function* members(clause: string, offset: number) {
-  for (const [pos, text] of parts(clause, rx.coordination)) {
-    let start = 0;
-    if (rx.possession.test(text)) {
-      let objectStart: number | undefined;
-      const possession = new RegExp(rx.possession, "iy");
-      for (const token of text.matchAll(/\S+/g)) {
-        const at = token.index;
-        possession.lastIndex = at;
-        if (possession.test(text)) objectStart = at + token[0].length;
-        let following = at;
-        if (rx.subordinator.test(token[0]) && (start || objectStart !== undefined)) {
-          if (!text.slice(objectStart ?? start, at).trim()) continue;
-          following += token[0].length;
-          while (following < text.length && /\s/.test(text[following])) following++;
-        } else if (objectStart === undefined || !rx.subject.test(token[0]) || !text.slice(objectStart, at).trim()) continue;
-        const part = readMember(offset + pos + start, text.slice(start, at).trimEnd());
-        yield { pos: pos + start, member: start ? nominalClause(part) : part, nested: start > 0 };
-        start = following;
-        objectStart = undefined;
+  for (const [boundary, scope] of parts(clause, rx.subordinator)) {
+    for (const [relative, text] of parts(scope, rx.coordination)) {
+      const pos = boundary + relative;
+      let nested = boundary > 0 && relative === 0;
+      let start = 0;
+      if (rx.possession.test(text)) {
+        let objectStart: number | undefined;
+        const possession = new RegExp(rx.possession, "iy");
+        for (const token of text.matchAll(/\S+/g)) {
+          const at = token.index;
+          possession.lastIndex = at;
+          if (possession.test(text)) objectStart = at + token[0].length;
+          if (objectStart === undefined || !rx.subject.test(token[0]) || !text.slice(objectStart, at).trim()) continue;
+          const part = readMember(offset + pos + start, text.slice(start, at).trimEnd());
+          yield { pos: pos + start, member: nested ? nominalClause(part) : part, nested };
+          start = at;
+          nested = true;
+          objectStart = undefined;
+        }
       }
+      const part = readMember(offset + pos + start, text.slice(start));
+      yield { pos: pos + start, member: nested ? nominalClause(part) : part, nested };
     }
-    const part = readMember(offset + pos + start, text.slice(start));
-    yield { pos: pos + start, member: start ? nominalClause(part) : part, nested: start > 0 };
   }
 }
 
@@ -613,7 +615,9 @@ function resolve(group: Member[], index: number, hit: RegExpExecArray, urgentCan
     || last.tail.length > spec.bounds.tail;
   const insideComplement = member === last && hit.index >= last.noun.length + last.frame.length;
   const unresolvedNegation = member.finiteHead && !rx.denied.test(before) && !negativeFrame && rx.negation.test(before);
-  const incomplete = !!(unresolvedNegation || (complement && !state && !insideComplement)
+  const unowned = negative && !rx.denied.test(before) && rx.possession.test(first.owner)
+    && !noun(member.text.slice(0, hit.index + hit[0].length));
+  const incomplete = !!(unowned || unresolvedNegation || (complement && !state && !insideComplement)
     || (index && member.missingPredicate)
     || (index && first.owner && after && !independent)
     || (change && rx.negation.test(after)));

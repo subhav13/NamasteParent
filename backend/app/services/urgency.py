@@ -189,7 +189,10 @@ def _resolve(group: list[Member], index: int, hit: regex.Match, urgent: bool) ->
     inside_complement = member is last and hit.start() >= len(last.noun) + len(last.frame)
     unresolved_negation = (member.finite_head and not direct and not negative_frame
                            and _RX["negation"].search(before))
-    incomplete = bool(unresolved_negation or (complement and not state and not inside_complement)
+    # Possession can deny a noun it governs, never an unparsed remainder.
+    unowned = (negative and not direct and _RX["possession"].match(first.owner)
+               and not _noun(member.text[:hit.end()]))
+    incomplete = bool(unowned or unresolved_negation or (complement and not state and not inside_complement)
                       or (index and member.missing_predicate)
                       or (index and first.owner and after and not independent)
                       or (change and _RX["negation"].search(after)))
@@ -228,7 +231,10 @@ def _nominal_clause(member: Member) -> Member:
     if member.owner or member.frame or member.finite_head or _RX["subject"].match(member.text):
         return member
     hit = _RX["urgent"].search(member.noun) or _RX["pain"].search(member.noun)
-    if not hit or _RX["event"].match(hit[0]) or _RX["finite"].match(hit[0]):
+    if not hit:
+        # The next alternative may contain the first recognized symptom.
+        return replace(member, uncertain_owner=member.uncertain_owner or not _RX["finiteHead"].search(member.text))
+    if _RX["event"].match(hit[0]) or _RX["finite"].match(hit[0]):
         return member
     subject = member.noun[:hit.end()]
     tail = member.noun[hit.end():].strip()
@@ -241,32 +247,26 @@ def _nominal_clause(member: Member) -> Member:
 
 
 def _members(clause: str, offset: int):
-    """Bound each possession object before resolving a subordinate predicate."""
-    for pos, text in _parts(clause, "coordination"):
-        start = 0
-        if _RX["possession"].search(text):
-            object_start = None
-            for token in regex.finditer(r"\S+", text):
-                at = token.start()
-                if _RX["possession"].match(text, at):
-                    object_start = token.end()
-                if _RX["subordinator"].fullmatch(token[0]) and (start or object_start is not None):
-                    if not text[max(start, object_start or 0):at].strip():
-                        continue
-                    following = token.end()
-                    while following < len(text) and text[following].isspace():
-                        following += 1
-                elif (object_start is not None and _RX["subject"].match(token[0])
-                      and text[object_start:at].strip()):
-                    following = at
-                else:
-                    continue
-                part = _member(offset + pos + start, text[start:at].rstrip())
-                yield pos + start, _nominal_clause(part) if start else part, start > 0
-                start = following
+    """A coordinated object list is local to one predicate scope."""
+    for boundary, scope in _parts(clause, "subordinator"):
+        for relative, text in _parts(scope, "coordination"):
+            pos = boundary + relative
+            nested = boundary > 0 and relative == 0
+            start = 0
+            if _RX["possession"].search(text):
                 object_start = None
-        part = _member(offset + pos + start, text[start:])
-        yield pos + start, _nominal_clause(part) if start else part, start > 0
+                for token in regex.finditer(r"\S+", text):
+                    at = token.start()
+                    if _RX["possession"].match(text, at):
+                        object_start = token.end()
+                    if (object_start is None or not _RX["subject"].match(token[0])
+                            or not text[object_start:at].strip()):
+                        continue
+                    part = _member(offset + pos + start, text[start:at].rstrip())
+                    yield pos + start, _nominal_clause(part) if nested else part, nested
+                    start, nested, object_start = at, True, None
+            part = _member(offset + pos + start, text[start:])
+            yield pos + start, _nominal_clause(part) if nested else part, nested
 
 
 def _groups(clause: str, offset: int):
