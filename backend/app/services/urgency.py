@@ -1,43 +1,16 @@
-"""The dashboard's urgency rules, applied before free narrative is withheld."""
+"""Bounded English note evidence. Keep the dashboard resolver in behavioral parity."""
 
 import json
-from collections.abc import Iterator
-from enum import IntEnum
+from dataclasses import dataclass
+from enum import IntEnum, StrEnum
 from pathlib import Path
 
 import regex
 
-_RULES = json.loads(Path(__file__).with_suffix(".json").read_text(encoding="utf-8"))
-_URGENT, _DENIED, _EVENT, _UNCERTAIN, _LIST_START, _JOIN, _NOUN = (
-    regex.compile(_RULES[key], regex.I | regex.ASCII)
-    for key in ("urgent", "denied", "event", "uncertain", "listStart", "coordination", "nounGroup")
-)
-
-
-_NEGATIVE_REPORT, _AUXILIARY, _CHANGE, _UNCLEAR, _LIST_END = (
-    regex.compile(_RULES[key], regex.I | regex.ASCII)
-    for key in ("negativeReport", "auxiliary", "change", "unclearClause", "listEnd")
-)
-
-
-def _denied_list_start(before: str) -> int | None:
-    """A list can include ordinary nouns. An independent event ends its scope."""
-    offset = max(0, len(before) - 256)
-    starts = list(_LIST_START.finditer(before[offset:]))
-    if not starts:
-        return None
-    start = offset + starts[-1].end()
-    groups = _JOIN.split(before[start:])
-    if (2 <= len(groups) <= 7 and not groups[-1]
-            and all(_NOUN.fullmatch(group) and not _EVENT.match(group) for group in groups[:-1])):
-        return start
-    return None
-
-
-_ACTIVE, _FRAME, _BOUNDARY, _COMPLEMENT = (
-    regex.compile(_RULES[key], regex.I | regex.ASCII)
-    for key in ("activeDenial", "reportFrame", "boundary", "complement")
-)
+_SPEC = json.loads(Path(__file__).with_suffix(".json").read_text(encoding="utf-8"))
+_RX = {k: regex.compile(v, regex.I | regex.ASCII) for k, v in _SPEC.items() if isinstance(v, str)}
+_LIMIT = _SPEC["bounds"]
+Span = tuple[int, int]
 
 
 class Disposition(IntEnum):
@@ -46,89 +19,213 @@ class Disposition(IntEnum):
     URGENT = 2
 
 
-def _noun(group: str) -> bool:
-    if not _NOUN.fullmatch(group) or _EVENT.match(group) or _UNCLEAR.search(group):
+class Assertion(StrEnum):
+    ASSERTED = "ASSERTED"
+    DENIED = "DENIED"
+    UNCERTAIN = "UNCERTAIN"
+    NON_ASSERTED = "NON_ASSERTED"
+    UNKNOWN = "UNKNOWN"
+
+
+class Role(StrEnum):
+    SHARED = "shared"
+    OBJECT = "object"
+    EVENT = "event"
+    UNRESOLVED = "unresolved"
+
+
+class Polarity(StrEnum):
+    YES = "affirmative"
+    NO = "negative"
+    NONE = "unspecified"
+
+
+@dataclass(frozen=True)
+class Evidence:
+    span: Span
+    subject: Span
+    role: Role
+    subjectPolarity: Polarity
+    reportPolarity: Polarity
+    assertion: Assertion
+    urgentCandidate: bool
+
+    @property
+    def disposition(self) -> Disposition:
+        if self.assertion in (Assertion.UNKNOWN, Assertion.UNCERTAIN):
+            return Disposition.FOLLOW_UP
+        if self.assertion == Assertion.ASSERTED:
+            return Disposition.URGENT if self.urgentCandidate else Disposition.FOLLOW_UP
+        return Disposition.NO_SIGNAL
+
+
+@dataclass(frozen=True)
+class Analysis:
+    evidence: tuple[Evidence, ...]
+
+    @property
+    def disposition(self) -> Disposition:
+        return max((item.disposition for item in self.evidence), default=Disposition.NO_SIGNAL)
+
+    @property
+    def denied(self) -> tuple[Span, ...]:
+        return tuple(item.span for item in self.evidence if item.assertion == Assertion.DENIED)
+
+    def masked(self, text: str) -> str:
+        for start, end in reversed(self.denied):
+            text = text[:start] + " " * (end - start) + text[end:]
+        return text
+
+
+def _parts(text: str, separator: str):
+    start = 0
+    for match in _RX[separator].finditer(text):
+        yield start, text[start:match.start()]
+        start = match.end()
+    yield start, text[start:]
+
+
+def _noun(words: str) -> bool:
+    if _RX["excludedHead"].match(words) or not _RX["nounGroup"].fullmatch(words) or _RX["event"].match(words):
         return False
-    # A modifier inside a recognized symptom is not an independent predicate.
-    return bool(_URGENT.fullmatch(group)) or not any(
-        _CHANGE.fullmatch(w) or _AUXILIARY.fullmatch(w) for w in group.split()
-    )
+    # Recognize the head before classifying an adjective as a predicate.
+    if _RX["urgent"].fullmatch(words):
+        return True
+    tokens = words.split()
+    return all(not _RX["auxiliary"].match(w) and (
+        not _RX["change"].match(w) or (i < len(tokens) - 1 and _RX["modifier"].match(w))
+    ) for i, w in enumerate(tokens))
 
 
-def _reports(text: str) -> Iterator[tuple[int, int, Disposition]]:
-    """Resolve the whole subject before inspecting any one member of a report."""
-    for denial in _ACTIVE.finditer(text):
-        clause = _BOUNDARY.split(text[denial.end():denial.end() + 256], maxsplit=1)[0]
-        groups = _JOIN.split(clause.strip().rstrip(","))
-        if len(groups) <= 7 and all(_noun(group) for group in groups):
-            yield denial.end(), denial.end() + len(clause), Disposition.NO_SIGNAL
+@dataclass(frozen=True)
+class Member:
+    start: int
+    text: str
+    owner: str
+    noun: str
+    frame: str
+    tail: str
 
-    for frame in _FRAME.finditer(text):
-        prefix = _BOUNDARY.split(text[max(0, frame.start() - 256):frame.start()])[-1]
-        subjects = _LIST_START.split(prefix)
-        nouns = subjects[-1].strip()
-        groups = _JOIN.split(nouns)
-        if not nouns or len(groups) > 7 or not all(_noun(group) for group in groups):
-            continue
-        negated = bool({"not", "never"}.intersection(frame.group().lower().split()))
-        if not negated and len(subjects) == 1:
-            continue
-        start = frame.start() - len(subjects[-1].lstrip())
-        end = start + len(nouns)
-        # A complement can assert a new state about the final subject.
-        tail = _BOUNDARY.split(text[frame.end():frame.end() + 128], maxsplit=1)[0]
-        complement = _COMPLEMENT.match(tail)
-        if complement:
-            last = end - len(groups[-1])
-            yield start, last, Disposition.NO_SIGNAL
-            affirmative = not negated and _CHANGE.fullmatch(complement[1]) and not _UNCLEAR.search(tail)
-            yield last, end, Disposition.URGENT if affirmative else Disposition.FOLLOW_UP
-        else:
-            yield start, end, Disposition.NO_SIGNAL
+    @property
+    def end(self) -> int:
+        return self.start + len(self.noun)
+
+
+def _member(offset: int, text: str) -> Member:
+    marker = _RX["owner"].search(text)
+    if marker and (_RX["urgent"].search(text[:marker.start()]) or _RX["pain"].search(text[:marker.start()])
+                   or _RX["excludedHead"].match(text[marker.end():])):
+        marker = None
+    cut = marker.end() if marker else 0
+    body = text[cut:].lstrip()
+    frame = _RX["reportFrame"].search(body)
+    # A leading verb governs an object, not a preceding list.
+    if frame and (not frame.start() or _RX["independent"].match(body)):
+        frame = None
+    return Member(offset + len(text) - len(body), body, marker[0] if marker else "",
+                  (body[:frame.start()] if frame else body).rstrip(),
+                  frame[0] if frame else "", body[frame.end():] if frame else "")
+
+
+def _resolve(group: list[Member], index: int, hit: regex.Match, urgent: bool) -> Evidence:
+    first, last, member = group[0], group[-1], group[index]
+    start, end = member.start + hit.start(), member.start + hit.end()
+    span = start, end
+    if not urgent and hit[0].lower() == "fell":
+        # Excluded by the existing fall expression (measurements, sleep, etc.).
+        return Evidence(span, span, Role.UNRESOLVED, Polarity.NONE, Polarity.NONE,
+                        Assertion.NON_ASSERTED, False)
+
+    before = member.text[:hit.start()]
+    after = member.noun[hit.end():].strip()
+    predicate = next((w for w in after.split() if not _RX["auxiliary"].match(w)), "")
+    change = bool(_RX["change"].match(predicate))
+    event = bool(_RX["event"].match(member.text[hit.start():]) or (urgent and _RX["finite"].match(hit[0])))
+    active = bool(_RX["activeDenial"].match(first.owner))
+    obj = active or bool(_RX["objectDenial"].match(first.owner))
+    complement = _RX["complement"].match(last.tail)
+    state = bool(complement and _RX["change"].match(complement[1]))
+    negative_frame = bool(_RX["negation"].search(last.frame))
+    # Only a separately owned predicate can end a denial. A complement of
+    # "No X or Y was reported" belongs to the entire negative subject.
+    independent = bool(index and (event or change or (obj and member is last and state)))
+    direct = bool(_RX["denied"].search(before))
+    subject = first.start, max(end, last.end)
+    if independent or change or event or len(group) == 1:
+        verb = _RX["subjectVerb"].search(before)
+        subject = (member.start + verb.end() if verb else member.start, end)
+    if index == 0 and len(group) > 1 and obj and state:
+        subject = first.start, group[-2].end
+    report = Polarity.NO if negative_frame or (active and not independent) else (
+        Polarity.YES if last.frame else Polarity.NONE)
+    negative = direct or (bool(first.owner) and not active and not independent)
+    doubt = bool(_RX["uncertain"].search(before)
+                 or _RX["doubt"].search(" ".join((after, last.frame, last.tail))))
+    outside = (len(group) > _LIMIT["members"] or last.end - first.start > _LIMIT["subject"]
+               or len(last.tail) > _LIMIT["tail"])
+    incomplete = bool((complement and not state) or (index and first.owner and after and not independent)
+                      or (change and _RX["negation"].search(after)))
+    facts = {
+        "doubt": doubt, "outsideBounds": outside, "negativeReport": report == Polarity.NO,
+        "negativeSubject": negative, "incomplete": incomplete,
+        "positive": independent or bool(last.frame) or not first.owner, "unresolved": True,
+    }
+    assertion = next(Assertion(value) for key, value in _SPEC["decisions"] if facts[key])
+    role = Role.EVENT if independent or event or change else Role.OBJECT if obj else Role.SHARED
+    if _RX["independent"].match(before):
+        role = Role.OBJECT
+    polarity = Polarity.NO if negative else Polarity.YES if not active or independent else Polarity.NONE
+    if assertion in (Assertion.UNKNOWN, Assertion.UNCERTAIN):
+        role = Role.UNRESOLVED
+    return Evidence(span, subject, role, polarity, report, assertion, urgent)
+
+
+def _new_event(member: Member) -> bool:
+    """A finite event cannot share the preceding noun group's report."""
+    if _RX["independent"].match(member.text):
+        return True
+    hit = _RX["urgent"].search(member.noun)
+    if not hit:
+        return False
+    after = member.noun[hit.end():].split()
+    predicate = next((word for word in after if not _RX["auxiliary"].match(word)), "")
+    return bool(_RX["event"].match(member.noun[hit.start():]) or _RX["finite"].match(hit[0])
+                or _RX["change"].match(predicate))
+
+
+def _groups(clause: str, offset: int):
+    group: list[Member] = []
+    for pos, text in _parts(clause, "coordination"):
+        member = _member(offset + pos, text)
+        if group and (member.owner or group[-1].frame or not _noun(group[-1].noun)
+                      or _new_event(member)):
+            yield group
+            group = []
+        group.append(member)
+    if group:
+        yield group
+
+
+def analyze(text: str) -> Analysis:
+    evidence = []
+    for offset, clause in _parts(text, "boundary"):
+        for group in _groups(clause, offset):
+            for index, member in enumerate(group):
+                urgent = list(_RX["urgent"].finditer(member.text))
+                hits = [(hit, True) for hit in urgent]
+                hits.extend((pain, False) for pain in _RX["pain"].finditer(member.text)
+                            if not any(hit.start() <= pain.start() < hit.end() for hit in urgent))
+                for hit, candidate in sorted(hits, key=lambda pair: pair[0].start()):
+                    evidence.append(_resolve(group, index, hit, candidate))
+    return Analysis(tuple(evidence))
 
 
 def without_denied_reports(text: str) -> str:
-    """The protected note must exclude exactly the same denied subjects."""
-    for start, end, status in reversed(list(_reports(text))):
-        if status == Disposition.NO_SIGNAL:
-            text = text[:start] + " " * (end - start) + text[end:]
-    return text
+    return analyze(text).masked(text)
 
 
 def disposition(text: str) -> Disposition:
-    result = Disposition.NO_SIGNAL
-    reports = list(_reports(text))
-    for found in _URGENT.finditer(text):
-        scoped = next((status for start, end, status in reports if start <= found.start() < end), None)
-        if scoped is not None:
-            if scoped == Disposition.URGENT:
-                return scoped
-            result = max(result, scoped)
-            continue
-        before = text[:found.start()]
-        if _UNCERTAIN.search(before):
-            result = Disposition.FOLLOW_UP
-            continue
-        # A finite verb starts a new event, even after a denied list of symptoms.
-        if _DENIED.search(before) or _NEGATIVE_REPORT.search(before):
-            continue
-        coordinated = _denied_list_start(before) is not None
-        if _EVENT.match(text[found.start():]):
-            return Disposition.URGENT
-        tail = text[found.end():found.end() + 128]
-        if _LIST_END.match(tail):
-            if coordinated:
-                continue
-            return Disposition.URGENT
-
-        # An auxiliary alone says nothing about whether the symptom occurred.
-        # The head determines whether this is a report about the list or a new state.
-        clause = _JOIN.split(_BOUNDARY.split(tail, maxsplit=1)[0], maxsplit=1)[0]
-        predicate = next((w for w in clause.split() if not _AUXILIARY.fullmatch(w)), "")
-        if not coordinated or (_CHANGE.fullmatch(predicate) and not _UNCLEAR.search(clause)):
-            return Disposition.URGENT
-        result = Disposition.FOLLOW_UP
-    return result
+    return analyze(text).disposition
 
 
 def urgent_signal(text: str) -> bool:

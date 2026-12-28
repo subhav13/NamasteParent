@@ -705,3 +705,20 @@ it("R30 distinguishes shared reporting from independent events on the dashboard"
     if (level === "medium") assert.notEqual(card.level, "clear", sentence);
   }
 });
+
+const reportingCases = JSON.parse(readFileSync("../backend/tests/fixtures/urgency.json", "utf8"));
+for (const [sentence, level] of Object.entries(reportingCases)) {
+  it(`R31 reporting scope: ${sentence}`, () => {
+    const concerns = level === "none" ? [] : [level === "high"
+      ? "Urgent follow-up needed for a reported concern"
+      : "Please check a reported concern with your parent"];
+    const worries = concerns.length ? ` Worries: ${concerns[0]}.` : "";
+    const summary = `Asha spoke with Asha.${worries} Breakfast: poha. Medicines not verified. Please check with your parent.`;
+    for (const log of [call(0, { concerns: [sentence] }), call(0, { summary, concerns })]) {
+      const card = brief(input([log]));
+      // CallAboutThis shows the conditional 112 instruction only for an urgent reason.
+      assert.equal(card.reasons.some(reason => reason.kind === "urgent"), level === "high", sentence);
+      if (level === "medium") assert.notEqual(card.level, "clear", sentence);
+    }
+  });
+}

@@ -21,8 +21,8 @@ from app.services.call_manager import (
 from app.services.memory_service import condense_memory
 from app.services.metrics_service import process_call_report, vitality_score
 from app.services.recording_service import delete_recording
-from app.services.summarize import apply_accepted_metrics, has_medicine_metric, mentions_pain, summarize_transcript
-from app.services.urgency import urgent_signal, without_denied_reports
+from app.services.summarize import apply_accepted_metrics, has_medicine_metric, summarize_transcript
+from app.services.urgency import Disposition, analyze, urgent_signal
 from app.utils.scheduling import parse_iso, to_local, utc_now
 from app.voice.heuristics import has_recording_refusal, is_carrier_recording
 
@@ -223,11 +223,12 @@ def _medicines_left_out(
         for field in _DESCRIPTIVE if (getattr(report, field) or "").casefold() not in _DESCRIPTIONS
     }
     represented = changes["concerns"] + changes["mobility_issues"]
-    if urgent_signal(report.summary) and not any(
+    summary = analyze(report.summary)
+    if summary.disposition == Disposition.URGENT and not any(
         text == call_notes.URGENT or urgent_signal(text) for text in represented
     ):
         changes["concerns"].insert(0, call_notes.URGENT)
-    elif not represented and mentions_pain(without_denied_reports(report.summary)):
+    elif not represented and summary.disposition == Disposition.FOLLOW_UP:
         changes["concerns"].append(call_notes.FOLLOW_UP)
     if alert:
         changes["concerns"].insert(0, alert)

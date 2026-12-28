@@ -8,7 +8,7 @@ from pydantic import AfterValidator, BaseModel, Field, create_model
 from app import languages
 from app.schemas import HealthReport, MedicineAnswer
 from app.services import call_notes, doses
-from app.services.urgency import Disposition, disposition
+from app.services.urgency import Disposition, analyze, disposition
 from app.services.llm_json import LLMUnavailable, generate_json
 
 _MEALS = ("breakfast", "lunch", "dinner", "snacks")
@@ -188,7 +188,9 @@ def apply_accepted_metrics(report: HealthReport, accepted: dict[str, dict]) -> H
 
 
 def _safety(report: HealthReport) -> Disposition:
-    return max(disposition(text) for text in (report.summary, *report.concerns, *report.mobility_issues))
+    # Ordinary aches still use the raw retry and protected-note fallback.
+    return max((item.disposition for text in (report.summary, *report.concerns, *report.mobility_issues)
+                for item in analyze(text).evidence if item.urgentCandidate), default=Disposition.NO_SIGNAL)
 
 
 def _fill_gaps(report: HealthReport, retry: HealthReport) -> None:
@@ -234,7 +236,7 @@ async def summarize_transcript(
     represented = [*report.concerns, *report.mobility_issues]
     if safety == Disposition.URGENT and not any(disposition(t) == safety for t in represented):
         report.concerns.insert(0, call_notes.URGENT)
-    elif safety == Disposition.FOLLOW_UP:
+    elif safety == Disposition.FOLLOW_UP and not any(disposition(t) == safety for t in represented):
         report.concerns.insert(0, call_notes.FOLLOW_UP)
     apply_accepted_metrics(report, accepted_metrics)
     return report

@@ -1,0 +1,59 @@
+{
+  "urgent": "\\bchest\\b[^.,;]{0,20}?\\b(?:pain\\w*|hurt\\w*|ach(?:e|es|ing)|tight\\w*|pressure|heav\\w*|discomfort|burn\\w*)|\\b(?:pain\\w*|hurt\\w*|ach(?:e|es|ing)|tight\\w*|pressure|heav\\w*|discomfort|burn\\w*)[^.,;]{0,20}?\\bchest\\b|urgent follow-up|low blood sugar|severe dizziness|heart attack|(?:difficult\\w*|trouble|problem\\w*|hard|unable|not able|cannot|can't|could ?not|couldn't) (?:in |to |with )?breath\\w*|breath(?:ing)? (?:difficult\\w*|problem\\w*|trouble|issue\\w*)|breathless|short(?:ness)? of breath|faint|unconscious|passed out|black(?:ed|ing) out|collapsed|(?<!\\b(?:hair|sugar|pressure|bp|level|levels|reading|count|temperature|fever|mood|weight|price|prices|tooth|teeth) (?:has |have |had |suddenly )?)\\b(?:fell|fall|falls|fallen|falling)\\b(?! (?:asleep|ill|sick|short|behind|out with|from \\d|to \\d|by \\d|in (?:blood )?(?:sugar|pressure|temperature)))|\\bslipped\\b(?! (?:(?:her|his|my|their|the) )?(?:mind|dis[ck]))|heavy bleeding|bleeding (?:heavily|a lot)|(?:vomit\\w*|cough\\w*(?: up)?|spit\\w*) (?:of )?blood|blood in (?:(?:the|her|his) )?(?:vomit|stool|urine|sputum)|(?:weak|numb)\\w* (?:on|in|down) (?:(?:the|her|his|my) )?(?:one|left|right) side|(?:one|left|right)[- ]sided? (?:weakness|numbness)|sudden weakness|face [\\w ]*droop|slurred|\\bstroke\\b|suicid|wants? to die|(?:not|n't) want to live|end (?:her|his|my|their) (?:own )?life|harm (?:her|him|them)self",
+  "denied": "(?:\\b(?:no|not|never|without|den(?:y|ies|ied))|n't)(?: (?:any|a|more|further|new|recent|history of|signs? of|complaints? of))* $",
+  "event": "^(?:collapsed|fell|fainted|slipped|passed out|blacked out)\\b",
+  "uncertain": "\\b(?:unsure|uncertain|unclear|possible|possibly|maybe|might)(?:\\s+(?!(?:but|then|and|yet)\\b)[\\w-]+){0,5}\\s+$",
+  "coordination": "(?:,\\s*(?:(?:and|or|nor)\\s+)?|\\s+(?:or|nor|and)\\s+)",
+  "nounGroup": "^(?:(?!(?:but|yet|then|however|reported|reports|developed|had|has|and|or|nor)\\b)[\\w-]+(?:\\s+|$)){1,4}$",
+  "auxiliary": "^(?:is|are|was|were|has|have|had|been|being|getting|became|still|now|already|recently|suddenly|not|never)$",
+  "change": "^(?:continue[ds]?|continuing|persist(?:s|ed|ing)?|worsen(?:s|ed|ing)?|worse|hurt[s]?|began|started|developed|returned|increased|severe|present|ongoing)$",
+  "reportFrame": "\\b(?:(?:is|are|was|were|has|have|had|been|being|still|now|already|recently|suddenly|possibly|perhaps|not|never)\\s+){0,6}(?:reported|noted|mentioned|documented|described)\\b",
+  "boundary": "[.;:!?]|\\b(?:but|yet|then|however)\\b",
+  "complement": "^\\s+(?:to|as)\\s+(?:(?:be|have|been|getting)\\s+){0,3}([\\w-]+)",
+  "activeDenial": "(?:\\b(?:not|never)|n't)\\s+(?:report|mention|note)(?:\\s+any)?\\s+",
+  "owner": "\\b(?:no|without|den(?:y|ies|ied))\\s+|(?:\\b(?:not|never)|n't)\\s+(?:report|mention|note)(?:\\s+any)?\\s+",
+  "objectDenial": "^den(?:y|ies|ied)\\b",
+  "negation": "\\b(?:not|never)\\b",
+  "doubt": "\\b(?:unclear|uncertain|unsure|unknown|possibly|perhaps|maybe|might|possible)\\b",
+  "pain": "\\b(?:pain|pains|painful|hurts?|hurting|ache[sd]?|aching|dizzy|dizziness|fell)\\b",
+  "modifier": "^(?:severe|ongoing|worsening|continuing|persistent)$",
+  "independent": "^(?:(?:she|he|they|i|we)\\s+)?(?:reported|reports|developed|had|has)\\s+",
+  "bounds": {
+    "subject": 256,
+    "members": 7,
+    "tail": 128
+  },
+  "decisions": [
+    [
+      "doubt",
+      "UNCERTAIN"
+    ],
+    [
+      "outsideBounds",
+      "UNKNOWN"
+    ],
+    [
+      "incomplete",
+      "UNCERTAIN"
+    ],
+    [
+      "negativeReport",
+      "DENIED"
+    ],
+    [
+      "negativeSubject",
+      "DENIED"
+    ],
+    [
+      "positive",
+      "ASSERTED"
+    ],
+    [
+      "unresolved",
+      "UNKNOWN"
+    ]
+  ],
+  "excludedHead": "^(?:appetite|relief)\\b",
+  "finite": "^(?:could|can|not|n't|unable|wants?\\b)",
+  "subjectVerb": "\\b(?:had|has|reported|reports|developed)\\s+"
+}

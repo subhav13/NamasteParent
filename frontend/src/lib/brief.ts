@@ -6,6 +6,7 @@
  * A day with no answer is a gap, never good news.
  */
 
+import spec from "./urgency.json";
 import { addDays, careDay, daysBetween, LATER, medicineDays, NO_ANSWER, type MedicineDay } from "./doses";
 import { checkInState, latestCheckIn } from "./health";
 import { quoteFor, type Quote } from "./herWords";
@@ -384,7 +385,7 @@ const MOVING: [RegExp, what: string][] = [
 ];
 const ACHES: Topic[] = ["knee", "back", "dizziness", "fall"];
 
-// What the companion itself treats as an emergency, in the words a note puts it. Unsure means urgent.
+// What the companion itself treats as an emergency, in the words a note puts it.
 const HURTS = String.raw`(?:pain\w*|hurt\w*|ach(?:e|es|ing)|tight\w*|pressure|heav\w*|discomfort|burn\w*)`;
 const URGENT = new RegExp(
   [
@@ -422,103 +423,156 @@ const URGENT = new RegExp(
   ].join("|"),
   "gi",
 );
-// A denial counts only right before the word, so "no relief from chest pain" stays urgent.
-const DENIED = /(?:\b(?:no|not|never|without|den(?:y|ies|ied))|n't)(?: (?:any|a|more|further|new|recent|history of|signs? of|complaints? of))* $/i;
+export const urgencyRules = { ...spec, urgent: URGENT.source };
 
-// The backend image ships these same expressions. The two builds are checked together.
-const LIST_START = /\b(?:no|without|den(?:y|ies|ied))\s+|(?:\b(?:not|never)|n't)\s+(?:report|mention|note)(?:\s+any)?\s+/i;
-const JOIN = /(?:,\s*(?:(?:and|or|nor)\s+)?|\s+(?:or|nor|and)\s+)/i;
-const NOUN = /^(?!(?:appetite|relief)\b)(?:(?!(?:but|yet|then|however|reported|reports|developed|had|has|and|or|nor)\b)[\w-]+(?:\s+|$)){1,4}$/i;
-const EVENT = /^(?:collapsed|fell|fainted|slipped|passed out|blacked out)\b/i;
-const UNCERTAIN = /\b(?:unsure|uncertain|unclear|possible|possibly|maybe|might)(?:\s+(?!(?:but|then|and|yet)\b)[\w-]+){0,5}\s+$/i;
-const NEGATIVE_REPORT = /(?:\b(?:not|never)|n't)\s+(?:report|mention|note)(?:\s+any)?\s+$/i;
-const AUXILIARY = /^(?:is|are|was|were|has|have|had|been|being|getting|still|now|already|recently|suddenly|not|never)$/i;
-const ACTIVE_DENIAL = /(?:\b(?:not|never)|n't)\s+(?:report|mention|note)(?:\s+any)?\s+/gi;
-const REPORT_FRAME = /\b(?:(?:is|are|was|were|has|have|had|been|being|still|now|already|recently|suddenly|not|never)\s+){0,6}(?:reported|noted|mentioned|documented|described)\b/ig;
-const BOUNDARY = /[.;:!?]|\b(?:but|yet|then|however)\b/i;
-const COMPLEMENT = /^\s+(?:to|as)\s+(?:(?:be|have|been|getting)\s+){0,3}([\w-]+)/i;
-const CHANGE = /^(?:continue[ds]?|continuing|persist(?:s|ed|ing)?|worsen(?:s|ed|ing)?|worse|hurt[s]?|began|started|developed|returned|increased|severe|present|ongoing)$/i;
-const UNCLEAR = /\b(?:unclear|uncertain|unsure|unknown|not|never|possibly|perhaps|maybe|might)\b/i;
-const LIST_END = /^\s*(?:$|[.,;:!?]|\b(?:or|nor|and|but|yet)\b)/i;
-export const urgencyRules = {
-  negativeReport: NEGATIVE_REPORT.source, auxiliary: AUXILIARY.source,
-  activeDenial: ACTIVE_DENIAL.source, reportFrame: REPORT_FRAME.source, boundary: BOUNDARY.source, complement: COMPLEMENT.source,
-  change: CHANGE.source,
-  unclearClause: UNCLEAR.source, listEnd: LIST_END.source,
-  urgent: URGENT.source, denied: DENIED.source, listStart: LIST_START.source,
-  coordination: JOIN.source, nounGroup: NOUN.source, event: EVENT.source, uncertain: UNCERTAIN.source,
+type Span = [number, number];
+type Assertion = "ASSERTED" | "DENIED" | "UNCERTAIN" | "NON_ASSERTED" | "UNKNOWN";
+type Polarity = "affirmative" | "negative" | "unspecified";
+type Evidence = {
+  span: Span;
+  subject: Span;
+  role: "shared" | "object" | "event" | "unresolved";
+  subjectPolarity: Polarity;
+  reportPolarity: Polarity;
+  assertion: Assertion;
+  urgentCandidate: boolean;
 };
+type Member = { start: number; text: string; owner: string; noun: string; frame: string; tail: string };
+type Pattern = Exclude<keyof typeof spec, "bounds" | "decisions">;
+const rx = Object.fromEntries(Object.entries(urgencyRules)
+  .filter(([, value]) => typeof value === "string")
+  .map(([key, value]) => [key, new RegExp(String(value), "i")])) as Record<Pattern, RegExp>;
 
-function inDeniedList(before: string): boolean {
-  const tail = before.slice(-256).split(LIST_START);
-  if (tail.length < 2) return false;
-  const groups = tail[tail.length - 1].split(JOIN);
-  return groups.length >= 2 && groups.length <= 7 && !groups[groups.length - 1]
-    && groups.slice(0, -1).every(group => NOUN.test(group) && !EVENT.test(group));
+function* parts(text: string, separator: RegExp): Generator<[number, string]> {
+  let start = 0;
+  for (const match of text.matchAll(new RegExp(separator, "gi"))) {
+    yield [start, text.slice(start, match.index)];
+    start = match.index + match[0].length;
+  }
+  yield [start, text.slice(start)];
 }
 
-const SYMPTOM = new RegExp(`^(?:${URGENT.source})$`, "i");
+function noun(words: string): boolean {
+  if (rx.excludedHead.test(words) || !rx.nounGroup.test(words) || rx.event.test(words)) return false;
+  if (rx.urgent.exec(words)?.[0] === words) return true;
+  return words.split(/\s+/).every((w, i, tokens) => !rx.auxiliary.test(w) &&
+    (!rx.change.test(w) || (i < tokens.length - 1 && rx.modifier.test(w))));
+}
 
-// A shared reporting predicate governs the entire list, in either noun order.
-function reportScopes(text: string) {
-  const spans: { start: number; end: number; urgent: boolean }[] = [];
-  const noun = (group: string) => NOUN.test(group) && !EVENT.test(group) && !UNCLEAR.test(group)
-    && (SYMPTOM.test(group) || !group.split(/\s+/).some(word => CHANGE.test(word) || AUXILIARY.test(word)));
-  for (const denial of text.matchAll(ACTIVE_DENIAL)) {
-    const start = denial.index + denial[0].length;
-    const clause = text.slice(start, start + 256).split(BOUNDARY, 1)[0];
-    const groups = clause.trim().replace(/,+$/, "").split(JOIN);
-    if (groups.length <= 7 && groups.every(noun)) {
-      spans.push({ start, end: start + clause.length, urgent: false });
+function readMember(offset: number, text: string): Member {
+  let marker = rx.owner.exec(text);
+  if (marker && (rx.urgent.test(text.slice(0, marker.index)) || rx.pain.test(text.slice(0, marker.index))
+    || rx.excludedHead.test(text.slice(marker.index + marker[0].length)))) marker = null;
+  const body = text.slice(marker ? marker.index + marker[0].length : 0).trimStart();
+  const match = rx.reportFrame.exec(body);
+  const frame = match?.index && !rx.independent.test(body) ? match : null;
+  return {
+    start: offset + text.length - body.length, text: body, owner: marker?.[0] ?? "",
+    noun: (frame ? body.slice(0, frame.index) : body).trimEnd(),
+    frame: frame?.[0] ?? "", tail: frame ? body.slice(frame.index + frame[0].length) : "",
+  };
+}
+
+function newEvent(member: Member): boolean {
+  if (rx.independent.test(member.text)) return true;
+  const hit = rx.urgent.exec(member.noun);
+  if (!hit) return false;
+  const after = member.noun.slice(hit.index + hit[0].length).trim().split(/\s+/);
+  const predicate = after.find(word => !rx.auxiliary.test(word)) ?? "";
+  return rx.event.test(member.noun.slice(hit.index)) || rx.finite.test(hit[0]) || rx.change.test(predicate);
+}
+
+function* groups(clause: string, offset: number) {
+  let group: Member[] = [];
+  for (const [pos, text] of parts(clause, rx.coordination)) {
+    const member = readMember(offset + pos, text);
+    const previous = group.at(-1);
+    if (previous && (member.owner || previous.frame || !noun(previous.noun) || newEvent(member))) {
+      yield group;
+      group = [];
+    }
+    group.push(member);
+  }
+  if (group.length) yield group;
+}
+
+function resolve(group: Member[], index: number, hit: RegExpExecArray, urgentCandidate: boolean): Evidence {
+  const first = group[0], last = group[group.length - 1], member = group[index];
+  const end = member.start + hit.index + hit[0].length;
+  const span: Span = [member.start + hit.index, end];
+  if (!urgentCandidate && hit[0].toLowerCase() === "fell") {
+    return { span, subject: span, role: "unresolved", subjectPolarity: "unspecified",
+      reportPolarity: "unspecified", assertion: "NON_ASSERTED", urgentCandidate };
+  }
+  const before = member.text.slice(0, hit.index);
+  const after = member.noun.slice(hit.index + hit[0].length).trim();
+  const predicate = after.split(/\s+/).find(w => !rx.auxiliary.test(w)) ?? "";
+  const change = rx.change.test(predicate);
+  const event = rx.event.test(member.text.slice(hit.index)) || (urgentCandidate && rx.finite.test(hit[0]));
+  const active = rx.activeDenial.test(first.owner);
+  const object = active || rx.objectDenial.test(first.owner);
+  const complement = rx.complement.exec(last.tail);
+  const state = !!complement && rx.change.test(complement[1]);
+  const negativeFrame = rx.negation.test(last.frame);
+  // A complement alone cannot change an explicitly negative subject.
+  const independent = !!index && (event || change || (object && member === last && state));
+  let subject: Span = [first.start, Math.max(end, last.start + last.noun.length)];
+  if (independent || change || event || group.length === 1) {
+    const verb = rx.subjectVerb.exec(before);
+    subject = [member.start + (verb ? verb.index + verb[0].length : 0), end];
+  }
+  if (!index && group.length > 1 && object && state) {
+    const prior = group[group.length - 2];
+    subject = [first.start, prior.start + prior.noun.length];
+  }
+  const reportPolarity = negativeFrame || (active && !independent) ? "negative" : last.frame ? "affirmative" : "unspecified";
+  const negative = rx.denied.test(before) || (!!first.owner && !active && !independent);
+  const doubt = rx.uncertain.test(before) || rx.doubt.test([after, last.frame, last.tail].join(" "));
+  const outsideBounds = group.length > spec.bounds.members || last.start + last.noun.length - first.start > spec.bounds.subject
+    || last.tail.length > spec.bounds.tail;
+  const incomplete = !!((complement && !state) || (index && first.owner && after && !independent)
+    || (change && rx.negation.test(after)));
+  const facts: Record<string, boolean> = {
+    doubt, outsideBounds, negativeReport: reportPolarity === "negative",
+    negativeSubject: negative, incomplete,
+    positive: independent || !!last.frame || !first.owner, unresolved: true,
+  };
+  const assertion = spec.decisions.find(([key]) => facts[key])![1] as Assertion;
+  const role = rx.independent.test(before) ? "object"
+    : independent || event || change ? "event" : object ? "object" : "shared";
+  return {
+    span, subject, role: assertion === "UNKNOWN" || assertion === "UNCERTAIN" ? "unresolved" : role,
+    subjectPolarity: negative ? "negative" : !active || independent ? "affirmative" : "unspecified",
+    reportPolarity, assertion, urgentCandidate,
+  };
+}
+
+export function analyzeUrgency(text: string) {
+  const evidence: Evidence[] = [];
+  for (const [offset, clause] of parts(text, rx.boundary)) {
+    for (const group of groups(clause, offset)) {
+      group.forEach((member, index) => {
+        const urgent = [...member.text.matchAll(URGENT)];
+        const hits = urgent.map(hit => ({ hit, candidate: true }));
+        for (const hit of member.text.matchAll(new RegExp(rx.pain, "gi"))) {
+          if (!urgent.some(u => u.index <= hit.index && hit.index < u.index + u[0].length)) {
+            hits.push({ hit, candidate: false });
+          }
+        }
+        for (const { hit, candidate } of hits.sort((a, b) => a.hit.index - b.hit.index)) {
+          evidence.push(resolve(group, index, hit, candidate));
+        }
+      });
     }
   }
-  for (const frame of text.matchAll(REPORT_FRAME)) {
-    const prefix = text.slice(Math.max(0, frame.index - 256), frame.index).split(BOUNDARY).at(-1)!;
-    const subjects = prefix.split(LIST_START);
-    const subject = subjects[subjects.length - 1];
-    const nouns = subject.trim();
-    const groups = nouns.split(JOIN);
-    if (!nouns || groups.length > 7 || !groups.every(noun)) continue;
-    const negated = /\b(?:not|never)\b/i.test(frame[0]);
-    if (!negated && subjects.length === 1) continue;
-    const start = frame.index - subject.trimStart().length;
-    const end = start + nouns.length;
-    const tail = text.slice(frame.index + frame[0].length, frame.index + frame[0].length + 128).split(BOUNDARY, 1)[0];
-    const complement = COMPLEMENT.exec(tail);
-    if (complement) {
-      const last = end - groups[groups.length - 1].length;
-      spans.push({ start, end: last, urgent: false });
-      spans.push({ start: last, end, urgent: !negated && CHANGE.test(complement[1]) && !UNCLEAR.test(tail) });
-    } else {
-      spans.push({ start, end, urgent: false });
-    }
-  }
-  return spans;
+  const denied = evidence.filter(e => e.assertion === "DENIED").map(e => e.span);
+  const disposition = evidence.some(e => e.urgentCandidate && e.assertion === "ASSERTED") ? "URGENT"
+    : evidence.some(e => ["UNCERTAIN", "UNKNOWN", "ASSERTED"].includes(e.assertion)) ? "FOLLOW_UP" : "NO_SIGNAL";
+  return { evidence, denied, disposition };
 }
 
 export function isUrgent(worry: string): boolean {
-  const reports = reportScopes(worry);
-  for (const found of worry.matchAll(URGENT)) {
-    const scoped = reports.find(({ start, end }) => start <= found.index && found.index < end);
-    if (scoped?.urgent) return true;
-    if (scoped) continue;
-    const before = worry.slice(0, found.index);
-    if (UNCERTAIN.test(before)) continue;
-    if (DENIED.test(before) || NEGATIVE_REPORT.test(before)) continue;
-    const coordinated = inDeniedList(before);
-    if (EVENT.test(worry.slice(found.index))) return true;
-    const end = found.index + found[0].length;
-    const tail = worry.slice(end, end + 128);
-    if (LIST_END.test(tail)) {
-      if (coordinated) continue;
-      return true;
-    }
-    // Match the backend's distinction between a shared report and a new state.
-    const clause = tail.split(BOUNDARY, 1)[0].split(JOIN, 1)[0];
-    const predicate = clause.trim().split(/\s+/).find(word => !AUXILIARY.test(word)) ?? "";
-    if (!coordinated || (CHANGE.test(predicate) && !UNCLEAR.test(clause))) return true;
-  }
-  return false;
+  return analyzeUrgency(worry).disposition === "URGENT";
 }
 
 const sentence = (text: string) => {

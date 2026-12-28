@@ -984,3 +984,32 @@ async def test_r30_reporting_scope(backend, add_parent, add_log, llm, sentence, 
         warning = call_notes.URGENT if level == "high" else call_notes.FOLLOW_UP
         assert warning in saved and warning in log["summary"]
         assert row["coverage_report"]["risk_level"] == level and row["vitality_score"] == 95
+
+
+def _reporting_cases():
+    import json
+    from pathlib import Path
+
+    return json.loads((Path(__file__).parent / "fixtures/urgency.json").read_text()).items()
+
+
+@pytest.mark.parametrize("sentence,level", _reporting_cases())
+async def test_r31_reporting_scope(backend, add_parent, add_log, llm, sentence, level):
+    parent = add_parent(takes_medications=True)
+    log = add_log(parent, status="in-progress")
+    llm.summary = sentence
+    await finalize(parent, log)
+    row, = backend.db.rows("parent_daily_metrics")
+    concerns = {"none": [], "medium": [call_notes.FOLLOW_UP], "high": [call_notes.URGENT]}[level]
+    worries = f" Worries: {concerns[0]}." if concerns else ""
+    summary = f"Asha spoke with Asha.{worries} Breakfast: poha. {call_notes.UNVERIFIED}"
+    assert log["summary"] == summary
+    for record in (log["extracted_data"], row["raw_report"]):
+        assert record["concerns"] == concerns
+        assert not record["medicines_taken"]
+        assert record["medicine_status"] == "unknown"
+    assert log["extracted_data"]["summary"] == summary
+    assert row["coverage_report"]["red_flags"] == concerns
+    assert row["coverage_report"]["risk_level"] == ("unknown" if not concerns else level)
+    assert row["vitality_score"] == (95 if concerns else 100)
+    assert row["medication_score"] is None
