@@ -177,6 +177,7 @@ class _Call:
                 session.parent_context,
                 "\n".join(session.transcript),
                 responded=talk.responded,
+                medicine_context=talk.medicine_metric,
                 emergency=talk.reported_emergency,
                 precaution=talk.emergency and not talk.reported_emergency,
                 accepted_metrics=session.accepted_metrics,

@@ -1,7 +1,6 @@
 """What happens once a voice session ends."""
 
 import asyncio
-import re
 from collections.abc import Collection
 
 from app import database
@@ -22,7 +21,8 @@ from app.services.call_manager import (
 from app.services.memory_service import condense_memory
 from app.services.metrics_service import process_call_report, vitality_score
 from app.services.recording_service import delete_recording
-from app.services.summarize import apply_accepted_metrics, mentions_pain, summarize_transcript
+from app.services.summarize import apply_accepted_metrics, has_medicine_metric, mentions_pain, summarize_transcript
+from app.services.urgency import urgent_signal
 from app.utils.scheduling import parse_iso, to_local, utc_now
 from app.voice.heuristics import has_recording_refusal, is_carrier_recording
 
@@ -74,16 +74,22 @@ async def _withdraw_recording(parent_id: str, call_id: str) -> None:
         )
 
 
-async def _claim(call_id: str, updates: dict) -> dict | None:
+async def _claim(call_id: str, updates: dict, *, emergency: bool = False) -> dict | None:
     """Move a live call to processing. None if something else has already closed it.
 
     Safe to repeat: the caller retries it.
     """
+    # A failure callback may have won the first write. Only an explicit emergency
+    # can supersede it. Invalidate the retry in the same conditional write.
+    allowed = ["pending", "in-progress"]
+    if emergency:
+        allowed.append("failed")
+        updates = {**updates, "failure_reason": None, "next_retry_at": None}
     claimed = await database.execute(
         database.table("call_logs")
         .update({**updates, "status": "processing"})
         .eq("id", call_id)
-        .in_("status", ["pending", "in-progress"])
+        .in_("status", allowed)
     )
     if claimed.data:
         return claimed.data[0]
@@ -154,19 +160,6 @@ _DESCRIPTIONS = set(_GRADE_WORDS.values()) | {
     "unknown", "happy", "sad", "cheerful", "tired", "calm", "slept well",
     "poor, took two hours to fall asleep", "takes a walk alone",
 }
-
-
-# Separate the need for review from the evidence for urgency. Only the latter
-# may trigger the emergency card. Do not try to reconstruct a diagnosis.
-_URGENT = re.compile(
-    r"\b(?:chest pain|severe dizziness|low blood sugar|trouble breathing|(?:fell|fall(?:ing)?)(?! asleep))\b",
-    re.I,
-)
-
-
-def urgent_signal(text: str) -> bool:
-    return any(not re.search(r"\b(?:no|without|denies|not)\s+$", text[:m.start()], re.I)
-               for m in _URGENT.finditer(text))
 
 
 def safe_concerns(entries: list[str]) -> list[str]:
@@ -248,6 +241,7 @@ async def _save_completed(
     accepted_metrics: dict[str, dict],
     responded: Collection[doses.Dose] = (),
     alert: str = "",
+    medicine_context: bool = False,
 ) -> None:
     call_id, parent_id = log["id"], parent["id"]
     called_at = parse_iso(log.get("created_at")) or utc_now()
@@ -268,7 +262,7 @@ async def _save_completed(
 
     local = to_local(called_at, parent.get("timezone"))
     # Inspect the source before settlement drops an unsupported positive claim.
-    medical = bool(report.medicine_answers or report.medicines_taken or report.medicine_status != "unknown"
+    medical = bool(medicine_context or report.medicine_answers or report.medicines_taken or report.medicine_status != "unknown"
                    or call_notes.medicine_text(transcript))
     report = call_plan.settle(report, local, parent, responded=responded)
     if not (summarised and report.summary):
@@ -278,6 +272,8 @@ async def _save_completed(
     refused = getattr(report, "explicit_recording_refusal", False)
 
     note = report.model_dump(mode="json")
+    if alert == call_notes.EMERGENCY:
+        note[RETRY_CHAIN_CANCELLED_KEY] = True
     if evidence.wanted(transcript):
         note["evidence_pending"] = evidence.pending_mark()
     result = {
@@ -331,10 +327,12 @@ async def finalize_call(
     responded: Collection[doses.Dose] = (),
     emergency: bool = False,
     precaution: bool = False,
+    medicine_context: bool = False,
 ) -> None:
     """Called once per finished session. Never raises and never drops the transcript."""
     transcript = transcript or ""
     # Nothing a recording "said" counts as the parent's answer.
+    medicine_context = medicine_context or has_medicine_metric(accepted_metrics)
     answers = {} if voicemail else _answers(accepted_metrics)
     responded = () if voicemail else responded
     # The line has just closed, so now is the time of the call.
@@ -345,12 +343,14 @@ async def finalize_call(
         heard_out=False,
         responded=responded,
     )
-    answered = _medicines_left_out(answered, parent_context).model_dump(mode="json", exclude_defaults=True)
+    answered = _medicines_left_out(answered, parent_context, medical=medicine_context).model_dump(mode="json", exclude_defaults=True)
     answered.pop("summary", None)
     alert = call_notes.EMERGENCY if emergency else call_notes.PRECAUTION if precaution else ""
     if alert:
         dynamic_reschedule = None
         answered.setdefault("concerns", []).insert(0, alert)
+        if emergency:
+            answered[RETRY_CHAIN_CANCELLED_KEY] = True
     success = bool(alert) or (
         not voicemail
         and not dynamic_reschedule
@@ -366,7 +366,7 @@ async def finalize_call(
         if alert:
             first["summary"] = alert
         log = await database.with_retries(
-            lambda: _claim(call_id, first), patience=database.OUTAGE_PATIENCE_SECONDS
+            lambda: _claim(call_id, first, emergency=emergency), patience=database.OUTAGE_PATIENCE_SECONDS
         )
         if not log:
             log = await database.with_retries(lambda: database.get_call_log(call_id))
@@ -403,7 +403,8 @@ async def finalize_call(
         elif success:
             # Re-read: consent or the schedule may have changed during the call.
             parent = await database.with_retries(lambda: database.get_parent_context(parent_id))
-            await _save_completed(log, {**parent_context, **parent}, transcript, answers, responded, alert)
+            await _save_completed(log, {**parent_context, **parent}, transcript, answers, responded,
+                                  alert, medicine_context)
         elif assistant_failed:
             await fail_call_once(
                 call_id,

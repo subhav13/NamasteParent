@@ -359,3 +359,15 @@ async def test_r24_speech_intervention_is_not_a_report(sarvam, parent, reply):
     async with Call(sarvam) as call:
         assert await call.turn(parent, text_reply(reply)) == HINDI.emergency
         assert call.session.talk.emergency and not call.session.talk.reported_emergency
+
+
+@pytest.mark.parametrize("chunks", [1, 2])
+async def test_r25_silent_question_after_unaligned_referral(sarvam, chunks):
+    async with Call(sarvam, WITH_DOSES) as call:
+        await to_the_first_question(call)
+        first = call.session.talk.agenda[0].dose
+        sarvam.reply_audio = REPLY_AUDIO * chunks
+        sarvam.silent_on = call.questions()[1]
+        await call.turn("पता नहीं")
+        await call.turn("एक मिनट बेटा")
+        assert call.session.talk.responded == [first] and not call.taken()

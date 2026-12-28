@@ -4098,3 +4098,17 @@ The reviewer stopped at the change from `ba2155d` to `92d51d1`. The findings bel
 | R24-5 | 4 × 3 = 12 | An ordinary use of “took” no longer triggers medicine handling by itself. Medicine notes still use constrained facts. |
 | R24-6 | 2 × 4 = 8 | Qualify a historical partial report directly in the medicine line of the shared note, even alongside another reason. |
 | R24-7 | 4 × 1 = 4 | Filed as #160. Translation polling is unchanged. |
+
+## Review 25 corrections
+
+Review 25 rejected `5889ee3`. Its green CI and partial mutation run do not certify this revision. The new cases reproduced eleven failures before the fixes. Two further interleavings failed when emergency finalization ran inside the provider failure handler. Verification receipts belong to the exact commit in PR #121.
+
+| Finding | Likelihood × severity | Resolution |
+|---|---:|---|
+| R25-1 | 2 × 9 = 18 | Apply the dashboard's urgency rules before withholding narrative. Test rule parity across builds. A retry that finds knee pain cannot erase an earlier urgent signal. |
+| R25-2 | 3 × 5 = 15 | Keep denials through a coordinated symptom list. Withheld concerns still request review. The English rules can miss or misclassify symptoms. |
+| R25-3 | 2 × 7 = 14 | Carry the medicine tool signal and accepted metric aliases through finalization without assigning dose credit. Ordinary agenda closure alone is insufficient. |
+| R25-4 | 1 × 9 = 9 | Let an explicit emergency supersede a failed provider status. Invalidate pending retries, check the originating call before dialing and condition delayed failure writes on its status. Test both callback orders and both retry and final-attempt interleavings. |
+| R25-5 | 2 × 4 = 8 | Flush partial output with silence before marking question audio. Test a silent question after a referral with an incomplete final chunk and mutate the flush away. |
+| R25-6 | 1 × 4 = 4 | Filed as #162. Sharing outside the weekly grid is unchanged. |
+| Harness timing | 2 × 1 = 2 | Filed as #161. The exhausted allowance briefly showed an offer. No microphone opened and no provider was called. |

@@ -23,6 +23,7 @@ from app.voice.heuristics import is_carrier_recording
 
 # A recording announces itself in its first few utterances.
 VOICEMAIL_CHECK_UTTERANCES = 3
+OUTPUT_BLOCKS = 4  # ten-millisecond blocks per phone output chunk
 
 
 async def _noop() -> None:

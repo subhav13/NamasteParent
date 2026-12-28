@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { after, before, describe, it, mock } from "node:test";
 import { api } from "./api";
-import { brief, isUrgent, medicineSummary, talkedSince, topicOf, weekOf, weeklyCount, type BriefInput } from "./brief";
+import { brief, isUrgent, urgencyRules, medicineSummary, talkedSince, topicOf, weekOf, weeklyCount, type BriefInput } from "./brief";
 import { demo } from "./demo/mode";
 import { addToDay, careDay, medicineDays, newerWins, tally, type MedicineDay } from "./doses";
 import { confirmation, reviewForm } from "./prescriptions";
@@ -162,7 +162,7 @@ describe("the reasons", () => {
       [
         "fell ill last week", "fell sick", "her sugar fell", "sugar level fell to 90", "fell asleep late",
         "trouble falling asleep", "hair fall", "it slipped her mind", "difficulty climbing stairs",
-        "no chest pain", "denies any chest pain", "without any breathlessness", "did not fall",
+        "no chest pain", "denies any chest pain", "no complaints of chest pain", "no chest pain or trouble breathing", "without any breathlessness", "did not fall",
         "she didn't faint",
       ],
     ],
@@ -602,4 +602,9 @@ it("asks about a withheld concern without giving emergency instructions", () => 
   const card = brief(input([call(0, { concerns: ["Please check a reported concern with your parent"] })]));
   assert.ok(card.reasons.length);
   assert.ok(card.reasons.every(({ kind }) => kind !== "urgent"));
+});
+
+it("uses identical urgency expressions before saving and when displaying concerns", () => {
+  const rules = path.resolve("..", "backend", "app", "services", "urgency.json");
+  assert.deepEqual(urgencyRules, JSON.parse(readFileSync(rules, "utf8")));
 });

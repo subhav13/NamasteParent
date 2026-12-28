@@ -8,6 +8,7 @@ from pydantic import AfterValidator, BaseModel, Field, create_model
 from app import languages
 from app.schemas import HealthReport, MedicineAnswer
 from app.services import doses
+from app.services.urgency import urgent_signal
 from app.services.llm_json import LLMUnavailable, generate_json
 
 _MEALS = ("breakfast", "lunch", "dinner", "snacks")
@@ -157,6 +158,10 @@ Rules:
   goes here, not only in mobility_issues."""
 
 
+def has_medicine_metric(accepted: dict[str, dict]) -> bool:
+    return any(_ALIASES.get(key.lower(), key.lower()) == "medicines" for key in accepted or {})
+
+
 def apply_accepted_metrics(report: HealthReport, accepted: dict[str, dict]) -> HealthReport:
     """Fill what extraction left unknown with answers confirmed during the live call."""
     for name, metric in (accepted or {}).items():
@@ -207,6 +212,10 @@ async def summarize_transcript(
         except LLMUnavailable:
             pass
         else:
-            report = again if again.concerns else report
+            if again.concerns:
+                # The retry fills a gap. It cannot retract the first reader's warning.
+                if urgent_signal(report.summary) and not urgent_signal(again.summary):
+                    again.summary = report.summary
+                report = again
     apply_accepted_metrics(report, accepted_metrics)
     return report

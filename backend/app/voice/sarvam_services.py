@@ -44,7 +44,7 @@ from app.logger import logger
 from app.services.speech import TTS_URL
 from app.voice import spoken
 from app.voice.bounded import turns
-from app.voice.session import CallSession, HouseLine, QuestionAudio, SpokenTextTracker
+from app.voice.session import OUTPUT_BLOCKS, CallSession, HouseLine, QuestionAudio, SpokenTextTracker
 
 STT_URL = "wss://api.sarvam.ai/speech-to-text-realtime/ws"
 AUTH_HEADER = "api-subscription-key"
@@ -399,6 +399,11 @@ class BulbulTTSService(TTSService):
             await self.stop_ttfb_metrics()
             audio = base64.b64decode(data["audio"])
             if audio and self._question and self._question[0] == 0:
+                # The transport retains a partial PCM chunk across data frames.
+                # Drain any lead samples before the marker. At most one chunk of
+                # silence remains, so only question sound can open eligibility.
+                padding = bytes(2 * (self.sample_rate // 100) * OUTPUT_BLOCKS)
+                await self.push_frame(TTSAudioRawFrame(padding, self.sample_rate, 1))
                 await self.push_frame(QuestionAudio(self._question[1]))
                 self._question = None
             await self.push_frame(TTSAudioRawFrame(audio, self.sample_rate, 1))
@@ -497,6 +502,7 @@ class SarvamLLMService(SpokenTextTracker, OpenAILLMService):
             self.session.fixed_reply = True
         if any(c.function_name == "report_health_metric" and (c.arguments or {}).get("metric_type") == "meds"
                for c in function_calls):
+            self.session.talk.medicine_metric = True
             # The model has filed a medicine, so one came up: the door closes on this reply.
             self.session.talk.close(len(turns(self.session.transcript)))
             self.session.fixed_reply = True

@@ -157,6 +157,10 @@ async def _retry_is_moot(parent: dict[str, Any]) -> str | None:
 
 
 async def execute_retry(payload: RetryCallRequest) -> dict:
+    if payload.failed_call_id:
+        origin = await database.get_call_log(payload.failed_call_id)
+        if origin and (origin["parent_id"] != payload.parent_id or origin["status"] != "failed"):
+            return _acknowledged("The originating failure no longer applies.", "cancelled")
     response = await _run_retry(payload)  # raising means: deliver this task again
     if payload.failed_call_id:
         await set_follow_up(payload.failed_call_id, None)

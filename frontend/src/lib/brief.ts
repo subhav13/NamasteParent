@@ -425,8 +425,18 @@ const URGENT = new RegExp(
 // A denial counts only right before the word, so "no relief from chest pain" stays urgent.
 const DENIED = /(?:\b(?:no|not|never|without|den(?:y|ies|ied))|n't)(?: (?:any|a|more|further|new|recent|history of|signs? of|complaints? of))* $/i;
 
+// The backend image ships these same expressions. The two builds are checked together.
+const CONTINUED_DENIAL = /^\s*(?:,\s*)?(?:or|nor|and)\s+$/i;
+export const urgencyRules = { urgent: URGENT.source, denied: DENIED.source, continued: CONTINUED_DENIAL.source };
+
 export function isUrgent(worry: string): boolean {
-  return [...worry.matchAll(URGENT)].some((found) => !DENIED.test(worry.slice(0, found.index)));
+  let deniedUntil = -1;
+  for (const found of worry.matchAll(URGENT)) {
+    const continued = deniedUntil >= 0 && CONTINUED_DENIAL.test(worry.slice(deniedUntil, found.index));
+    if (!continued && !DENIED.test(worry.slice(0, found.index))) return true;
+    deniedUntil = found.index + found[0].length;
+  }
+  return false;
 }
 
 const sentence = (text: string) => {

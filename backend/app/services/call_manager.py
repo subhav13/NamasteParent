@@ -96,23 +96,28 @@ def _callback_task(
     return "/api/calls/execute-busy-callback", payload, name
 
 
-async def set_follow_up(call_id: str, due_in_seconds: float | None) -> None:
+async def set_follow_up(call_id: str, due_in_seconds: float | None, *, failed_only: bool = False) -> bool:
     """Store when this call's follow-up is due, or that nothing is waiting (None)."""
     due = None
     if due_in_seconds is not None:
         due = (utc_now() + timedelta(seconds=due_in_seconds)).isoformat()
     try:
-        await database.with_retries(
-            lambda: database.update_call_log(call_id, {"next_retry_at": due})
-        )
+        def write():
+            query = database.table("call_logs").update({"next_retry_at": due}).eq("id", call_id)
+            return database.execute(query.eq("status", "failed") if failed_only else query)
+
+        saved = await database.with_retries(write)
+        return bool(saved.data) or not failed_only
     except Exception as e:
         logger.error(f"[CallManager] Could not record the follow-up ({type(e).__name__}).")
+        return True  # The queue can still deliver. The worker rechecks the origin.
 
 
 async def _queue_follow_up(task: Task, delay_seconds: int, origin_id: str | None) -> bool:
     path, payload, name = task
     if origin_id:  # stored first: a crash between the two leaves something to resume
-        await set_follow_up(origin_id, delay_seconds)
+        if not await set_follow_up(origin_id, delay_seconds, failed_only="failed_call_id" in payload):
+            return False
     queued = await enqueue(path, payload, delay_seconds, dedup_name=name)
     if origin_id and not queued:
         await set_follow_up(origin_id, None)
@@ -359,7 +364,9 @@ async def process_call_result(
             if gave_up
             else f"Could not reach {parent['name']} after {MAX_ATTEMPTS} attempts."
         )
-        await database.update_call_log(call_id, {"summary": summary})
+        await database.execute(
+            database.table("call_logs").update({"summary": summary}).eq("id", call_id).eq("status", "failed")
+        )
     except Exception as e:
         logger.error(f"[CallManager] Follow-up for call {call_id} failed ({type(e).__name__}).")
 

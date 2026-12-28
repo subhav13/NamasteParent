@@ -683,6 +683,14 @@ async def medicine_boundary_leg() -> None:
                 server.reply_audio = REPLY_AUDIO
                 record.equal("leading silence preserves both question markers",
                              len(call.session.talk.responded), 2)
+            async with fresh(WITH_DOSES) as call:
+                await to_the_first_question(call)
+                server.silent_on = call.questions()[1]
+                await call.turn("पता नहीं")
+                await call.turn("एक मिनट बेटा")
+                server.silent_on = ""
+                record.equal("a referral tail cannot open a silent question",
+                             len(call.session.talk.responded), 1)
             # A delayed question must stay open. Speech is never proof of adherence.
             async with fresh(WITH_DOSES) as call:
                 await to_the_first_question(call)

@@ -285,6 +285,7 @@ class Talk:
     """What a call has of its own to remember. `came_up` is set and never cleared."""
 
     came_up: bool = False
+    medicine_metric: bool = False  # ordinary agenda closure is not medicine evidence
     closed_at: int | None = None  # the parent's turn at which the door closed
     agenda: list[Item] | None = None
     asked: dict[str, int] = field(default_factory=dict)  # how often each item has been put

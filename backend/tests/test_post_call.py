@@ -46,12 +46,12 @@ async def test_completed_call(backend, queue, llm, add_parent, add_log):
     log = add_log(parent, status="in-progress")
     await finalize(parent, log, accepted_metrics={"meds": {"status": "confirmed", "details": ""}})
     assert log["status"] == "completed"
-    assert log["summary"] == "Asha had a good breakfast."
+    assert log["summary"] == f"Asha spoke with Asha. Breakfast: poha. {call_notes.UNVERIFIED}"
     assert log["extracted_data"]["medicine_status"] == "unknown"  # no question of ours showed it
     assert parent["next_call_at"] and parent["call_count"] == 1
     assert backend.db.rows("parent_daily_metrics")[0]["vitality_score"] == 100
     memory = backend.db.rows("parent_dynamic_memory")[0]
-    assert (memory["call_count"], memory["rolling_short_term_context"]) == (1, "Asha had poha.")
+    assert (memory["call_count"], memory["rolling_short_term_context"]) == (1, log["summary"])
     assert parent["allow_audio_recording"] is None
     assert queue == []
 
@@ -541,3 +541,89 @@ async def test_r24_precaution_is_not_an_emergency_report(backend, llm, add_paren
 def test_sleep_or_a_planned_visit_does_not_infer_an_emergency():
     note = shown(summary="She fell asleep after her hospital visit.", sleep_score=4)
     assert not note.concerns and "Sleep: good" in note.summary
+
+
+@pytest.mark.parametrize("symptom", [
+    "was short of breath", "had difficulty breathing", "reported sudden weakness in her left arm", "fainted",
+])
+async def test_r25_summary_signal_survives_without_concern(backend, llm, add_parent, add_log, symptom):
+    parent = add_parent(takes_medications=True)
+    log = add_log(parent, status="in-progress")
+    llm.summary = f"She {symptom} this morning."
+    await finalize(parent, log)
+    assert call_notes.URGENT in log["summary"]
+    assert log["extracted_data"]["vitality_score"] < 100
+
+
+@pytest.mark.parametrize("text", ["She denies any chest pain.", "She has no complaints of chest pain.",
+                                  "She has had no chest pain or trouble breathing."])
+def test_r25_denial_does_not_turn_into_an_urgent_alert(text):
+    assert call_notes.URGENT not in shown(summary=text, concerns=[text]).summary
+
+
+async def test_r25_retry_does_not_erase_the_first_urgent_signal(backend, llm, add_parent, add_log, monkeypatch):
+    parent = add_parent(takes_medications=True)
+    log = add_log(parent, status="in-progress")
+    reports = iter([llm.model_copy(update={"summary": "She has chest pain this morning."}),
+                    llm.model_copy(update={"concerns": ["mild knee pain"]})])
+
+    async def reader(*args):
+        return next(reports)
+
+    monkeypatch.setattr(summarize, "generate_json", reader)
+    await finalize(parent, log)
+    assert call_notes.URGENT in log["summary"] and "mild knee pain" in log["summary"]
+
+
+async def test_r25_tool_alone_protects_the_note(backend, llm, add_parent, add_log):
+    parent = add_parent(takes_medications=False)
+    log = add_log(parent, status="in-progress")
+    llm.summary, llm.concerns = "She took her calcium this morning.", ["Calcium twice this morning"]
+    await finalize(parent, log, transcript="User: मैंने कैल्शियम ले लिया।",
+                   accepted_metrics={"meds": {"status": "confirmed", "details": "calcium"}})
+    assert log["summary"].endswith(call_notes.UNVERIFIED)
+    assert "calcium" not in str(log["extracted_data"]).lower()
+    assert "calcium" not in backend.db.rows("parent_dynamic_memory")[0]["rolling_short_term_context"].lower()
+
+
+@pytest.mark.parametrize("failure_first", [True, False])
+async def test_r25_emergency_wins_in_either_order(backend, queue, add_parent, add_log, monkeypatch, failure_first):
+    import json
+    from app.schemas import RetryCallRequest
+    from app.services.provider_status import handle_status_callback
+
+    async def offline(*args, **kwargs):
+        raise LLMUnavailable("offline")
+
+    monkeypatch.setattr(post_call, "summarize_transcript", offline)
+    parent = add_parent()
+    log = add_log(parent, status="in-progress")
+    body = json.dumps({"status": "failed", "parent_id": parent["id"], "log_id": log["id"]}).encode()
+    if failure_first:
+        await handle_status_callback(body)
+    await finalize(parent, log, emergency=True, assistant_failed=True)
+    if not failure_first:
+        await handle_status_callback(body)
+    assert log["status"] == "completed" and not log.get("next_retry_at")
+    assert call_notes.EMERGENCY in log["extracted_data"]["concerns"]
+    if queue:
+        result = await call_workers.execute_retry(RetryCallRequest(
+            parent_id=parent["id"], attempt_number=2, failed_call_id=log["id"]))
+        assert result["status"] == "cancelled" and not backend.dialer.calls
+
+
+@pytest.mark.parametrize("attempt", [1, 5])
+async def test_r25_emergency_during_failure_follow_up(backend, llm, add_parent, add_log, monkeypatch, attempt):
+    from app.services import call_manager
+
+    parent = add_parent()
+    log = add_log(parent, status="failed", attempt_count=attempt)
+
+    async def interleave(*args):
+        await finalize(parent, log, emergency=True)
+        return False
+
+    monkeypatch.setattr(call_manager, "_broke_down_earlier", interleave)
+    await call_manager.process_call_result(parent["id"], "failed", log["id"], attempt)
+    assert not log.get("next_retry_at")
+    assert call_notes.EMERGENCY in log["summary"]
