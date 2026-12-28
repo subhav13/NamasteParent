@@ -3861,3 +3861,24 @@ L is for an ordinary call and a reply the model is likely to give. What the pull
 ### Suggested order
 
 R21-1 first: it is the one that can tell a family something false about a dose. Then R21-8 and R21-9, which are small. Then R21-2, R21-5, R21-4 and R21-6 together, all in `choose` and what it calls, with the eight recorded calls replayed as the test. Then R21-7, and R21-3 last. If there is no time for the reactions in R21-3, correct the README.
+
+### Resolution (28 December 2026)
+
+No Sarvam call was made and no live script was run. These changes have not been read by another session yet.
+
+| # | What changed |
+|---|---|
+| R21-1 | A yes counts only if it was begun after our question had finished playing. A marker travels behind the sound, so an interruption drops both. Proved by whole calls, with the sound late and with words said over it |
+| R21-2 | Running out of questions no longer ends a call. It ends on `end_call`, a parting that closes a turn, or a "no" to "anything else?" |
+| R21-3 | **Not fixed, only said plainly.** The README now says that none of the 27 recorded replies would be spoken whole, and `tests/voice/test_demo_replay.py` holds it to that and to each call ending at its goodbye. The reactions the review suggests are #152 |
+| R21-4 | A turn made wholly of listed yeses is a yes, with no new phrase. A second unclear answer is thanked; only a "no", a question or a medicine word is sent to a doctor |
+| R21-5 | A parting must close a turn. A greeting counts only as the whole of a turn once all is asked, or closing a later turn that said something else first |
+| R21-6 | What the model filed with `report_health_metric` is not asked again |
+| R21-7 | Unless every dose asked about is verified, a summary that speaks of a medicine or of taking something is replaced whole, and the free-text fields beside it are blanked. The worries stay as written, whatever they say |
+| R21-8 | A new `report_emergency` tool picks our 112 line. No word was added to the check, so a reply that only says "108" and calls no tool is still missed |
+| R21-9 | After the emergency line nothing of ours is asked in that call |
+
+- **One fix was wrong first.** The first fix for R21-5 stopped "that's all for today, namaskar" from ending a call. The demo's trace showed it. Odia's "ବିଦାୟ" (goodbye) was also missing from the partings.
+- **Two controls of the last commit broke nothing.** "Ecosprin" is known by name and "सुबह वाली" is a medicine word, so another layer stopped each input first. Both checks have a second input that only their own rule stops.
+- **What it cannot prove:** that the question was heard at the parent's end of the line, not just played at ours; and that the model calls the tool. A noise with no words in the transcript counts as one unclear answer.
+- **Gates at `e63cc9b`:** backend tests 4154 passed with 194 expected failures, on SQLite and on the D1 stand-in; harness 77 of 77 legs. The break-it controls for the changed legs had not finished when this was written.
