@@ -134,8 +134,11 @@ def _member(offset: int, text: str) -> Member:
     head = _RX["urgent"].search(body) or _RX["pain"].search(body)
     prefix = body[:head.start()] if head else body
     finite = bool(head and _RX["finiteHead"].search(prefix))
-    question = bool(_RX["question"].search(text[:len(text) - len(body) + len(prefix)]))
-    uncertain = question or bool(_RX["doubt"].search(prefix))
+    # The predicate stays in scope for modality even when the object
+    # starts after a negative marker.
+    governing = text[:len(text) - len(body) + len(prefix)]
+    question = bool(_RX["question"].search(governing))
+    uncertain = question or bool(_RX["doubt"].search(governing))
     missing = bool(head and _RX["subject"].match(prefix) and not finite and not _RX["finite"].match(head[0]))
     frame = _RX["reportFrame"].search(body)
     # A leading verb governs an object, not a preceding list.
@@ -220,11 +223,38 @@ def _new_event(member: Member) -> bool:
                 or _RX["change"].match(predicate))
 
 
+def _members(clause: str, offset: int):
+    """End a possession object at a new subject within the same conjunct."""
+    for pos, text in _parts(clause, "coordination"):
+        start = 0
+        if _RX["possession"].search(text):
+            # Scan token boundaries once. Resolve each predicate in its own
+            # original span, including any doubt before its negative marker.
+            object_start = None
+            for token in regex.finditer(r"\S+", text):
+                at = token.start()
+                if _RX["possession"].match(text, at):
+                    object_start = token.end()
+                if object_start is None or not _RX["subject"].match(token[0]):
+                    continue
+                if not text[object_start:at].strip():
+                    continue
+                yield pos + start, _member(offset + pos + start, text[start:at].rstrip()), start > 0
+                start = at
+                object_start = None
+        yield pos + start, _member(offset + pos + start, text[start:]), start > 0
+
+
 def _groups(clause: str, offset: int):
     group: list[Member] = []
     end = 0
-    for pos, text in _parts(clause, "coordination"):
-        member = _member(offset + pos, text)
+    for pos, member, nested in _members(clause, offset):
+        if nested and group:
+            # A pronoun alone establishes neither a denial nor a positive.
+            if group[0].question or (member.missing_predicate and not _new_event(member)):
+                member = replace(member, uncertain_owner=True, question=group[0].question or member.question)
+            yield group
+            group = []
         # A predicate offered as an alternative under the same uncertain
         # subject is not an independently asserted event.
         choice = _RX["alternative"].search(clause[end:pos])
@@ -233,7 +263,7 @@ def _groups(clause: str, offset: int):
             # A new subject may own its predicate without escaping the
             # outer question. Keep local polarity and inherit only doubt.
             member = replace(member, uncertain_owner=True, question=True)
-        end = pos + len(text)
+        end = member.start - offset + len(member.text)
         # Alternatives share the governing uncertainty, even when its
         # introductory clause is longer than a bare noun. A finite clause
         # starts a new group before any polarity is propagated.

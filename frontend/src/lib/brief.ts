@@ -479,8 +479,10 @@ function readMember(offset: number, text: string): Member {
   const head = rx.urgent.exec(body) ?? rx.pain.exec(body);
   const prefix = head ? body.slice(0, head.index) : body;
   const finiteHead = !!head && rx.finiteHead.test(prefix);
-  const question = rx.question.test(text.slice(0, text.length - body.length + prefix.length));
-  const uncertainOwner = question || rx.doubt.test(prefix);
+  // Retain modality from the whole predicate, even before a negative marker.
+  const governing = text.slice(0, text.length - body.length + prefix.length);
+  const question = rx.question.test(governing);
+  const uncertainOwner = question || rx.doubt.test(governing);
   const missingPredicate = !!head && rx.subject.test(prefix) && !finiteHead && !rx.finite.test(head[0]);
   const match = rx.reportFrame.exec(body);
   const frame = match?.index && !rx.independent.test(body) ? match : null;
@@ -501,11 +503,40 @@ function newEvent(member: Member): boolean {
   return rx.event.test(member.noun.slice(hit.index)) || rx.finite.test(hit[0]) || rx.change.test(predicate);
 }
 
+// A possession object ends at a new subject, even within one conjunct.
+function* members(clause: string, offset: number) {
+  for (const [pos, text] of parts(clause, rx.coordination)) {
+    let start = 0;
+    if (rx.possession.test(text)) {
+      let objectStart: number | undefined;
+      const possession = new RegExp(rx.possession, "iy");
+      for (const token of text.matchAll(/\S+/g)) {
+        const at = token.index;
+        possession.lastIndex = at;
+        if (possession.test(text)) objectStart = at + token[0].length;
+        if (objectStart === undefined || !rx.subject.test(token[0])) continue;
+        if (!text.slice(objectStart, at).trim()) continue;
+        yield { pos: pos + start, member: readMember(offset + pos + start, text.slice(start, at).trimEnd()), nested: start > 0 };
+        start = at;
+        objectStart = undefined;
+      }
+    }
+    yield { pos: pos + start, member: readMember(offset + pos + start, text.slice(start)), nested: start > 0 };
+  }
+}
+
 function* groups(clause: string, offset: number) {
   let group: Member[] = [];
   let end = 0;
-  for (const [pos, text] of parts(clause, rx.coordination)) {
-    const member = readMember(offset + pos, text);
+  for (const { pos, member, nested } of members(clause, offset)) {
+    if (nested && group.length) {
+      if (group[0].question || (member.missingPredicate && !newEvent(member))) {
+        member.uncertainOwner = true;
+        member.question ||= group[0].question;
+      }
+      yield group;
+      group = [];
+    }
     const choice = rx.alternative.test(clause.slice(end, pos));
     const alternative = choice && !rx.subject.test(member.text);
     if (group[0]?.question && choice && (!alternative || member.owner || group.at(-1)?.frame)) {
@@ -513,7 +544,7 @@ function* groups(clause: string, offset: number) {
       member.uncertainOwner = true;
       member.question = true;
     }
-    end = pos + text.length;
+    end = member.start - offset + member.text.length;
     const previous = group.at(-1);
     if (previous && (member.owner || previous.frame
       || (newEvent(member) && !(alternative && group[0].uncertainOwner))
