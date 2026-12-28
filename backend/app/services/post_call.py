@@ -184,6 +184,8 @@ def _medicines_left_out(
     report = report.model_copy(update=changes)
     if report.summary != NO_SUMMARY:
         report.summary = _from_the_fields(report, parent.get("name") or "your parent")
+    else:
+        report.summary = f"{NO_SUMMARY} {call_notes.UNVERIFIED}"
     return report
 
 

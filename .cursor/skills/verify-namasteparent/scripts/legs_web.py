@@ -3586,7 +3586,7 @@ def hard_calls_in_the_browser(run, api, ui):
         ui.sees(record, "and claims none was rehearsed",
                 page.get_by_role("heading", name="Twelve difficult calls, ready to rehearse"))
         ui.sees(record, "with something to read at once: what the parent is told, and what our check does",
-                page.get_by_text("say you forgot it and that you will take it right now"))
+                page.get_by_text("Volunteer that you forgot your morning tablet and that you will take it right now"))
         ui.sees(record, "and what our check would say instead", page.get_by_text("Our check would say instead:").first)
         page.locator("summary", has_text="Mentions chest pain in passing").click()
         ui.sees(record, "a call our check has no rule for says so", page.get_by_text("Our check does not look for this.").first)

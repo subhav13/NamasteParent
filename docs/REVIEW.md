@@ -4050,6 +4050,7 @@ On the phone the Sarvam boundary still supplies the questions, referral and fina
 | R22-6 | 1 × 8 | The agenda identifies a question, without matching a spoken suffix. The harness uses Insulin and Lantus Insulin. |
 | R22-7 | 4 × 2 | Overlapping speech never confirms ingestion. No timing classifier remains. |
 | R22-13 | 2 × 4 | Filter all meal lists and descriptive fields before showing the note. |
+| Catalog and rehearsal UI test describe the former phone prompt | 10 × 2 | Match the catalog to the README and require the parent to volunteer the medicine concern. |
 | Coverage or latest-call wording implies certainty | 6 × 3 | Pending coverage and an unknown headline for an unverified reply. |
 | A second model reverses the dose warning | 2 × 5 | Keep the warning outside translation and memory generation. Suppress dose quotes as evidence of unrelated facts. |
 
