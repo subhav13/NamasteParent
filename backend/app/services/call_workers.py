@@ -156,11 +156,16 @@ async def _retry_is_moot(parent: dict[str, Any]) -> str | None:
     return None
 
 
+async def _superseded(payload: RetryCallRequest) -> bool:
+    if not payload.failed_call_id:
+        return False
+    origin = await database.get_call_log(payload.failed_call_id)
+    return bool(origin and (origin["parent_id"] != payload.parent_id or origin["status"] != "failed"))
+
+
 async def execute_retry(payload: RetryCallRequest) -> dict:
-    if payload.failed_call_id:
-        origin = await database.get_call_log(payload.failed_call_id)
-        if origin and (origin["parent_id"] != payload.parent_id or origin["status"] != "failed"):
-            return _acknowledged("The originating failure no longer applies.", "cancelled")
+    if await _superseded(payload):
+        return _acknowledged("The originating failure no longer applies.", "cancelled")
     response = await _run_retry(payload)  # raising means: deliver this task again
     if payload.failed_call_id:
         await set_follow_up(payload.failed_call_id, None)
@@ -189,6 +194,13 @@ async def _run_retry(payload: RetryCallRequest) -> dict:
     response = await _insert_automated_log(log_id, payload.parent_id, payload.attempt_number, False)
     if response:
         return response
+    # Emergency finalization can win while we reserve this attempt.
+    if await _superseded(payload):
+        await fail_call_once(
+            log_id, {"summary": "Retry cancelled before dialing."}, ("pending",),
+            reason=CALL_DROPPED, follow_up=False,
+        )
+        return _acknowledged("The originating failure no longer applies.", "cancelled")
     try:
         await dial(parent, log_id, is_ad_hoc=False, attempt_count=payload.attempt_number)
     except Exception as e:

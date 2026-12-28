@@ -4112,3 +4112,19 @@ Review 25 rejected `5889ee3`. Its green CI and partial mutation run do not certi
 | R25-5 | 2 × 4 = 8 | Flush partial output with silence before marking question audio. Test a silent question after a referral with an incomplete final chunk and mutate the flush away. |
 | R25-6 | 1 × 4 = 4 | Filed as #162. Sharing outside the weekly grid is unchanged. |
 | Harness timing | 2 × 1 = 2 | Filed as #161. The exhausted allowance briefly showed an offer. No microphone opened and no provider was called. |
+
+## Review 26 corrections
+
+Review 26 rejected `fdbf51c`. Its mutation run stopped incomplete. The inherited reproductions failed 16 times on each store and once on the frontend. The ownership test now compares both parents’ records with their initial values, including the memory rows created at setup.
+
+| Finding | Likelihood × severity | Resolution |
+|---|---:|---|
+| R26-1 | 2 × 9 = 18 | Evaluate each successful reading independently. Carry an urgent signal into the saved concerns even with no medicine plan, no concern list or an empty retry. Uncertainty requests human follow-up. |
+| R26-2 | 3 × 5 = 15 | Share bounded English rules for denied lists and independent events across the reader and dashboard. They can still misclassify unfamiliar wording. |
+| R26-3 | 2 × 7 = 14 | Fill missing concerns, preserve the first narrative and typed facts, and combine dose evidence before settlement. Test protected notes, memory and translation without a plan. Neither reader can award positive credit. |
+| R26-4 | 1 × 8 = 8 | Check log ownership and loaded context before conversation. Scope processing, recovery, abort and terminal writes to the caller’s parent. Exercise failed, active, completed and processing records. |
+| R26-5 | 1 × 5 = 5 | Recheck the origin after reserving the retry. Close a superseded pending attempt without follow-up. Two deliveries produce no dial in the emergency interleaving. This check cannot recall an already dispatched call. |
+| R26-6 | 1 × 3 = 3 | Filed as #163. Missing-origin behavior unchanged. |
+| R26-7 | 1 × 2 = 2 | Filed as #164. Overlapping memory updates unchanged. |
+
+Focused offline checks passed on each store (238 reporting, scheduler and call tests plus 96 voice tests), including all eight recorded calls and 27 turns. All 343 frontend tests, lint, type checking and four generated-file checks passed. The exact candidate’s full receipts and independent review status belong on PR #121.

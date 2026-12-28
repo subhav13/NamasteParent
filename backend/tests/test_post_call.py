@@ -627,3 +627,134 @@ async def test_r25_emergency_during_failure_follow_up(backend, llm, add_parent, 
     await call_manager.process_call_result(parent["id"], "failed", log["id"], attempt)
     assert not log.get("next_retry_at")
     assert call_notes.EMERGENCY in log["summary"]
+
+
+@pytest.mark.parametrize("retry", [False, True])
+async def test_r26_urgent_without_medicine_or_concern(backend, llm, add_parent, add_log, monkeypatch, retry):
+    parent = add_parent(takes_medications=retry)
+    log = add_log(parent, status="in-progress")
+    reports = iter(["She reported dizziness today.", "She has difficulty breathing and dizziness."]
+                   if retry else ["She was short of breath this morning."])
+
+    async def reader(*args):
+        return llm.model_copy(update={"summary": next(reports)})
+
+    monkeypatch.setattr(summarize, "generate_json", reader)
+    await finalize(parent, log)
+    note = log["extracted_data"]
+    assert call_notes.URGENT in note["concerns"] and note["vitality_score"] < 100
+
+
+@pytest.mark.parametrize("text, urgent", [
+    ("She denied chest pain, shortness of breath, or fainting.", False),
+    ("She denied chest pain, difficulty breathing or dizziness.", False),
+    ("She reports no fever, chest pain or trouble breathing.", False),
+    ("She denied chest pain and collapsed.", True),
+    ("She denied chest pain but then she fainted.", True),
+    ("She had chest pain but denied trouble breathing.", True),
+])
+def test_r26_clause_polarity(text, urgent):
+    assert post_call.urgent_signal(text) is urgent
+
+
+@pytest.mark.parametrize("answer", ["forgot it", "refused it", "will take it later", "took it"])
+async def test_r26_concern_retry_keeps_dose_evidence(backend, llm, monkeypatch, answer):
+    first = ExtractedReport(summary="She took her calcium and has knee pain.",
+                            medicines=[{"name": "Telma", "dose": "breakfast", "answer": answer}])
+    reports = iter([first, llm.model_copy(update={"summary": first.summary, "concerns": ["knee pain"]})])
+
+    async def reader(*args):
+        return next(reports)
+
+    monkeypatch.setattr(summarize, "generate_json", reader)
+    report = await summarize.summarize_transcript(TRANSCRIPT, parent_name="Asha", child_name="",
+                                                   medical_context="", accepted_metrics={})
+    assert report.concerns == ["knee pain"] and report.medicine_answers
+    protected = post_call._medicines_left_out(report, {})
+    assert "calcium" not in protected.summary and protected.summary.endswith(call_notes.UNVERIFIED)
+    settled = doses.settle(report, NOON, MORNING_PARENT["reminders"], [],
+                           responded=[doses.Dose("Telma", "breakfast", NOON.date())])
+    assert settled.medicine_answers[0].answer == (doses.NOT_VERIFIED if answer == "took it" else answer)
+
+
+@pytest.mark.parametrize("status", ["failed", "in-progress", "completed", "processing"])
+async def test_r26_mismatched_parent_never_writes(backend, llm, add_parent, add_log, status):
+    parent, other = add_parent(), add_parent()
+    log = add_log(other, status=status, transcript="original")
+    def snapshot():
+        return {table: [dict(row) for row in backend.db.rows(table)]
+                for table in ("parents", "call_logs", "parent_dynamic_memory", "parent_daily_metrics")}
+
+    before = snapshot()
+    await finalize(parent, log, emergency=True)
+    await finalize(parent, log, accepted_metrics=ATE)
+    assert snapshot() == before
+
+
+async def test_r26_retry_obsolete_after_insert(backend, queue, llm, add_parent, add_log, monkeypatch):
+    from app.schemas import RetryCallRequest
+
+    parent = add_parent()
+    log = add_log(parent, status="failed")
+    insert = call_workers._insert_automated_log
+
+    async def interleave(*args):
+        result = await insert(*args)
+        await finalize(parent, log, emergency=True)
+        return result
+
+    monkeypatch.setattr(call_workers, "_insert_automated_log", interleave)
+    request = RetryCallRequest(parent_id=parent["id"], attempt_number=2, failed_call_id=log["id"])
+    for _ in range(2):
+        assert (await call_workers.execute_retry(request))["status"] == "cancelled"
+    assert not backend.dialer.calls and not queue
+    assert sorted(row["status"] for row in backend.db.rows("call_logs")) == ["completed", "failed"]
+
+
+async def test_r26_abort_wrong_parent(backend, queue, add_parent, add_log):
+    log = add_log(add_parent(), status="in-progress")
+    before = dict(log)
+    await post_call.abort_call(log["id"], add_parent()["id"], "wrong owner")
+    assert dict(log) == before and not queue
+
+
+async def test_r26_uncertain_reader_needs_follow_up(backend, llm, add_parent, add_log):
+    parent = add_parent(takes_medications=False)
+    log = add_log(parent, status="in-progress")
+    llm.summary = "She was unsure whether she had chest pain."
+    await finalize(parent, log)
+    assert call_notes.FOLLOW_UP in log["summary"] and call_notes.URGENT not in log["summary"]
+
+
+async def test_r26_second_reader_negative_and_first_facts_survive(backend, llm, monkeypatch):
+    retry = ExtractedReport(summary="She was feeling better today.",
+                            medicines=[{"name": "Telma", "dose": "breakfast", "answer": "refused it"}])
+    reports = iter([llm.model_copy(update={"summary": "She had knee pain after breakfast."}), retry])
+
+    async def reader(*args):
+        return next(reports)
+
+    monkeypatch.setattr(summarize, "generate_json", reader)
+    report = await summarize.summarize_transcript(TRANSCRIPT, parent_name="Asha", child_name="",
+                                                   medical_context="", accepted_metrics={})
+    assert report.breakfast_items == ["poha"] and report.medicine_status == "missed"
+    assert report.medicine_answers[0].answer == "refused it"
+
+
+async def test_r26_no_plan_retry_protects_every_copy(backend, llm, add_parent, add_log, monkeypatch):
+    parent = add_parent(takes_medications=False)
+    log = add_log(parent, status="in-progress")
+    first = ExtractedReport(summary="She took her calcium and has knee pain.",
+                            medicines=[{"name": "Calcium", "answer": "took it"}])
+    reports = iter([first, llm.model_copy(update={"concerns": ["knee pain"]})])
+
+    async def reader(*args):
+        return next(reports)
+
+    monkeypatch.setattr(summarize, "generate_json", reader)
+    await finalize(parent, log)
+    note = log["extracted_data"]
+    assert not note["medicines_taken"] and note["medicine_status"] != "taken"
+    memory = backend.db.rows("parent_dynamic_memory")[0]["rolling_short_term_context"]
+    for text in (log["summary"], memory, call_notes._translated(log, ["She took it.", "knee pain"])[0]):
+        assert "knee pain" in text and "calcium" not in text.lower() and text.endswith(call_notes.UNVERIFIED)

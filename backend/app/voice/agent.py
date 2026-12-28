@@ -103,15 +103,18 @@ class _Call:
 
     async def _converse(self) -> None:
         log = await database.with_retries(lambda: database.get_call_log(self.log_id))
-        if log and log.get("status") not in OPEN_STATUSES:
-            logger.warning(f"[Voice] Call {self.log_id} is already closed; not talking.")
+        if not log or log.get("parent_id") != self.parent_id or log.get("status") not in OPEN_STATUSES:
+            logger.warning(f"[Voice] Call {self.log_id} is unavailable for this parent; not talking.")
+            self.already_finished = True
+            return
+        # Without the parent's details there is no conversation to have: this raises.
+        context = await _load_parent_context(self.parent_id)
+        if context.get("id") != self.parent_id:
             self.already_finished = True
             return
         await database.with_retries(
             lambda: database.update_call_log(self.log_id, {"status": "in-progress"})
         )
-        # Without the parent's details there is no conversation to have: this raises.
-        context = await _load_parent_context(self.parent_id)
         await questions.mark_asked(context.get("questions") or [], self.log_id)
         session = CallSession(
             call_id=self.hangup.call_id,

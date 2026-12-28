@@ -74,7 +74,7 @@ async def _withdraw_recording(parent_id: str, call_id: str) -> None:
         )
 
 
-async def _claim(call_id: str, updates: dict, *, emergency: bool = False) -> dict | None:
+async def _claim(call_id: str, parent_id: str, updates: dict, *, emergency: bool = False) -> dict | None:
     """Move a live call to processing. None if something else has already closed it.
 
     Safe to repeat: the caller retries it.
@@ -89,13 +89,17 @@ async def _claim(call_id: str, updates: dict, *, emergency: bool = False) -> dic
         database.table("call_logs")
         .update({**updates, "status": "processing"})
         .eq("id", call_id)
+        .eq("parent_id", parent_id)
         .in_("status", allowed)
     )
     if claimed.data:
         return claimed.data[0]
     log = await database.get_call_log(call_id)
     # Our own write can land and still report an error, so a later attempt matches nothing.
-    ours = log and log["status"] == "processing" and log.get("transcript") == updates["transcript"]
+    ours = (
+        log and log["parent_id"] == parent_id and log["status"] == "processing"
+        and log.get("transcript") == updates["transcript"]
+    )
     return log if ours else None
 
 
@@ -199,7 +203,8 @@ def _medicines_left_out(
     names = [r["title"] for r in confirmed if r.get("kind") == "medicine"]
 
     if not (
-        alert or medical or names or call_plan.takes_medicines(parent) or report.medicine_answers
+        alert or call_notes.URGENT in report.concerns or call_notes.FOLLOW_UP in report.concerns
+        or medical or names or call_plan.takes_medicines(parent) or report.medicine_answers
         or report.medicine_status != "unknown"
         or call_notes.medicine_text(" ".join(map(str, report.model_dump().values())), names)
     ):
@@ -288,6 +293,7 @@ async def _save_completed(
             database.table("call_logs")
             .update(result)
             .eq("id", call_id)
+            .eq("parent_id", parent_id)
             .in_("status", ["processing", "completed"])
         )
     )
@@ -359,25 +365,31 @@ async def finalize_call(
         and not (assistant_failed and not answers)
     )
     callback_queued = False
+    parent_id = parent_context.get("id")
+    if not parent_id:
+        return
+    first = {"transcript": transcript} | ({"extracted_data": answered} if answered else {})
+    if alert:
+        first["summary"] = alert
+
+    async def claim_owned():
+        original = await database.get_call_log(call_id)
+        if not original or original["parent_id"] != parent_id:
+            return None
+        return await _claim(call_id, parent_id, first, emergency=emergency)
+
     try:
-        # What was said and answered is stored first, whatever the call turns out to be.
-        first = {"transcript": transcript} | ({"extracted_data": answered} if answered else {})
-        # The line is closed, so an outage can be waited out: a lost result rings the parent again.
-        if alert:
-            first["summary"] = alert
-        log = await database.with_retries(
-            lambda: _claim(call_id, first, emergency=emergency), patience=database.OUTAGE_PATIENCE_SECONDS
-        )
+        # Ownership and claim share the outage budget, including a lost write receipt.
+        log = await database.with_retries(claim_owned, patience=database.OUTAGE_PATIENCE_SECONDS)
         if not log:
             log = await database.with_retries(lambda: database.get_call_log(call_id))
             # Already closed, for example by the ring timeout: keep what was said.
-            if log and log["status"] in FINAL_STATUSES and transcript.strip():
+            if log and log["parent_id"] == parent_id and log["status"] in FINAL_STATUSES and transcript.strip():
                 await database.update_call_log(call_id, {"transcript": transcript})
                 if answered:
                     await process_call_report(parent_context, HealthReport(**answered))
             return
 
-        parent_id = log["parent_id"]
         if answered and not success:  # a successful call saves them with its report
             await process_call_report(
                 {**parent_context, "id": parent_id}, HealthReport(**answered)
@@ -403,6 +415,8 @@ async def finalize_call(
         elif success:
             # Re-read: consent or the schedule may have changed during the call.
             parent = await database.with_retries(lambda: database.get_parent_context(parent_id))
+            if parent.get("id") != parent_id:
+                return
             await _save_completed(log, {**parent_context, **parent}, transcript, answers, responded,
                                   alert, medicine_context)
         elif assistant_failed:
@@ -418,6 +432,9 @@ async def finalize_call(
     except Exception as e:
         logger.error(f"[PostCall] Processing call {call_id} failed ({type(e).__name__}).")
         try:
+            owner = await database.with_retries(lambda: database.get_call_log(call_id))
+            if not owner or owner["parent_id"] != parent_id:
+                return
             updates = {"summary": alert or NOT_PROCESSED, "transcript": transcript}
             if success:
                 # The call went well and only saving it failed: do not ring the parent again.
@@ -426,6 +443,7 @@ async def finalize_call(
                         database.table("call_logs")
                         .update({**updates, "status": "completed"})
                         .eq("id", call_id)
+                        .eq("parent_id", parent_id)
                         .in_("status", list(ACTIVE_STATUSES))
                     )
                 )
@@ -445,6 +463,9 @@ async def abort_call(call_id: str, parent_id: str | None, reason: str) -> None:
     """A session that could not run. Marks the call failed. Never raises."""
     logger.warning(f"[PostCall] Aborting call {call_id} for parent {parent_id}: {reason}")
     try:
+        log = await database.with_retries(lambda: database.get_call_log(call_id))
+        if not log or (parent_id is not None and log["parent_id"] != parent_id):
+            return
         await fail_call_once(
             call_id, {"summary": "The call could not be completed."}, reason=CALL_DROPPED
         )

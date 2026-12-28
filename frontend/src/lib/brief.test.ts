@@ -608,3 +608,17 @@ it("uses identical urgency expressions before saving and when displaying concern
   const rules = path.resolve("..", "backend", "app", "services", "urgency.json");
   assert.deepEqual(urgencyRules, JSON.parse(readFileSync(rules, "utf8")));
 });
+
+it("keeps coordinated denials separate from positive events", () => {
+  for (const sentence of [
+    "She denied chest pain, shortness of breath, or fainting.",
+    "She denied chest pain, difficulty breathing or dizziness.",
+    "She reports no fever, chest pain or trouble breathing.",
+  ]) assert.equal(isUrgent(sentence), false);
+  assert.equal(isUrgent("She denied chest pain and collapsed."), true);
+});
+
+it("leaves uncertain reports for follow-up without asserting an emergency", () => {
+  assert.equal(isUrgent("She was unsure whether she had chest pain."), false);
+  assert.equal(isUrgent("She was unsure whether she had chest pain but then collapsed."), true);
+});

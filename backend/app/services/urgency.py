@@ -1,22 +1,40 @@
 """The dashboard's urgency rules, applied before free narrative is withheld."""
 
 import json
+from enum import IntEnum
 from pathlib import Path
 
 import regex
 
 _RULES = json.loads(Path(__file__).with_suffix(".json").read_text(encoding="utf-8"))
-_URGENT, _DENIED, _CONTINUED = (
-    regex.compile(_RULES[key], regex.I | regex.ASCII) for key in ("urgent", "denied", "continued")
+_URGENT, _DENIED, _LIST_DENIAL, _EVENT, _UNCERTAIN, _CONTINUED = (
+    regex.compile(_RULES[key], regex.I | regex.ASCII)
+    for key in ("urgent", "denied", "listDenial", "event", "uncertain", "continued")
 )
 
 
-def urgent_signal(text: str) -> bool:
-    """Keep negation across a coordinated list, never across an unrelated clause."""
+class Disposition(IntEnum):
+    NO_SIGNAL = 0
+    FOLLOW_UP = 1
+    URGENT = 2
+
+
+def disposition(text: str) -> Disposition:
+    result = Disposition.NO_SIGNAL
     denied_until = None
     for found in _URGENT.finditer(text):
-        continued = denied_until is not None and _CONTINUED.search(text[denied_until:found.start()])
-        if not continued and not _DENIED.search(text[:found.start()]):
-            return True
+        before = text[:found.start()]
+        if _UNCERTAIN.search(before):
+            result = Disposition.FOLLOW_UP
+            continue
+        # A finite verb starts a new event, even after a denied list of symptoms.
+        continued = denied_until is not None and _CONTINUED.search(before[denied_until:])
+        listed = continued or _LIST_DENIAL.search(before)
+        if not _DENIED.search(before) and (not listed or _EVENT.match(text[found.start():])):
+            return Disposition.URGENT
         denied_until = found.end()
-    return False
+    return result
+
+
+def urgent_signal(text: str) -> bool:
+    return disposition(text) == Disposition.URGENT

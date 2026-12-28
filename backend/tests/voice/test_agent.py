@@ -296,3 +296,15 @@ async def test_signaling_agent_keeps_app_logging_and_signals(monkeypatch, capsys
     agent.logger.info("still visible")
     assert signaling.was_connected and handlers == []
     assert "still visible" in capsys.readouterr().out
+
+
+async def test_r26_wrong_parent_never_opens_line(db, post_call, hangups, pipelines):
+    db.log = {"parent_id": "another", "status": "pending"}
+    await asyncio.wait_for(start(METADATA), timeout=1)
+    assert not pipelines and not db.updates and not post_call.aborted and not post_call.finalized
+
+
+async def test_r26_wrong_loaded_context_leaves_log_untouched(db, post_call, hangups, pipelines):
+    db.context["id"] = "another"
+    await asyncio.wait_for(start(METADATA), timeout=1)
+    assert not pipelines and not db.updates and not post_call.aborted and not post_call.finalized

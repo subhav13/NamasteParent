@@ -74,7 +74,7 @@ async def sarvam(monkeypatch):
 def db(monkeypatch):
     """An in-memory stand-in for the database functions the voice layer uses."""
     state = types.SimpleNamespace(
-        log={"status": "pending"},
+        log={"status": "pending", "parent_id": "parent-1"},
         updates=[],
         context={"id": "parent-1", "name": "Sunita", "child_name": "Ravi", "timezone": "UTC"},
         context_error=None,

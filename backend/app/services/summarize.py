@@ -6,9 +6,9 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, Field, create_model
 
 from app import languages
-from app.schemas import HealthReport, MedicineAnswer
-from app.services import doses
-from app.services.urgency import urgent_signal
+from app.schemas import DoseAnswer, HealthReport, MedicineAnswer
+from app.services import call_notes, doses
+from app.services.urgency import Disposition, disposition
 from app.services.llm_json import LLMUnavailable, generate_json
 
 _MEALS = ("breakfast", "lunch", "dinner", "snacks")
@@ -187,6 +187,23 @@ def apply_accepted_metrics(report: HealthReport, accepted: dict[str, dict]) -> H
     return report
 
 
+def _safety(report: HealthReport) -> Disposition:
+    return max(disposition(text) for text in (report.summary, *report.concerns, *report.mobility_issues))
+
+
+def _fill_gaps(report: HealthReport, retry: HealthReport) -> None:
+    report.concerns = retry.concerns
+    report.explicit_recording_refusal |= retry.explicit_recording_refusal
+    if retry.medicine_answers:
+        # Equal evidence belongs to the first reading. Silence cannot erase a negative.
+        answers = doses.newer_wins(
+            [a.model_dump() for a in retry.medicine_answers],
+            [a.model_dump() for a in report.medicine_answers],
+        )
+        report.medicine_answers = [DoseAnswer.model_validate(a) for a in answers]
+        report.medicine_status, _, report.medicines_pending = doses.tally(answers)
+
+
 async def summarize_transcript(
     transcript: str,
     *,
@@ -204,6 +221,7 @@ async def summarize_transcript(
         f"Transcript:\n{transcript}"
     )
     report = to_report(await generate_json(SYSTEM_PROMPT, prompt, ExtractedReport))
+    safety = _safety(report)
     if not report.concerns and mentions_pain(report.summary):
         # Now and then the model writes the pain in the summary and leaves empty the list the
         # family is warned from. Ask once more, and keep the first answer if that finds nothing.
@@ -212,10 +230,12 @@ async def summarize_transcript(
         except LLMUnavailable:
             pass
         else:
-            if again.concerns:
-                # The retry fills a gap. It cannot retract the first reader's warning.
-                if urgent_signal(report.summary) and not urgent_signal(again.summary):
-                    again.summary = report.summary
-                report = again
+            safety = max(safety, _safety(again))
+            _fill_gaps(report, again)
+    represented = [*report.concerns, *report.mobility_issues]
+    if safety == Disposition.URGENT and not any(disposition(t) == safety for t in represented):
+        report.concerns.insert(0, call_notes.URGENT)
+    elif safety == Disposition.FOLLOW_UP:
+        report.concerns.insert(0, call_notes.FOLLOW_UP)
     apply_accepted_metrics(report, accepted_metrics)
     return report
