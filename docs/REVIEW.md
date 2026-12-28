@@ -4128,3 +4128,15 @@ Review 26 rejected `fdbf51c`. Its mutation run stopped incomplete. The inherited
 | R26-7 | 1 × 2 = 2 | Filed as #164. Overlapping memory updates unchanged. |
 
 Focused offline checks passed on each store (238 reporting, scheduler and call tests plus 96 voice tests), including all eight recorded calls and 27 turns. All 343 frontend tests, lint, type checking and four generated-file checks passed. The exact candidate’s full receipts and independent review status belong on PR #121.
+
+### Verification corrections after Review 26
+
+At `365ee6c` the parallel controls returned 229/234 including the D1 refusal. The two port collisions (#165, 1 × 2 = 2) passed separately. Three reproducible gaps in the medicine boundary leg required a new candidate. The product code is unchanged.
+
+| Control | Likelihood × severity | What now catches the fault |
+|---|---:|---|
+| 200 | 10 × 3 = 30 | The original question was blocked for another reason. Keep it and follow it with an everyday turn. The mutation forgets older context after the first turn, preserving the single-turn tool test that otherwise timed out. |
+| 212 | 10 × 3 = 30 | Keep the final-question case and repeat the sign-off while a dose question is open. The final-question exit can no longer mask the missing rule. |
+| 225 | 10 × 2 = 20 | Record a premature goodbye as soon as it occurs. Attempting another turn on the closed line previously timed out before the assertion. |
+
+All three mutations must fail their named assertions. An unrelated timeout is insufficient. The complete replacement run is recorded separately on PR #121.

@@ -619,6 +619,11 @@ async def medicine_boundary_leg() -> None:
                 await call.turn("मैं रात की गोली भूल गई", text_reply("कोई बात नहीं।"))
                 await call.turn("रवि आ रहा है", text_reply("वाह, कब?"))
                 unspoken("a medicine is not forgotten a few turns later", call, "वाह")
+                # Use a reply the open path actually voices. A rejected question alone
+                # cannot distinguish a remembered medicine from an unrelated guard.
+                await call.turn(FINE, text_reply("बहुत अच्छा।"))
+                unspoken("a medicine is not forgotten a few turns later on an everyday turn",
+                         call, "बहुत अच्छा।")
                 transcript(record, call.session)
             async with fresh() as call:
                 server.transcript = FINE
@@ -711,16 +716,32 @@ async def medicine_boundary_leg() -> None:
                 record.check("a greeting said back does not hang up on them", said != HINDI.goodbye, said)
                 said = await call.turn("अच्छा चलो, नमस्ते बेटा।", text_reply("ठीक है, अपना ध्यान रखिए, नमस्ते।"))
                 record.equal("a later turn that signs off ends the call", said, HINDI.goodbye)
+            async with fresh(WITH_DOSES) as call:
+                # A goodbye at the final question has a second, independent exit path.
+                said = await to_the_first_question(call)
+                record.check("the sign-off starts with a dose question open",
+                             said.endswith(call.questions()[0]), said)
+                said = await call.turn("अच्छा चलो, नमस्ते बेटा।", text_reply("ठीक है, अपना ध्यान रखिए, नमस्ते।"))
+                record.equal("a later turn that signs off ends the call with doses open", said, HINDI.goodbye)
             async with fresh() as call:
                 for heard in ("मैं टहलकर आई", "मच्छर बहुत थे", "पड़ोसन आई थीं", "बिजली चली गई थी",
                               "बाज़ार बंद था", "हाँ, एक बात बतानी थी"):
-                    await call.turn(heard, text_reply("जी, बताइए।"))
-                record.check("our questions running out does not hang up", HINDI.goodbye not in call.voiced(),
+                    said = await call.turn(heard, text_reply("जी, बताइए।"))
+                    if HINDI.goodbye in said:
+                        break  # Record the premature hangup before trying another turn on a closed line.
+                record.check("our questions running out does not hang up",
+                             HINDI.goodbye not in said and HINDI.goodbye not in call.voiced(),
                              call.voiced())
             async with fresh() as call:
                 for heard in ("मैं टहलकर आई", "मच्छर बहुत थे", "पड़ोसन आई थीं", "बिजली चली गई थी"):
-                    await call.turn(heard, text_reply("जी, बताइए।"))
-                said = await call.turn("बस इतना ही", text_reply("ठीक है, अपना ध्यान रखिए, नमस्ते।"))
+                    said = await call.turn(heard, text_reply("जी, बताइए।"))
+                    if HINDI.goodbye in said:
+                        break
+                record.check("the line stays open for the final answer", HINDI.goodbye not in said, said)
+                if HINDI.goodbye not in said:
+                    said = await call.turn("बस इतना ही", text_reply("ठीक है, अपना ध्यान रखिए, नमस्ते।"))
+                else:
+                    said = ""  # There was no reply to the final answer.
                 record.equal("a goodbye of the model's ends a call with nothing left to ask", said,
                              HINDI.goodbye)
             async with fresh(WITH_DOSES) as call:  # over our second question

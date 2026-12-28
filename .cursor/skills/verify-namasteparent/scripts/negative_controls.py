@@ -668,7 +668,7 @@ CONTROLS = [
     # The medicine boundary: what a parent hears once a medicine comes up is ours.
     ("a medicine is forgotten a few turns later", "voice-medicine-boundary", f"{BACKEND}/voice/bounded.py",
      "if came_up or any(signal(words, medicines) for _, words in _lines(transcript)):",
-     "if any(signal(words, medicines) for _, words in _lines(transcript)[-2:]):",
+     "if (came_up and len(turns(transcript)) <= 1) or any(signal(words, medicines) for _, words in _lines(transcript)[-2:]):",
      "a medicine is not forgotten a few turns later"),
     ("a medicine the model names does not close the door", "voice-medicine-boundary",
      f"{BACKEND}/voice/spoken_guard.py", "        if bounded.signal(sentence, self._medicines()):",
