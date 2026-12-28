@@ -675,3 +675,33 @@ it("R29 distinguishes shared reporting from independent events on the dashboard"
     if (level === "medium") assert.notEqual(card.level, "clear", sentence);
   }
 });
+
+it("R30 distinguishes shared reporting from independent events on the dashboard", () => {
+  for (const [sentence, level] of [
+    ["She denied fever, and shortness of breath was reported to be worsening.", "high"],
+    ["She did not report fever or chest pain.", "none"],
+    ["She did not report chest pain or fever.", "none"],
+    ["She denied fever and shortness of breath was reported to be worsening. She did not report knee pain.", "high"],
+    ["Severe dizziness and fever were not reported.", "none"],
+    ["She denied fever and chest pain was reported to be worsening. Later she was unsure about trouble breathing.", "high"],
+    ["Shortness of breath and fever were not reported.", "none"],
+    ["She did not report fever or trouble breathing.", "none"],
+    ["No chest pain or fever was reported.", "none"],
+    ["Fever and shortness of breath were not reported.", "none"],
+    ["No fever or trouble breathing was reported.", "none"],
+    ["No chest pain or fever was reported. She had knee pain.", "medium"],
+    ["She had knee pain, but no chest pain or fever was reported.", "medium"],
+    ["No fever or chest pain was reported.", "none"],
+    ["She did not report trouble breathing or fever.", "none"],
+    ["Shortness of breath, dizziness, and fever were not reported.", "none"],
+    ["She denied fever and chest pain was reported to have worsened.", "high"],
+    ["She denied fever and trouble breathing was reported to be unclear.", "medium"],
+    ["She denied fever and trouble breathing was reported overnight.", "none"],
+    ["Shortness of breath and fever were reported.", "high"],
+    ["She did not report fever but shortness of breath continued.", "high"],
+  ] as const) {
+    const card = brief(input([call(0, { concerns: [sentence] })]));
+    assert.equal(card.reasons.some(reason => reason.kind === "urgent"), level === "high", sentence);
+    if (level === "medium") assert.notEqual(card.level, "clear", sentence);
+  }
+});

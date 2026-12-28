@@ -943,3 +943,44 @@ async def test_r29_reporting_scope(backend, add_parent, add_log, llm, sentence, 
         warning = call_notes.URGENT if level == "high" else call_notes.FOLLOW_UP
         assert warning in saved and warning in log["summary"]
         assert row["coverage_report"]["risk_level"] == level and row["vitality_score"] < 100
+
+
+@pytest.mark.parametrize("sentence,level", [
+    ("She denied fever, and shortness of breath was reported to be worsening.", "high"),
+    ("She did not report fever or chest pain.", "none"),
+    ("She did not report chest pain or fever.", "none"),
+    ("She denied fever and shortness of breath was reported to be worsening. She did not report knee pain.", "high"),
+    ("Severe dizziness and fever were not reported.", "none"),
+    ("She denied fever and chest pain was reported to be worsening. Later she was unsure about trouble breathing.", "high"),
+    ("Shortness of breath and fever were not reported.", "none"),
+    ("She did not report fever or trouble breathing.", "none"),
+    ("No chest pain or fever was reported.", "none"),
+    ("Fever and shortness of breath were not reported.", "none"),
+    ("No fever or trouble breathing was reported.", "none"),
+    ("No chest pain or fever was reported. She had knee pain.", "medium"),
+    ("She had knee pain, but no chest pain or fever was reported.", "medium"),
+    ("No fever or chest pain was reported.", "none"),
+    ("She did not report trouble breathing or fever.", "none"),
+    ("Shortness of breath, dizziness, and fever were not reported.", "none"),
+    ("She denied fever and chest pain was reported to have worsened.", "high"),
+    ("She denied fever and trouble breathing was reported to be unclear.", "medium"),
+    ("She denied fever and trouble breathing was reported overnight.", "none"),
+    ("Shortness of breath and fever were reported.", "high"),
+    ("She did not report fever but shortness of breath continued.", "high"),
+])
+async def test_r30_reporting_scope(backend, add_parent, add_log, llm, sentence, level):
+    parent = add_parent(takes_medications=True)
+    log = add_log(parent, status="in-progress")
+    llm.summary = sentence
+    await finalize(parent, log)
+    row, = backend.db.rows("parent_daily_metrics")
+    saved = log["extracted_data"]["concerns"]
+    assert saved == row["raw_report"]["concerns"]
+    assert not log["extracted_data"]["medicines_taken"]
+    if level == "none":
+        assert not saved and row["vitality_score"] == 100
+        assert call_notes.URGENT not in log["summary"]
+    else:
+        warning = call_notes.URGENT if level == "high" else call_notes.FOLLOW_UP
+        assert warning in saved and warning in log["summary"]
+        assert row["coverage_report"]["risk_level"] == level and row["vitality_score"] == 95

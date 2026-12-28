@@ -426,20 +426,24 @@ const URGENT = new RegExp(
 const DENIED = /(?:\b(?:no|not|never|without|den(?:y|ies|ied))|n't)(?: (?:any|a|more|further|new|recent|history of|signs? of|complaints? of))* $/i;
 
 // The backend image ships these same expressions. The two builds are checked together.
-const LIST_START = /\b(?:no|without|den(?:y|ies|ied))\s+/i;
+const LIST_START = /\b(?:no|without|den(?:y|ies|ied))\s+|(?:\b(?:not|never)|n't)\s+(?:report|mention|note)(?:\s+any)?\s+/i;
 const JOIN = /(?:,\s*(?:(?:and|or|nor)\s+)?|\s+(?:or|nor|and)\s+)/i;
 const NOUN = /^(?!(?:appetite|relief)\b)(?:(?!(?:but|yet|then|however|reported|reports|developed|had|has|and|or|nor)\b)[\w-]+(?:\s+|$)){1,4}$/i;
 const EVENT = /^(?:collapsed|fell|fainted|slipped|passed out|blacked out)\b/i;
 const UNCERTAIN = /\b(?:unsure|uncertain|unclear|possible|possibly|maybe|might)(?:\s+(?!(?:but|then|and|yet)\b)[\w-]+){0,5}\s+$/i;
 const NEGATIVE_REPORT = /(?:\b(?:not|never)|n't)\s+(?:report|mention|note)(?:\s+any)?\s+$/i;
 const AUXILIARY = /^(?:is|are|was|were|has|have|had|been|being|getting|still|now|already|recently|suddenly|not|never)$/i;
-const REPORTING = /^(?:reported|noted|mentioned|documented|described)$/i;
+const ACTIVE_DENIAL = /(?:\b(?:not|never)|n't)\s+(?:report|mention|note)(?:\s+any)?\s+/gi;
+const REPORT_FRAME = /\b(?:(?:is|are|was|were|has|have|had|been|being|still|now|already|recently|suddenly|not|never)\s+){0,6}(?:reported|noted|mentioned|documented|described)\b/ig;
+const BOUNDARY = /[.;:!?]|\b(?:but|yet|then|however)\b/i;
+const COMPLEMENT = /^\s+(?:to|as)\s+(?:(?:be|have|been|getting)\s+){0,3}([\w-]+)/i;
 const CHANGE = /^(?:continue[ds]?|continuing|persist(?:s|ed|ing)?|worsen(?:s|ed|ing)?|worse|hurt[s]?|began|started|developed|returned|increased|severe|present|ongoing)$/i;
 const UNCLEAR = /\b(?:unclear|uncertain|unsure|unknown|not|never|possibly|perhaps|maybe|might)\b/i;
 const LIST_END = /^\s*(?:$|[.,;:!?]|\b(?:or|nor|and|but|yet)\b)/i;
 export const urgencyRules = {
   negativeReport: NEGATIVE_REPORT.source, auxiliary: AUXILIARY.source,
-  reporting: REPORTING.source, change: CHANGE.source,
+  activeDenial: ACTIVE_DENIAL.source, reportFrame: REPORT_FRAME.source, boundary: BOUNDARY.source, complement: COMPLEMENT.source,
+  change: CHANGE.source,
   unclearClause: UNCLEAR.source, listEnd: LIST_END.source,
   urgent: URGENT.source, denied: DENIED.source, listStart: LIST_START.source,
   coordination: JOIN.source, nounGroup: NOUN.source, event: EVENT.source, uncertain: UNCERTAIN.source,
@@ -453,8 +457,51 @@ function inDeniedList(before: string): boolean {
     && groups.slice(0, -1).every(group => NOUN.test(group) && !EVENT.test(group));
 }
 
+const SYMPTOM = new RegExp(`^(?:${URGENT.source})$`, "i");
+
+// A shared reporting predicate governs the entire list, in either noun order.
+function reportScopes(text: string) {
+  const spans: { start: number; end: number; urgent: boolean }[] = [];
+  const noun = (group: string) => NOUN.test(group) && !EVENT.test(group) && !UNCLEAR.test(group)
+    && (SYMPTOM.test(group) || !group.split(/\s+/).some(word => CHANGE.test(word) || AUXILIARY.test(word)));
+  for (const denial of text.matchAll(ACTIVE_DENIAL)) {
+    const start = denial.index + denial[0].length;
+    const clause = text.slice(start, start + 256).split(BOUNDARY, 1)[0];
+    const groups = clause.trim().replace(/,+$/, "").split(JOIN);
+    if (groups.length <= 7 && groups.every(noun)) {
+      spans.push({ start, end: start + clause.length, urgent: false });
+    }
+  }
+  for (const frame of text.matchAll(REPORT_FRAME)) {
+    const prefix = text.slice(Math.max(0, frame.index - 256), frame.index).split(BOUNDARY).at(-1)!;
+    const subjects = prefix.split(LIST_START);
+    const subject = subjects[subjects.length - 1];
+    const nouns = subject.trim();
+    const groups = nouns.split(JOIN);
+    if (!nouns || groups.length > 7 || !groups.every(noun)) continue;
+    const negated = /\b(?:not|never)\b/i.test(frame[0]);
+    if (!negated && subjects.length === 1) continue;
+    const start = frame.index - subject.trimStart().length;
+    const end = start + nouns.length;
+    const tail = text.slice(frame.index + frame[0].length, frame.index + frame[0].length + 128).split(BOUNDARY, 1)[0];
+    const complement = COMPLEMENT.exec(tail);
+    if (complement) {
+      const last = end - groups[groups.length - 1].length;
+      spans.push({ start, end: last, urgent: false });
+      spans.push({ start: last, end, urgent: !negated && CHANGE.test(complement[1]) && !UNCLEAR.test(tail) });
+    } else {
+      spans.push({ start, end, urgent: false });
+    }
+  }
+  return spans;
+}
+
 export function isUrgent(worry: string): boolean {
+  const reports = reportScopes(worry);
   for (const found of worry.matchAll(URGENT)) {
+    const scoped = reports.find(({ start, end }) => start <= found.index && found.index < end);
+    if (scoped?.urgent) return true;
+    if (scoped) continue;
     const before = worry.slice(0, found.index);
     if (UNCERTAIN.test(before)) continue;
     if (DENIED.test(before) || NEGATIVE_REPORT.test(before)) continue;
@@ -467,12 +514,8 @@ export function isUrgent(worry: string): boolean {
       return true;
     }
     // Match the backend's distinction between a shared report and a new state.
-    const clause = tail.split(/[.;:!?]/, 1)[0].split(JOIN, 1)[0];
-    const words = clause.trim().toLowerCase().split(/\s+/);
-    const head = words.findIndex(word => !AUXILIARY.test(word));
-    const predicate = words[head] ?? "";
-    const negated = words.slice(0, head).some(word => word === "not" || word === "never");
-    if (REPORTING.test(predicate) && (coordinated || negated)) continue;
+    const clause = tail.split(BOUNDARY, 1)[0].split(JOIN, 1)[0];
+    const predicate = clause.trim().split(/\s+/).find(word => !AUXILIARY.test(word)) ?? "";
     if (!coordinated || (CHANGE.test(predicate) && !UNCLEAR.test(clause))) return true;
   }
   return false;

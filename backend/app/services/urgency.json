@@ -5,11 +5,14 @@
   "uncertain": "\\b(?:unsure|uncertain|unclear|possible|possibly|maybe|might)(?:\\s+(?!(?:but|then|and|yet)\\b)[\\w-]+){0,5}\\s+$",
   "coordination": "(?:,\\s*(?:(?:and|or|nor)\\s+)?|\\s+(?:or|nor|and)\\s+)",
   "nounGroup": "^(?!(?:appetite|relief)\\b)(?:(?!(?:but|yet|then|however|reported|reports|developed|had|has|and|or|nor)\\b)[\\w-]+(?:\\s+|$)){1,4}$",
-  "listStart": "\\b(?:no|without|den(?:y|ies|ied))\\s+",
+  "listStart": "\\b(?:no|without|den(?:y|ies|ied))\\s+|(?:\\b(?:not|never)|n't)\\s+(?:report|mention|note)(?:\\s+any)?\\s+",
   "unclearClause": "\\b(?:unclear|uncertain|unsure|unknown|not|never|possibly|perhaps|maybe|might)\\b",
   "listEnd": "^\\s*(?:$|[.,;:!?]|\\b(?:or|nor|and|but|yet)\\b)",
   "negativeReport": "(?:\\b(?:not|never)|n't)\\s+(?:report|mention|note)(?:\\s+any)?\\s+$",
   "auxiliary": "^(?:is|are|was|were|has|have|had|been|being|getting|still|now|already|recently|suddenly|not|never)$",
-  "reporting": "^(?:reported|noted|mentioned|documented|described)$",
-  "change": "^(?:continue[ds]?|continuing|persist(?:s|ed|ing)?|worsen(?:s|ed|ing)?|worse|hurt[s]?|began|started|developed|returned|increased|severe|present|ongoing)$"
+  "change": "^(?:continue[ds]?|continuing|persist(?:s|ed|ing)?|worsen(?:s|ed|ing)?|worse|hurt[s]?|began|started|developed|returned|increased|severe|present|ongoing)$",
+  "reportFrame": "\\b(?:(?:is|are|was|were|has|have|had|been|being|still|now|already|recently|suddenly|not|never)\\s+){0,6}(?:reported|noted|mentioned|documented|described)\\b",
+  "boundary": "[.;:!?]|\\b(?:but|yet|then|however)\\b",
+  "complement": "^\\s+(?:to|as)\\s+(?:(?:be|have|been|getting)\\s+){0,3}([\\w-]+)",
+  "activeDenial": "(?:\\b(?:not|never)|n't)\\s+(?:report|mention|note)(?:\\s+any)?\\s+"
 }

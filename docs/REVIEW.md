@@ -4172,3 +4172,15 @@ R29-1 scored 2 × 5 = 10. On `5e038510`, seven of thirteen new saved-note cases 
 A reporting verb can apply to the entire denied list. The rules inspect the predicate after auxiliaries, distinguish an independently asserted change from a shared report, and leave unclear relationships for human follow-up. The protected note excludes a denied report from its pain fallback while retaining concerns outside that span. This is bounded English parsing. It cannot establish a diagnosis or confirm ingestion.
 
 The two new fault checks per layer restore the prior reporting behavior and separately suppress affirmative changes. Both must fail on their corresponding fixtures. The previous head stopped after 80 successful named mutations. Its incomplete run does not count toward this candidate.
+
+## Review 30 — coordinated subjects and reporting scope
+
+The 21 new examples failed 11 saved-note cases per store on `400bd4f` and failed the dashboard check. Identical fixtures now pass on SQLite, the D1 stand-in and the dashboard.
+
+| Finding | Likelihood × severity | Resolution |
+|---|---:|---|
+| R30-1 | 1 × 9 = 9 | Check the state asserted after a reporting verb. Retain explicit worsening and keep an urgent finding even when another sentence is uncertain. An unclear state requests follow-up. |
+| R30-2 | 2 × 5 = 10 | Resolve active and passive reporting across the coordinated noun group before judging individual members. Exercise both orders, modifiers, commas and opposing clauses. |
+| R30-3 | 2 × 3 = 6 | Use the same denied spans in the protected-note fallback. The tests check the saved concerns, coverage and daily score, including unrelated knee pain before and after the denial. |
+
+The parser handles bounded English constructions. It can still misclassify unfamiliar syntax. Five additional fault checks restore the previous backend and dashboard logic, remove shared negative polarity on both layers and disable span filtering in the protected note. All earlier fixtures and controls remain in scope.
