@@ -708,7 +708,8 @@ def dose_answers(run, api):
             call = next_call(parent)
             context = call["context"]
             asked = [ask["question"] for ask in call["asks"] if (ask["name"], ask["dose"]) in yes]
-            assert len(asked) == len(yes), call["asks"]
+            record.check("the call has a question for each dose the parent says yes to",
+                         len(asked) == len(yes), str(call["asks"]))
             said = ["Assistant: dawai li?", "User: haan maine dawai le li hai"]
             for question in asked:
                 said += [f"Assistant: {question}", "User: हाँ"]

@@ -5,6 +5,7 @@ import base64
 import json
 import time
 import uuid
+from collections import deque
 from collections.abc import AsyncGenerator
 from urllib.parse import urlencode
 
@@ -44,7 +45,7 @@ from app.logger import logger
 from app.services.speech import TTS_URL
 from app.voice import spoken
 from app.voice.bounded import turns
-from app.voice.session import CallSession, HouseLine, SpokenTextTracker
+from app.voice.session import CallSession, HeardNothing, HouseLine, PlayedOut, SpokenTextTracker
 
 STT_URL = "wss://api.sarvam.ai/speech-to-text-realtime/ws"
 AUTH_HEADER = "api-subscription-key"
@@ -230,6 +231,8 @@ class SaarasRealtimeSTTService(STTService):
             if text:
                 kind = TranscriptionFrame if event.endswith("final") else InterimTranscriptionFrame
                 await self.push_frame(kind(text, self._user_id, time_now_iso8601()))
+            elif event.endswith("final"):
+                await self.push_frame(HeardNothing())
         elif event == "error":
             code = message.get("code")
             if code in self.FATAL_CODES:
@@ -287,6 +290,8 @@ class BulbulTTSService(TTSService):
         self._pinger: asyncio.Task | None = None
         self._unflushed = False  # text sent since the last flush
         self._pending = 0  # flushes still waiting for their completion event
+        self._texts: list[str] = []  # sent since the last flush
+        self._flushed: deque[list[str]] = deque()  # one entry for each flush still waiting
         self._heard_audio = False
 
     @property
@@ -323,6 +328,7 @@ class BulbulTTSService(TTSService):
             await self.start_ttfb_metrics()
             yield TTSStartedFrame()
         self._unflushed = True
+        self._texts.append(text)
         await _send_json(self._ws, {"type": "text", "data": {"text": text}})
         await self.start_tts_usage_metrics(text)
         yield None
@@ -331,6 +337,8 @@ class BulbulTTSService(TTSService):
         if self._unflushed:
             self._unflushed = False
             self._pending += 1
+            self._flushed.append(self._texts)
+            self._texts = []
             await _send_json(self._ws, {"type": "flush"})
 
     async def _handle_interruption(self, frame: InterruptionFrame, direction: FrameDirection):
@@ -376,7 +384,7 @@ class BulbulTTSService(TTSService):
         # This socket is finished, so the next sentence opens a new one.
         self._ws = None
         if self._busy:
-            self._unflushed, self._pending = False, 0
+            self._forget()  # what was not synthesised was not heard out
             await self.push_frame(TTSStoppedFrame())
         await ws.close()
 
@@ -389,6 +397,8 @@ class BulbulTTSService(TTSService):
             await self.push_frame(TTSAudioRawFrame(audio, self.sample_rate, 1))
         elif kind == "event" and data.get("event_type") == "final":
             self._pending = max(0, self._pending - 1)
+            if self._flushed and (texts := self._flushed.popleft()):
+                await self.push_frame(PlayedOut(" ".join(texts)))  # behind the last of its sound
             if not self._busy:
                 await self.push_frame(TTSStoppedFrame())
         elif kind == "error":
@@ -402,8 +412,13 @@ class BulbulTTSService(TTSService):
             await asyncio.sleep(self.PING_SECONDS)
             await _send_json(self._ws, {"type": "ping"})
 
-    async def _close(self) -> None:
+    def _forget(self) -> None:
         self._unflushed, self._pending = False, 0
+        self._texts = []
+        self._flushed.clear()
+
+    async def _close(self) -> None:
+        self._forget()
         if self._reader:
             await self.cancel_task(self._reader)
             self._reader = None
@@ -460,6 +475,15 @@ class SarvamLLMService(SpokenTextTracker, OpenAILLMService):
     async def run_function_calls(self, function_calls):
         self._used_tools = True
         self.session.tools_called |= {c.function_name: c.arguments or {} for c in function_calls}
+        for call in function_calls:
+            if call.function_name == "report_health_metric":
+                told = call.arguments or {}
+                self.session.talk.noted(told.get("metric_type"), told.get("status"))
+        if any(c.function_name == "report_emergency" for c in function_calls):
+            # Said at once, by our line: the model is not asked again.
+            self.session.talk.emergency = True
+            self.session.talk.close(len(turns(self.session.transcript)))
+            self.session.fixed_reply = True
         if any(c.function_name == "report_health_metric" and (c.arguments or {}).get("metric_type") == "meds"
                for c in function_calls):
             # The model has filed a medicine, so one came up: the door closes on this reply.

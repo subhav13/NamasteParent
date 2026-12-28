@@ -178,8 +178,8 @@ class _Call:
                 session.parent_context,
                 "\n".join(session.transcript),
                 # Only what a closed yes to our own question shows: a Gemini call asks none.
-                verified=bounded.verified(session.transcript, talk.agenda or (),
-                                          spoken.for_parent(session.parent_context), talk.sent, talk.cut),
+                verified=bounded.verified(session.timeline, talk.agenda or (),
+                                          spoken.for_parent(session.parent_context)),
                 accepted_metrics=session.accepted_metrics,
                 dynamic_reschedule=session.dynamic_reschedule,
                 voicemail=session.voicemail,

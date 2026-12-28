@@ -7,15 +7,17 @@ from dataclasses import dataclass, field
 from piopiy.frames.frames import (
     BotStartedSpeakingFrame,
     BotStoppedSpeakingFrame,
+    DataFrame,
     Frame,
     LLMFullResponseStartFrame,
     LLMTextFrame,
     TranscriptionFrame,
     TTSTextFrame,
+    VADUserStartedSpeakingFrame,
 )
 from piopiy.processors.frame_processor import FrameDirection, FrameProcessor
 
-from app.voice.bounded import Talk
+from app.voice.bounded import BEGAN, NOTHING, PARENT, PLAYED, Talk
 from app.voice.heuristics import is_carrier_recording
 
 # A recording announces itself in its first few utterances.
@@ -28,6 +30,19 @@ async def _noop() -> None:
 
 class HouseLine(LLMTextFrame):
     """A line of ours that travels as the model's words do: a goodbye, a retry."""
+
+
+@dataclass
+class PlayedOut(DataFrame):
+    """Follows a reply's sound down the line, so it arrives only once all of it has been sent. An
+    interruption drops it with the sound."""
+
+    text: str = ""
+
+
+@dataclass
+class HeardNothing(DataFrame):
+    """A sound the parent made that had no words in it."""
 
 
 class SpeechState:
@@ -83,6 +98,9 @@ class CallSession:
     fixed_reply: bool = False  # our lines answer this turn, not the model's words
     tools_called: dict[str, dict] = field(default_factory=dict)  # by the reply being written
     talk: Talk = field(default_factory=Talk)  # what `bounded` remembers of the call
+    # What happened in the order it happened: `bounded.verified` reads it, so that a "yes" counts
+    # only for a question that had been heard out when the parent began to answer.
+    timeline: list[tuple[str, str]] = field(default_factory=list)
     # Wired up by the call lifecycle.
     hang_up: Callable[[], Awaitable[object]] = _noop
     stop: Callable[[], Awaitable[object]] = _noop
@@ -101,6 +119,7 @@ class CallSession:
         if self.voicemail:
             return False
         self.add_line("User", text)
+        self.timeline.append((PARENT, " ".join(text.split())))
         if len(self._heard) < VOICEMAIL_CHECK_UTTERANCES:
             self._heard.append(text)
             if is_carrier_recording(" ".join(self._heard)):
@@ -112,7 +131,8 @@ class CallSession:
 
 
 class UserTranscriptTap(FrameProcessor):
-    """Copies final user transcripts into the session, whichever way they travel."""
+    """Copies final user transcripts into the session, whichever way they travel, and notes when
+    the parent begins to speak."""
 
     def __init__(self, session: CallSession, **kwargs):
         super().__init__(**kwargs)
@@ -123,14 +143,20 @@ class UserTranscriptTap(FrameProcessor):
         if isinstance(frame, TranscriptionFrame) and frame.text.strip():
             if not await self._session.on_user_text(frame.text):
                 return
+        elif isinstance(frame, VADUserStartedSpeakingFrame):
+            self._session.timeline.append((BEGAN, ""))
+        elif isinstance(frame, HeardNothing):
+            self._session.timeline.append((NOTHING, ""))
         await self.push_frame(frame, direction)
 
 
 class BotSpeechTap(FrameProcessor):
-    """Sits after the audio output to see when playback starts and stops."""
+    """Sits after the audio output to see when playback starts and stops, and what was played to
+    its end."""
 
     def __init__(self, session: CallSession, **kwargs):
         super().__init__(**kwargs)
+        self._session = session
         self._speech = session.speech
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
@@ -139,6 +165,8 @@ class BotSpeechTap(FrameProcessor):
             self._speech.mark_started()
         elif isinstance(frame, BotStoppedSpeakingFrame):
             self._speech.mark_stopped()
+        elif isinstance(frame, PlayedOut):
+            self._session.timeline.append((PLAYED, frame.text))
         await self.push_frame(frame, direction)
 
 

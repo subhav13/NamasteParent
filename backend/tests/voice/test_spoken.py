@@ -123,5 +123,6 @@ def test_live_answers_are_asked_for_in_english():
         for tool in TOOLS.standard_tools
         for name, spec in tool.properties.items()
     }
-    for field in (("report_health_metric", "details"), ("schedule_busy_callback", "reason")):
+    for field in (("report_health_metric", "details"), ("schedule_busy_callback", "reason"),
+                  ("report_emergency", "reason")):
         assert "English" in described[field]

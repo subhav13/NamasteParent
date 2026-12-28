@@ -166,10 +166,13 @@ Six reviews of a sentence check built from phrase lists each found new ways past
 
 1. **Once a medicine comes up, nothing the model writes is spoken** again in that call, and nothing it writes can mark a dose taken. What is said is made only of our fixed lines, the family's confirmed medicine names and the family's confirmed questions. The model's text only chooses a line.
 2. **Before that, the model may answer only an everyday turn:** every word on a short list for the parent's language. Its sentences also pass the old check as strictly as it goes, and none with a word for taking, stopping or forgetting is said. Anything else gets a fixed line.
-3. **Our code asks each due dose,** in fixed words, at the parent's third turn at the latest. A dose is **taken** only after a closed yes to that question, heard out. Everything else is not known, or bad news the model filed.
+3. **Our code asks each due dose,** in fixed words, at the parent's third turn at the latest. A dose is **taken** only after a closed yes to that question, begun after the question had finished playing, with our next reply heard out. Everything else is not known, or bad news the model filed.
 4. **Gemini Live is off** unless `ALLOW_UNCHECKED_VOICE` is set.
 
-It costs warmth: after a medicine comes up Asha sounds scripted. The README says so. Open talk about medicines is left out of this preview on purpose. Deleting the phrase rules is left for later: they are a sound second layer, and their 194 known gaps are kept as strict expected failures (`backend/tests/fixtures/phrase_rule_gaps.json`).
+5. **The call ends** on the model's `end_call`, a parting at the close of a turn, or a "no" to "anything else?". Running out of questions does not end it.
+6. **An emergency** the model sees, in its reply or through `report_emergency`, gets our 112 line, and nothing is asked after it.
+
+It costs warmth: Asha sounds scripted, most of all after a medicine comes up. In the demo's recorded calls, played again, no reply of the model's would be spoken whole (`tests/voice/test_demo_replay.py`). The README says so. Open talk about medicines is left out of this preview on purpose. Deleting the phrase rules is left for later: they are a sound second layer, and their 194 known gaps are kept as strict expected failures (`backend/tests/fixtures/phrase_rule_gaps.json`).
 
 ### PR 5: `feat/m5-this-week`
 

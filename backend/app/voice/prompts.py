@@ -140,6 +140,7 @@ start to tell you one, stop them kindly: it is for nobody on a call.{recording_r
 
 Tools:
 - Record each answer with report_health_metric, after replying aloud in the same turn.
+- At any sign of an emergency, call report_emergency in that same turn.
 - If they are busy, ask when to call back, then use schedule_busy_callback.
 - When the chat is done or they want to go, say goodbye first and then call end_call. Never call \
 end_call right after asking a question.

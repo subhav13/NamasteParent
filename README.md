@@ -237,14 +237,17 @@ handwriting font was read without a mistake, which says little about a real one.
 - **Asha does not discuss medicines.** She asks about each confirmed dose in fixed words and passes the answer to
   you. Once a medicine comes up in a call, nothing the language model writes is spoken again in that call: only
   lines we wrote, your confirmed medicine names and your confirmed questions. Asked anything about a dose, she
-  says she cannot advise and to ask a doctor or pharmacist. An emergency the model recognises gets a fixed line to
-  call 112.
-- Before that she chats freely, but only in reply to words on a short everyday list, and only with sentences that
-  pass a second check for dose advice and amounts, with no word for taking, stopping or forgetting. To anything
-  else she answers with a fixed line and, where it is time, the next question.
-- A dose shows as **taken** only after a plain yes to the question about that dose. "I'll take it now", "I think
-  so" and silence show as **not known**: ask them. Nothing the model writes can mark a dose taken, and the note's
-  summary leaves medicines out unless every dose asked about was answered that way.
+  says she cannot advise and to ask a doctor or pharmacist. When the model recognises an emergency, by its reply
+  or by a tool it calls, the parent hears a fixed line to call 112 and is asked nothing more.
+- **This is a check-in, not open conversation.** Before a medicine comes up, the model's own words are spoken only
+  in reply to words on a short everyday list, and only if they pass a second check for dose advice and amounts,
+  with no word for taking, stopping or forgetting. That list is narrow: replaying the demo's eight recorded calls,
+  none of the 27 replies would be spoken whole today. Mostly she answers with a fixed line and, where it is time,
+  her next question.
+- A dose shows as **taken** only after a plain yes to the question about that dose, begun after the question had
+  finished playing. "I'll take it now", "I think so" and silence show as **not known**: ask them. Nothing the model
+  writes can mark a dose taken. Unless every dose asked about was answered that way, a note's summary that speaks
+  of a medicine or of taking something is replaced by a plain line.
 - A dose the parent says they forgot counts as missed on the chart, in the score and in the family's headline.
 - A day counts as taken only when every dose that was due has that answer. One nobody answered for stays "not
   known": the family's card names it, and the next day's call asks about it once more. An answer counts on the day
@@ -444,12 +447,12 @@ CI runs all of this on every pull request.
 - This is a preview, and open conversation about medicines is left out on purpose. We could not prove it safe in
   ten languages: six reviews of a check built from phrase lists each found new ways past it. That check remains
   as a second layer.
-- The price is warmth. After the medicine questions Asha sounds scripted, and a parent who mentions a tablet early
-  gets a short questionnaire. If a parent uses many words we have not listed, or another language than the one you
-  set, most replies are fixed lines.
+- The price is warmth. Asha sounds scripted: in the recorded calls, played again, she does so from the first turn.
+  A parent who mentions a tablet early gets a short questionnaire.
 - The everyday lists and the fixed lines in the Indian languages were written by us and have not been checked by
   native speakers. A sentence made only of everyday words can still be about a medicine, and speech recognition
-  can mistake one word for another. A "yes" heard wrongly would count as taken.
+  can mistake one word for another. A "yes" heard wrongly would count as taken. When a question finished playing is
+  measured at our end of the line, not at the parent's ear.
 - Asha is not an emergency service. She gives the 112 line when the model recognises an emergency, and it may not.
 - The demo's calls were recorded before these rules and their words are as spoken then: today, once a medicine
   came up, none of the model's replies in them would be spoken. In one, Asha asks about lunch at half past ten,

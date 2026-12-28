@@ -135,21 +135,35 @@ def _known_health(parent: dict) -> str:
     return " ".join(filter(None, known))
 
 
-def _summary_shown(summary: str, parent: dict, called_at, verified: Collection[doses.Dose]) -> str:
-    """A note's summary is free text, and can say a dose was taken that nothing shows was. Unless
-    every dose the call was about is verified, a sentence of it that names a medicine is dropped."""
+# A note is written in English, so the words that say something was taken are few.
+_SAYS_TAKEN = re.compile(r"\b(took|taken|takes?|taking|swallow\w*|doses?|prescri\w*)\b", re.IGNORECASE)
+_DESCRIPTIVE = ("mood", "sleep", "hydration_activity", "fluid_intake_mentioned", "social_isolation_check")
+
+
+def _medicines_left_out(
+    report: HealthReport, parent: dict, called_at, verified: Collection[doses.Dose]
+) -> HealthReport:
+    """A note's free text can say a dose was taken that nothing shows was. Unless every dose the
+    call was about is verified, free text that speaks of a medicine or of taking something is not
+    shown: the whole summary, since "she took it" leans on the sentence before it. The worries
+    stay, whatever they say."""
     confirmed = parent.get("reminders") or []
     _, asked = doses.to_call(confirmed, called_at, parent.get("doses_asked") or [])
-    if asked and set(asked) <= set(verified):
-        return summary
-    if not asked and not call_plan.takes_medicines(parent):
-        return summary
+    if set(asked) <= set(verified) if asked else not call_plan.takes_medicines(parent):
+        return report
     names = [r["title"] for r in confirmed if r.get("kind") == "medicine"]
-    kept = [part for part in re.split(r"(?<=[.!?])\s+", summary.strip()) if not signal(part, names)]
-    return " ".join(kept) or (
-        f"Asha spoke with {parent.get('name') or 'your parent'}. "
-        "What is known of the medicines is shown below."
-    )
+
+    def speaks_of_it(text: str | None) -> bool:
+        return bool(text) and bool(signal(text, names) or _SAYS_TAKEN.search(text))
+
+    changes = {
+        field: HealthReport.model_fields[field].default
+        for field in _DESCRIPTIVE if speaks_of_it(getattr(report, field))
+    }
+    if speaks_of_it(report.summary):
+        changes["summary"] = (f"Asha spoke with {parent.get('name') or 'your parent'}. "
+                              "What is known of the medicines is shown below.")
+    return report.model_copy(update=changes)
 
 
 async def _save_completed(
@@ -178,8 +192,9 @@ async def _save_completed(
 
     local = to_local(called_at, parent.get("timezone"))
     report = call_plan.settle(report, local, parent, verified=verified)
-    report.summary = (
-        _summary_shown(report.summary, parent, local, verified) if summarised and report.summary else NO_SUMMARY)
+    if not (summarised and report.summary):
+        report.summary = NO_SUMMARY
+    report = _medicines_left_out(report, parent, local, verified)
     report.vitality_score = vitality_score(report) if summarised else None
     refused = getattr(report, "explicit_recording_refusal", False)
 

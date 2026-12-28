@@ -896,13 +896,13 @@ async def finalize(
     call_id: str = Body(...), parent: dict = Body(...), transcript: str = Body(...)
 ) -> dict:
     """End a call as the voice agent does once the line is closed, without waiting for it."""
-    lines = transcript.split("\n")
     verified = []
     if parent.get("reminders"):  # only a loaded context has doses to have asked about
-        # Every line of hers was sent by us and heard out.
-        said = [line.removeprefix("Assistant: ") for line in lines if line.startswith("Assistant: ")]
-        verified = bounded.verified(lines, bounded.agenda(parent, bounded.local_now(parent)),
-                                    spoken.for_parent(parent), said, ())
+        # Each line of hers was heard out before the parent began to answer it.
+        timeline = [(bounded.PLAYED if role == "Assistant" else bounded.PARENT, words)
+                    for role, _, words in (line.partition(": ") for line in transcript.split("\n"))]
+        verified = bounded.verified(timeline, bounded.agenda(parent, bounded.local_now(parent)),
+                                    spoken.for_parent(parent))
     task = asyncio.create_task(
         post_call.finalize_call(
             call_id, parent, transcript,

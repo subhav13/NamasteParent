@@ -1,11 +1,12 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
 from sqlite_db import db_error
 
 from app import database
-from app.services import call_workers, memory_service, post_call, summarize
+from app.schemas import HealthReport
+from app.services import call_workers, doses, memory_service, post_call, summarize
 from app.services.llm_json import LLMUnavailable
 from app.services.summarize import ExtractedReport
 
@@ -371,3 +372,46 @@ def test_the_wait_ends_before_the_sweep_for_stuck_calls():
     ringing, one_slow_attempt = 90, 30
     longest = ringing + MAX_CALL_SECONDS + database.OUTAGE_PATIENCE_SECONDS + one_slow_attempt
     assert longest < call_workers.LIVE_STUCK_AFTER.total_seconds()
+
+
+MORNING_PARENT = {"name": "Sunita", "takes_medications": True, "reminders": [
+    {"kind": "medicine", "title": "Telma", "slots": ["after_breakfast"], "starts_on": "2026-01-01",
+     "ends_on": None}]}
+NOON = datetime(2027, 1, 4, 12, 0)
+NEUTRAL = "Asha spoke with Sunita. What is known of the medicines is shown below."
+
+
+def shown(verified=(), **written) -> HealthReport:
+    return post_call._medicines_left_out(HealthReport(**written), MORNING_PARENT, NOON, verified)
+
+
+@pytest.mark.parametrize("summary", [
+    "Sunita was asked about her Telma. She took it this morning after breakfast.",
+    "She slept well. She took it this morning after breakfast.",
+    "She had poha and took everything on time.",
+    "Her morning dose is done and she is cheerful.",
+    "She is having everything exactly as prescribed.",
+])
+def test_an_unproven_claim_of_taking_never_reaches_the_family(summary):
+    assert shown(summary=summary).summary == NEUTRAL
+
+
+def test_a_note_that_does_not_speak_of_medicines_is_left_as_written():
+    written = "Sunita had poha and slept well. Her grandson visited."
+    assert shown(summary=written, sleep="Slept well").model_dump(include={"summary", "sleep"}) == {
+        "summary": written, "sleep": "Slept well"}
+
+
+def test_the_free_text_beside_the_summary_is_held_to_the_same_and_the_worries_stay():
+    report = shown(summary="Sunita had poha.", hydration_activity="Took her Telma with water",
+                   social_isolation_check="Takes a walk alone", concerns=["Forgot her BP tablet"],
+                   mobility_issues=["knee pain"])
+    assert (report.hydration_activity, report.social_isolation_check) == ("Unknown", None)
+    assert report.concerns == ["Forgot her BP tablet"] and report.mobility_issues == ["knee pain"]
+
+
+def test_once_every_dose_asked_about_is_proven_the_note_is_shown_as_written():
+    _, asked = doses.to_call(MORNING_PARENT["reminders"], NOON, [])
+    assert asked
+    written = "She took her Telma this morning."
+    assert shown(verified=asked, summary=written).summary == written

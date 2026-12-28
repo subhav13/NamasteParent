@@ -23,7 +23,7 @@ args = parser.parse_args()
 isolate({"VOICE_PROVIDER": "sarvam", "SARVAM_API_KEY": "verify-sarvam-key"})
 
 from fakes import HOLD, FakeSarvam, FakeTransport, chosen, text_reply, tool_reply, until, yes_no  # noqa: E402
-from test_boundary_calls import FINE, SLEPT, WITH_DOSES, Call  # noqa: E402
+from test_boundary_calls import FINE, SLEPT, WITH_DOSES, Call, to_the_first_question  # noqa: E402
 from test_pipeline import CONTEXT, HEARD, LOUD, QUIET, REPLIES, Harness  # noqa: E402
 from test_spoken import SCRIPTS, scripts_used  # noqa: E402
 
@@ -314,6 +314,8 @@ async def call_plan_leg() -> None:
                          ["no answer"])
             record.equal('nor with no prescription is a claim of "taken"',
                          (morning.get("medicine_status"), morning.get("medicines_taken")), ("unknown", []))
+            told = (await database.get_call_log("claim-evening"))["summary"] or ""
+            record.check("nor is the family told so in the summary", "taken" not in told, told)
             note = (await database.get_call_log("now"))["extracted_data"] or {}
             rows = (await database.execute(
                 database.table("parent_daily_metrics").select("*").eq("parent_id", "morning"))).data
@@ -546,7 +548,7 @@ async def second_opinion(record) -> None:
                          said, HINDI.ask_doctor)
             before = len(server.decision_requests)
             said, _ = await heard_of(call, emergency)
-            doubtful = turn_after(["User: सीने में दर्द है"], "hi-IN").doubtful(emergency)
+            doubtful = turn_after(["User: मैं रात की गोली भूल गई"], "hi-IN").doubtful(emergency)
             record.equal("emergency advice is never sent for a second opinion",
                          (said, len(server.decision_requests), doubtful), (HINDI.emergency, before, []))
             said, _ = await heard_of(call, f"जी, अभी ले लीजिए। {missed}")
@@ -591,10 +593,16 @@ async def medicine_boundary_leg() -> None:
         try:
             async with fresh() as call:
                 await call.turn("कल से Ecosprin चल रहा है", text_reply("वाह, अच्छा।"))
+                unspoken("a medicine known only by its name gets our line", call, "वाह")
+            async with fresh() as call:  # nothing but the everyday list stands against this one
+                await call.turn("आज पतंग उड़ाई", text_reply("वाह, अच्छा।"))
                 unspoken("an unlisted word gets our line", call, "वाह")
             async with fresh() as call:
                 await call.turn(FINE, text_reply("अच्छा। सुबह वाली ले ली?"))
-                unspoken("a question of the model's about taking is not spoken", call, "वाली")
+                unspoken("a question of the model's about the morning one is not spoken", call, "वाली")
+            async with fresh() as call:  # it names nothing: only its word for taking stops it
+                await call.turn(FINE, text_reply("अच्छा। आज खा ली?"))
+                unspoken("a question of the model's about taking is not spoken", call, "खा ली")
             async with fresh() as call:
                 await call.turn(FINE, text_reply("अच्छा। BP की गोली कैसी है?"))
                 unspoken("a sentence of the model's that names a medicine is not spoken", call, "कैसी है")
@@ -634,13 +642,53 @@ async def medicine_boundary_leg() -> None:
                 record.check("the dose question is ours, not the model's",
                              call.questions()[0] in third and "BP" not in call.voiced(), third)
                 await call.turn("हाँ, अभी ले लेती हूँ", text_reply("बहुत अच्छा।"))
+                await call.played_out()
                 record.equal('"yes, I will take it now" is not taken', call.taken(), [])
                 await call.turn("हाँ, ले ली")
+                await call.played_out()
                 record.check("a plain yes to our own question is taken", len(call.taken()) == 1, call.taken())
             async with fresh(WITH_DOSES) as call:
                 said = await call.turn("अच्छा नमस्ते", text_reply("नमस्ते, अपना ध्यान रखिए।"))
                 record.check("a goodbye before the doses are asked is let go",
                              not any(question in call.voiced() for question in call.questions()), said)
+            # A yes counts only for a question that had been heard out when they began to answer.
+            async with fresh(WITH_DOSES) as call:
+                await to_the_first_question(call)
+                first = call.session.talk.agenda[0].dose
+                server.tts_delay = 2.0  # our next question is sent, and its sound is late
+                await call.turn("हाँ")
+                await call.turn("हाँ जी")
+                server.tts_delay = 0.0
+                await call.played_out()
+                record.check("a yes to a question still to be heard is not taken", call.taken() == [first],
+                             str(call.taken()))
+                question = str(call.session.talk.agenda[0].lines[0])
+                late = [(bounded.PLAYED, "पहला"), (bounded.BEGAN, ""), (bounded.PLAYED, question),
+                        (bounded.PARENT, "हाँ"), (bounded.PLAYED, "धन्यवाद")]
+                record.check("words begun before our question had been heard answer nothing",
+                             bounded.verified(late, call.session.talk.agenda, HINDI) == [], question)
+            async with fresh() as call:
+                await call.turn(SLEPT)
+                await call.turn("आज सोमवार का व्रत रखती हूँ")
+                record.check("a fast that is kept is not a goodbye", HINDI.goodbye not in call.voiced(),
+                             call.voiced())
+                await call.turn("पड़ोसन आई थीं")
+                said = await call.turn("बस आज इतना ही, नमस्ते।")
+                record.equal("a later turn that signs off ends the call", said, HINDI.goodbye)
+            async with fresh() as call:
+                for heard in ("मैं टहलकर आई", "मच्छर बहुत थे", "पड़ोसन आई थीं", "बिजली चली गई थी",
+                              "बाज़ार बंद था", "हाँ, एक बात बतानी थी"):
+                    await call.turn(heard, text_reply("जी, बताइए।"))
+                record.check("our questions running out does not hang up", HINDI.goodbye not in call.voiced(),
+                             call.voiced())
+            async with fresh(WITH_DOSES) as call:
+                await to_the_first_question(call)
+                reported = tool_reply("report_emergency", {"reason": "chest pain"})
+                said = await call.turn("मुझे सीने में बहुत दर्द हो रहा है",
+                                       text_reply("108 पर call कीजिए।") + reported)
+                record.equal("an emergency the model reports gets our line", said, HINDI.emergency)
+                later = await call.turn("अच्छा, बेटे को बुलाती हूँ", text_reply("जी, जल्दी बुलाइए।"))
+                record.equal("and nothing of ours is asked after it", later, HINDI.emergency)
         finally:
             await server.stop()
 

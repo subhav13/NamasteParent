@@ -1,4 +1,4 @@
-"""The three check-in tools: schemas and provider independent handlers."""
+"""The check-in tools: schemas and provider independent handlers."""
 
 from datetime import UTC, datetime, timedelta
 
@@ -49,6 +49,15 @@ TOOLS = ToolsSchema(
                 "reason": {"type": "string", "description": "Why, written in English."},
             },
             required=["delay_minutes", "reason"],
+        ),
+        FunctionSchema(
+            name="report_emergency",
+            description=(
+                "Call this at once if they may need help now: chest pain, trouble breathing, a "
+                "fall, sudden weakness or thoughts of self harm. The app then tells them to call 112."
+            ),
+            properties={"reason": {"type": "string", "description": "What they said, written in English."}},
+            required=["reason"],
         ),
         FunctionSchema(
             name="end_call",
@@ -137,6 +146,10 @@ def register_tools(llm, session: CallSession) -> None:
         # A refusal must be voiced even if the model already promised to call back.
         await record(params, result, needs_reply=not result["scheduled"] or not spoke(params))
 
+    async def report_emergency(params: FunctionCallParams) -> None:
+        session.talk.emergency = True
+        await record(params, {"noted": True}, needs_reply=not spoke(params))
+
     async def end_call(params: FunctionCallParams) -> None:
         if session.fixed_reply:
             # The guard says goodbye, or a fixed line that must be heard first, and hangs up.
@@ -181,4 +194,5 @@ def register_tools(llm, session: CallSession) -> None:
     llm.register_function(
         "schedule_busy_callback", schedule_busy_callback, cancel_on_interruption=False
     )
+    llm.register_function("report_emergency", report_emergency, cancel_on_interruption=False)
     llm.register_function("end_call", end_call)

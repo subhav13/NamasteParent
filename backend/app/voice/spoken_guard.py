@@ -799,9 +799,6 @@ class SpokenGuard(FrameProcessor):
             elif isinstance(frame, LLMFullResponseEndFrame):
                 await self._finish()
         if isinstance(frame, InterruptionFrame):
-            speech = self._session.speech
-            if self._session.talk.sent and (speech.started.is_set() or not speech.stopped.is_set()):
-                self._session.talk.cut.add(len(self._session.talk.sent) - 1)
             await self._splitter.handle_interruption()
         await self.push_frame(frame, direction)
 
@@ -855,7 +852,9 @@ class SpokenGuard(FrameProcessor):
         if rest and self._open:
             await self._consider(rest.text)
         talk = self._session.talk
-        if not (self._ours or self._silent):
+        # A call for help that has not had its line yet is answered, whatever else was said.
+        urgent = talk.emergency and talk.lead != "emergency"
+        if urgent or not (self._ours or self._silent):
             standing = self._standing()
             whole = standing is bounded.Standing.OPEN and self._open and not self._stopped
             # A reply of tool calls alone is asked for again, with their results.
@@ -864,14 +863,15 @@ class SpokenGuard(FrameProcessor):
         if self._said:
             self._session.last_assistant_text = " ".join(self._said)
             self._session.reply_emptied = False
-            talk.sent.append(" ".join(self._said))
 
     async def _answer(self, *, behind: bool) -> None:
         """Our lines, after whatever of the model's was said."""
         session, talk = self._session, self._session.talk
         lines = spoken.for_parent(session.parent_context)
         tools = session.tools_called
-        emergency = self._emergency or calls_for_help(self._written, self._language())
+        # The model says so by tool, which needs no reading, or in words the rules know.
+        emergency = (self._emergency or "report_emergency" in tools
+                     or calls_for_help(self._written, self._language()))
         later = tools.get("schedule_busy_callback")
         choice = bounded.choose(
             talk, lines,

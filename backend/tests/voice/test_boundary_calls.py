@@ -3,10 +3,12 @@
 import asyncio
 
 import pytest
-from fakes import HOLD, text_reply, tool_reply, until
+from fakes import HOLD, REPLY_AUDIO, text_reply, tool_reply, until
 from test_pipeline import CONTEXT, HINDI, Harness, calls_in_one_turn
 
 from app.voice import bounded
+
+TWO_SECONDS = REPLY_AUDIO * 20
 
 # Everything about these calls is invented. Two medicines, due often enough that one is always due.
 MEDICINES = [
@@ -56,12 +58,16 @@ class Call:
         await asyncio.sleep(0.5)
         await until(lambda: self.session.speech.stopped.is_set())
 
+    async def played_out(self):
+        """Until what she said last has been played to its end."""
+        ends = lambda: [text for kind, text in self.session.timeline if kind == bounded.PLAYED]
+        await until(lambda: ends() and "".join(ends()[-1].split()) == "".join(self.hers()[-1].split()))
+
     def voiced(self) -> str:
         return " ".join(m["data"]["text"] for m in self.sarvam.tts_messages if m["type"] == "text")
 
     def taken(self):
-        talk = self.session.talk
-        return bounded.verified(self.session.transcript, talk.agenda, HINDI, talk.sent, talk.cut)
+        return bounded.verified(self.session.timeline, self.session.talk.agenda, HINDI)
 
     def questions(self) -> list[str]:
         return [str(item.lines[0]) for item in self.session.talk.agenda if item.dose]
@@ -127,12 +133,88 @@ async def test_a_reminder_call_asks_in_our_words_and_hears_a_closed_yes(sarvam):
         assert third.endswith(questions[0]) and "BP" not in call.voiced()
         heard = [await call.turn("हाँ, ले ली")]
         while not heard[-1].endswith(HINDI.goodbye):
-            heard.append(await call.turn("हाँ" if heard[-1] in questions else "नहीं बस"))
+            heard.append(await call.turn("हाँ" if heard[-1] in questions else "नहीं"))
             assert len(heard) < 30
         await until(lambda: call.harness.hung_up >= 1)
         assert any(HINDI.from_family in line for line in heard), "the family's question is asked by code"
         assert call.taken(), "a closed yes to our own question is taken"
         assert all(dose in {i.dose for i in call.session.talk.agenda} for dose in call.taken())
+
+
+async def to_the_first_question(call: Call) -> str:
+    for turn in (SLEPT, "पोहा और चाय", "पोती का फोन आया था"):
+        said = await call.turn(turn)
+    return said
+
+
+async def test_a_yes_to_a_question_whose_sound_is_still_to_come_is_not_taken(sarvam):
+    async with Call(sarvam, WITH_DOSES) as call:
+        await to_the_first_question(call)
+        first = call.session.talk.agenda[0].dose
+        sarvam.tts_delay = 2.0  # our next question is sent, and its sound is late
+        await call.turn("हाँ")
+        second = call.session.talk.pending
+        await call.turn("हाँ जी")  # still about the first: none of the second has played
+        await call.played_out()
+        assert call.taken() == [first], second
+
+
+async def test_a_yes_said_over_our_question_is_not_taken(sarvam):
+    async with Call(sarvam, WITH_DOSES) as call:
+        await to_the_first_question(call)
+        first = call.session.talk.agenda[0].dose
+        sarvam.reply_audio = TWO_SECONDS  # long enough to talk over
+        before = len(call.hers())
+        sarvam.transcript, sarvam.llm_replies = "हाँ", [text_reply("अच्छा।")]
+        await call.heard_her_out()
+        await call.harness.say()
+        await until(lambda: len(call.hers()) > before)
+        await until(lambda: not call.session.speech.stopped.is_set())  # the second question is playing
+        sarvam.llm_replies = [text_reply("अच्छा।")]
+        await call.harness.say()  # "हाँ", over it
+        await until(lambda: len(call.hers()) > before + 1)
+        sarvam.reply_audio = REPLY_AUDIO
+        await call.turn("रवि आ रहा है")
+        await call.played_out()
+        assert call.taken() == [first]
+
+
+async def test_a_call_for_help_said_by_tool_is_said_at_once_and_nothing_is_asked_after(sarvam):
+    async with Call(sarvam, WITH_DOSES) as call:
+        await to_the_first_question(call)
+        asked = len(sarvam.llm_requests)
+        said = await call.turn("मुझे सीने में बहुत दर्द हो रहा है",
+                               text_reply("108 पर call कीजिए।") + tool_reply("report_emergency", {"reason": "chest"}))
+        assert said == HINDI.emergency and len(sarvam.llm_requests) == asked + 1
+        for later in ("अच्छा, बेटे को बुलाती हूँ", "पता नहीं"):
+            assert await call.turn(later, text_reply("जी, जल्दी बुलाइए।")) == HINDI.emergency
+        assert call.harness.hung_up == 0 and "जल्दी" not in call.voiced()
+        assert await call.turn("अच्छा, रखती हूँ") == f"{HINDI.emergency} {HINDI.goodbye}"
+        await until(lambda: call.harness.hung_up >= 1)
+
+
+async def test_a_call_for_help_by_tool_alone_says_our_line(sarvam):
+    async with Call(sarvam) as call:
+        said = await call.turn(FINE, tool_reply("report_emergency", {"reason": "fell"}))
+        assert said == HINDI.emergency and len(sarvam.llm_requests) == 1
+
+
+async def test_running_out_of_questions_does_not_hang_up(sarvam):
+    async with Call(sarvam) as call:
+        for turn in ("मैं टहलकर आई", "मच्छर बहुत थे", "पड़ोसन आई थीं", "बिजली चली गई थी", "बाज़ार बंद था",
+                     "हाँ, एक बात बतानी थी"):
+            said = await call.turn(turn, text_reply("जी, बताइए।"))
+            assert said and HINDI.goodbye not in said
+        assert call.harness.hung_up == 0
+
+
+async def test_an_answer_the_model_wrote_down_is_not_asked_for_again(sarvam):
+    async with Call(sarvam) as call:
+        noted = ("report_health_metric", {"metric_type": "sleep", "status": "confirmed"})
+        await call.turn(SLEPT, text_reply("अच्छा।") + tool_reply(*noted))
+        for turn in ("मच्छर बहुत थे", "पड़ोसन आई थीं", "बाज़ार बंद था"):
+            await call.turn(turn)
+        assert HINDI.ask_sleep not in " ".join(call.hers())
 
 
 async def test_the_models_claim_that_it_was_taken_is_not_taken(sarvam):

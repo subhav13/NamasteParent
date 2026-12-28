@@ -161,6 +161,7 @@ async def test_audio_in_to_audio_out(sarvam):
         assert {t["function"]["name"] for t in body["tools"]} == {
             "report_health_metric",
             "schedule_busy_callback",
+            "report_emergency",
             "end_call",
         }
         assert body["messages"][-1] == {"role": "user", "content": sarvam.transcript}
@@ -398,7 +399,7 @@ async def test_gemini_fallback_builds_with_the_same_tools_and_greets(monkeypatch
     llm = next(p for p in processors if isinstance(p, GeminiLiveService))
     assert all(
         llm.has_function(n)
-        for n in ("report_health_metric", "schedule_busy_callback", "end_call")
+        for n in ("report_health_metric", "schedule_busy_callback", "report_emergency", "end_call")
     )
     queued = []
 

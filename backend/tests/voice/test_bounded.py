@@ -16,7 +16,10 @@ from test_reviewed_sentences import REVIEWED
 from app import languages
 from app.services.doses import Dose
 from app.voice import bounded, everyday, spoken
-from app.voice.bounded import House, Item, Standing, Talk, closed, dose_question, verified
+from app.voice.bounded import (
+    BEGAN, NOTHING, PARENT as SAID, PLAYED, House, Item, Standing, Talk, closed, dose_question,
+    said_goodbye, verified,
+)
 from app.voice.guard_phrases import COUNTING, PHRASES
 from app.voice.spoken_guard import _PATTERNS, Verdict, judge
 
@@ -207,12 +210,20 @@ MORNING = Dose("Telma 40 mg", "breakfast", TODAY)
 NIGHT = Dose("Metformin 500 mg", "dinner", date(2027, 1, 4))
 
 
-def a_call(code: str, answer: str, *, after="ठीक।", cut=()):
-    """Our question, the answer, and our next line."""
+def played(line: str) -> tuple[str, str]:
+    return (PLAYED, line)
+
+
+def answered(*turns: str) -> list[tuple[str, str]]:
+    """Each thing the parent says, begun and then written down."""
+    return [entry for words in turns for entry in ((BEGAN, ""), (SAID, words))]
+
+
+def a_call(code: str, *answer: str, after="ठीक।"):
+    """Our question played out, the answer, and our next line played out."""
     items = dose_items(code, MORNING)
-    question = items[0].lines[0]
-    transcript = [f"Assistant: {question}", f"User: {answer}", f"Assistant: {after}"]
-    return verified(transcript, items, spoken.SPOKEN[code], [question, after], cut)
+    timeline = [played(items[0].lines[0]), *answered(*answer), played(after)]
+    return verified(timeline, items, spoken.SPOKEN[code])
 
 
 @pytest.mark.parametrize("code", CODES)
@@ -239,24 +250,91 @@ def test_a_yes_to_the_future_is_not_taken(answer):
         assert a_call(code, answer) == [], (code, answer)
 
 
-def test_a_yes_over_a_cut_off_question_or_reply_is_not_taken():
+def test_a_yes_counts_only_for_a_question_heard_out_before_it_was_begun():
     lines = spoken.SPOKEN["hi-IN"]
     items = dose_items("hi-IN", MORNING)
-    question, sent = items[0].lines[0], [items[0].lines[0], "ठीक।"]
-    cut_question = question[: len(question) // 2]
-    assert verified([f"Assistant: {cut_question}", "User: हाँ", "Assistant: ठीक।"], items, lines, sent, ()) == []
-    # She talked over the line that followed: "हाँ... अभी ले लेती हूँ" has not finished answering.
-    assert a_call("hi-IN", "हाँ", cut=(1,)) == []
-    assert verified([f"Assistant: {question}", "User: हाँ", "Assistant: ठी"], items, lines, sent, ()) == []
-    assert verified([f"Assistant: {question}", "User: हाँ"], items, lines, sent, ()) == []
+    ask, then = played(items[0].lines[0]), played("ठीक।")
+    taken = lambda *timeline: verified(timeline, items, lines)
+    assert taken(ask, *answered("हाँ"), then) == [MORNING]
+    # The question, or the line after the answer, was talked over or never played.
+    assert taken(*answered("हाँ"), then) == []
+    assert taken(ask, *answered("हाँ")) == []
+    # Begun while the question was still to be heard, and written down after it: it answers nothing.
+    assert taken((BEGAN, ""), ask, (SAID, "हाँ"), then) == []
+    assert taken((BEGAN, ""), (BEGAN, ""), ask, (SAID, "हाँ"), (SAID, "जी"), then) == []
+    # A second answer, begun once it had been heard, is an answer.
+    assert taken((BEGAN, ""), ask, (SAID, "हाँ"), *answered("हाँ जी"), then) == [MORNING]
+    # A sound with no words in it is no answer begun.
+    assert taken((BEGAN, ""), (NOTHING, ""), ask, *answered("हाँ"), then) == [MORNING]
+
+
+def test_a_sound_that_is_never_written_down_costs_one_answer_and_no_more():
+    lines = spoken.SPOKEN["hi-IN"]
+    items = dose_items("hi-IN", MORNING, NIGHT)
+    first, second = (played(item.lines[0]) for item in items)
+    timeline = [(BEGAN, ""), first, *answered("हाँ"), second, *answered("हाँ"), played("ठीक।")]
+    assert verified(timeline, items, lines) == [NIGHT]
+
+
+def test_what_follows_a_talked_over_reply_is_still_part_of_the_answer():
+    lines = spoken.SPOKEN["hi-IN"]
+    items = dose_items("hi-IN", MORNING)
+    ask = played(items[0].lines[0])
+    # "हाँ", our next line talked over by "अभी ले लेती हूँ": not a yes and no more.
+    timeline = [ask, *answered("हाँ", "अभी ले लेती हूँ"), played("ठीक।")]
+    assert verified(timeline, items, lines) == []
 
 
 def test_a_yes_to_two_doses_asked_alike_is_neither():
     lines = spoken.SPOKEN["hi-IN"]
     items = dose_items("hi-IN", Dose("Telma 40 mg", "breakfast", TODAY), Dose("Telma 80 mg", "breakfast", TODAY))
     assert items[0].lines == items[1].lines  # a strength is never said
-    question = items[0].lines[0]
-    assert verified([f"Assistant: {question}", "User: हाँ", "Assistant: ठीक।"], items, lines, ["ठीक।"], ()) == []
+    timeline = [played(items[0].lines[0]), *answered("हाँ"), played("ठीक।")]
+    assert verified(timeline, items, lines) == []
+
+
+@pytest.mark.parametrize(("turn", "heard"), [
+    ("हाँ जी ले ली", "yes"), ("हाँ हाँ ले ली", "yes"), ("Yes, yes.", "yes"), ("नहीं, भूल गई", "no"),
+    ("हाँ, अभी ले लेती हूँ", None), ("हाँ नहीं", None), ("हाँ भूल गई", None), ("ले ली नहीं", None),
+])
+def test_an_answer_made_of_listed_words_of_one_kind_is_that_answer(turn, heard):
+    assert closed(turn, spoken.SPOKEN["hi-IN"]) == heard
+
+
+@pytest.mark.parametrize(("turn", "parting"), [
+    ("रखती हूँ", True), ("अच्छा, रखती हूँ।", True), ("ठीक है अब रखती हूँ", True), ("Okay, bye", True),
+    ("अलविदा", True), ("आज सोमवार का व्रत रखती हूँ", False), ("मैं अपना पूरा ध्यान रखती हूँ", False),
+    ("नमस्ते बेटा, अभी मंदिर से लौटी", False), ("उसने bye बोला और चला गया", False),
+])
+def test_only_a_parting_said_on_its_own_ends_a_call(turn, parting):
+    lines = spoken.SPOKEN["hi-IN"]
+    assert said_goodbye(turn, lines, turn_number=2, done=False) == parting
+
+
+@pytest.mark.parametrize(("code", "turn"), [
+    ("od-IN", "ଠିକ୍ ଅଛି, ଆଜି ପାଇଁ ଏତିକି, ନମସ୍କାର।"),
+    ("hi-IN", "बस आज इतना ही, नमस्ते।"),
+    ("hi-IN", "बस आज इतना ही, नमस्ते बेटा।"),
+    ("hi-IN", "अच्छा ठीक है, अब फोन रख रही हूँ बेटा।"),
+    ("ta-IN", "சரி, அப்புறம் பேசலாம், வணக்கம்."),
+])
+def test_a_later_turn_that_signs_off_ends_the_call(code, turn):
+    assert said_goodbye(turn, spoken.SPOKEN[code], turn_number=4, done=False)
+
+
+def test_a_greeting_said_back_parts_only_when_all_has_been_asked():
+    lines = spoken.SPOKEN["hi-IN"]
+    assert said_goodbye("नमस्ते", lines, turn_number=2, done=True)
+    assert not said_goodbye("नमस्ते", lines, turn_number=2, done=False)
+    assert not said_goodbye("नमस्ते", lines, turn_number=4, done=False)
+    assert not said_goodbye("नमस्ते", lines, turn_number=1, done=True)
+
+
+def test_a_late_hello_does_not_end_the_call():
+    """The second turn may still be the exchange of greetings."""
+    lines = spoken.SPOKEN["hi-IN"]
+    assert not said_goodbye("हाँ बोलिए, नमस्ते", lines, turn_number=2, done=False)
+    assert not said_goodbye("नमस्ते, मैं अभी मंदिर से आई", lines, turn_number=4, done=False)
 
 
 def test_each_dose_is_asked_by_its_name_and_time():
