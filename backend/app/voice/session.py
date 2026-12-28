@@ -7,6 +7,9 @@ from dataclasses import dataclass, field
 from piopiy.frames.frames import (
     BotStartedSpeakingFrame,
     BotStoppedSpeakingFrame,
+    DataFrame,
+    OutputAudioRawFrame,
+    InterruptionFrame,
     Frame,
     LLMFullResponseStartFrame,
     LLMTextFrame,
@@ -24,6 +27,12 @@ VOICEMAIL_CHECK_UTTERANCES = 3
 
 async def _noop() -> None:
     return None
+
+
+@dataclass
+class QuestionAudio(DataFrame):
+    """Queued behind any lead audio and immediately before the question's first chunk."""
+    key: str
 
 
 class HouseLine(LLMTextFrame):
@@ -136,14 +145,23 @@ class BotSpeechTap(FrameProcessor):
         super().__init__(**kwargs)
         self._session = session
         self._speech = session.speech
+        self._question: str | None = None
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
         if isinstance(frame, BotStartedSpeakingFrame):
             self._speech.mark_started()
-            # Follow the agenda identity, never a transcript substring or the meaning of a yes.
+        elif isinstance(frame, InterruptionFrame):
+            self._question = None
+        elif isinstance(frame, QuestionAudio) and frame.key == self._session.talk.pending:
+            self._question = frame.key
+        elif isinstance(frame, OutputAudioRawFrame) and self._question:
+            # Only audio forwarded by the output transport can open the question.
             talk = self._session.talk
-            talk.audible = next((i.dose for i in talk.agenda or () if i.key == talk.pending and i.key != talk.failed_question), None)
+            if self._question == talk.pending and any(frame.audio):
+                talk.audible = next((i.dose for i in talk.agenda or ()
+                                     if i.key == talk.pending and i.key != talk.failed_question), None)
+            self._question = None
         elif isinstance(frame, BotStoppedSpeakingFrame):
             self._speech.mark_stopped()
         await self.push_frame(frame, direction)

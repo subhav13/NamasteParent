@@ -10,7 +10,7 @@ from app.services.call_plan import MEALS, not_yet_due, takes_medicines
 from app.utils.scheduling import metrics_date, to_local, utc_now
 
 _MEALS = tuple(meal.name for meal in MEALS)
-_HIGH_RISK = ("fall", "dizziness", "breathing", "chest", "severe", "missed critical medicine")
+_HIGH_RISK = ("urgent follow-up", "low blood sugar", "fall", "dizziness", "breathing", "chest", "severe", "missed critical medicine")
 _MERGED_LISTS = (
     "breakfast_items",
     "lunch_items",

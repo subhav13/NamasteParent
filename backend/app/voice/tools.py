@@ -80,6 +80,8 @@ def record_metric(session: CallSession, metric_type: str, status: str, details: 
 
 def callback_refusal(session: CallSession, delay_minutes: object, now: datetime) -> str | None:
     """Why no call back can be booked now, if it cannot."""
+    if session.talk.emergency:
+        return "Emergency follow-up takes priority."
     if session.voicemail:
         return "This is a recording, not the parent."
     if session.rescheduled_earlier_today:
@@ -148,6 +150,7 @@ def register_tools(llm, session: CallSession) -> None:
 
     async def report_emergency(params: FunctionCallParams) -> None:
         session.talk.emergency = True
+        session.dynamic_reschedule = None
         await record(params, {"noted": True}, needs_reply=not spoke(params))
 
     async def end_call(params: FunctionCallParams) -> None:

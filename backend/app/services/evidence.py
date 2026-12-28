@@ -20,7 +20,7 @@ import httpx
 from app import database
 from app.logger import logger
 from app.services import decisions, questions
-from app.services.call_notes import UNVERIFIED, medicine_text
+from app.services.call_notes import EMERGENCY, FOLLOW_UP, UNVERIFIED, medicine_text
 from app.utils.scheduling import parse_iso, utc_now
 from config import settings
 
@@ -221,7 +221,7 @@ async def find(
         return None if medicine_text(lines[line]) or medicine_text(before) else line
 
     if chosen:
-        found["evidence"] = [{"concern": w, "line": quote(a)} for w, a in chosen.items()]
+        found["evidence"] = [{"concern": w, "line": None if w in (EMERGENCY, FOLLOW_UP) else quote(a)} for w, a in chosen.items()]
     if (line := quote(family)) is not None:
         found[FAMILY_LINE] = {"line": line}
     return found, {

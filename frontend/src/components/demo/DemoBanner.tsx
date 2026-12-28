@@ -18,8 +18,8 @@ export function DemoBanner({ inStory = false }: { inStory?: boolean }) {
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 px-4 py-1 text-sm text-slate-800">
         <p className="py-2 font-semibold">
           {inStory
-            ? "Demo: Basanti and her family are invented."
-            : "Demo: these people are invented. Play a call, read its note in another language, or open Basanti's medicines."}
+            ? "People are invented. Older dose reports are unverified."
+            : "Demo: these people are invented. Older dose reports are unverified. New calls never mark doses taken."}
         </p>
         <div className="flex flex-wrap gap-1">
           {!inStory && (

@@ -604,3 +604,40 @@ def test_which_language_and_voice_a_call_uses(
     if server_language == "ta-IN":
         monkeypatch.setattr(settings, "SARVAM_TTS_VOICE", "server-voice")
     assert speech_settings({"language": parent_language}) == (listens, speaks, voice)
+
+
+async def test_gemini_has_no_agenda_identity_so_reasks_without_credit(monkeypatch):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from app.schemas import HealthReport
+    from app.services import call_plan, doses
+    from app.services.metrics_service import medication_score
+    from app.voice.gemini_live_bot import build_gemini_pipeline
+    from app.voice.spoken_guard import SpokenGuard
+
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "test-gemini-key")
+    zone = "Asia/Kolkata"
+    reminders = [{"kind": "medicine", "title": name, "slots": ["after_breakfast"],
+                  "starts_on": "2027-01-04", "ends_on": None} for name in ("Iron", "Telma")]
+    calls, counts = [], []
+    for day in (4, 5, 6):
+        when = datetime(2027, 1, day, 10, 30, tzinfo=ZoneInfo(zone))
+        earlier = doses.asked_before(calls, reminders, zone)
+        parent = CONTEXT | {"timezone": zone, "reminders": reminders, "medicines_confirmed": True,
+                            "doses_asked": earlier}
+        session = CallSession("call", "log", parent)
+        voice = build_gemini_pipeline(session, FakeTransport())
+        assert not any(isinstance(p, SpokenGuard) for p in voice.task._pipeline.processors[1].processors)
+        _, due = doses.to_call(reminders, when, earlier)
+        counts.append(len(due))
+        for dose in due:
+            session.add_line("Assistant", f"Did you take {dose.name}?")
+            await session.on_user_text("Yes")
+        assert not session.talk.responded and not session.talk.agenda
+        reader = HealthReport(medicine_status="taken", medicine_answers=[d.answer("took it") for d in due])
+        report = call_plan.settle(reader, when, parent, responded=session.talk.responded)
+        assert {a.answer for a in report.medicine_answers} == {"no answer"}
+        assert not report.medicines_taken and medication_score(report) is None
+        calls.append({"created_at": when.isoformat(), "extracted_data": report.model_dump(mode="json")})
+    assert counts == [2, 4, 4]

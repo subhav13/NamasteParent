@@ -382,8 +382,11 @@ def takes_leave(reply: str, lines: spoken.Spoken) -> bool:
     """Whether a reply of the model's ends by saying goodbye. It is a second sign that the parent's
     words were one; none of those words is spoken on the strength of it."""
     clauses = _clauses(reply)
-    return bool(clauses) and _closes(
-        clauses[-1], (*lines.bye, "bye", "goodbye", *lines.greeting), _BEFORE_PARTING)
+    if not clauses:
+        return False
+    # A greeting alone is ambiguous. Require a full sign-off or explicit parting.
+    explicit_exit = len(clauses) > 1 and tokens(reply)[-len(tokens(lines.goodbye)):] == tokens(lines.goodbye)
+    return explicit_exit or _closes(clauses[-1], (*lines.bye, "bye", "goodbye"), _BEFORE_PARTING)
 
 
 def said_goodbye(

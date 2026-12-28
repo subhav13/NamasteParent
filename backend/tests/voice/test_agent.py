@@ -150,6 +150,7 @@ async def test_greets_once_then_finalizes_once(db, post_call, hangups, pipelines
         {
             "call_id": "log-1",
             "transcript": "User: haan main theek hoon\nAssistant: बहुत अच्छा।",
+            "emergency": False,
             "responded": [],  # no question of ours was put
             "accepted_metrics": {},
             "dynamic_reschedule": None,

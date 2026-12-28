@@ -4059,3 +4059,24 @@ The five lower-scored findings remain recorded above as #153–157. The 194 stri
 **Replacement evidence.** The old timeline controls “a question counts as heard once it is sent” and “words begun before a question answer it” retire with PlayedOut, HeardNothing and verified. Their replacements are the delayed-sound, failed-synthesis and overlapping-yes whole calls in `test_boundary_calls.py` and `voice-medicine-boundary`, plus mutations “a reply is lost before settlement” and “a response marks a dose taken”. The old positive-yes expectation becomes “a plain yes is unverified”. The reader and no-prescription controls now break the new settlement rules. The day and merge fixtures separately retain historical positive answers. The three-day regression in `test_doses.py` requires 2, 2, 2 questions.
 
 A full harness run still runs all voice legs. A named voice mutation runs its own leg in isolation. Each temporary checkout is released after its proof is copied to avoid exhausting disk space.
+
+## Review 23 corrections to 2652fef
+
+Review 23 requested changes. The previous revision passed six CI checks, 4,182 tests on each database with 194 strict expected failures, 334 frontend tests and 77 harness legs. Only 78 mutations were observed passing before the interruption. These figures belong only to the rejected revision.
+
+| Finding | Likelihood × severity | Resolution |
+|---|---:|---|
+| R23-1 | 4 × 9 = 36 | Each concern survives as a bounded fact or an urgent request for human follow-up. The same concern drives the score, coverage and dashboard. Unrecognised wording can overstate urgency. |
+| R23-2 | 6 × 5 = 30 | Qualify historical reports on the first demo screen, chart, weekly grid, history and shared note. Stored answers and scores stay unchanged. |
+| R23-3 | 3 × 8 = 24 | Restrict medicine notes to recognised facts and grades. Keep the English note and warning in memory and in place of a generated translation. Generic follow-up requests carry no inferred quote. A limited vocabulary can omit food details. |
+| R23-4 | 3 × 5 = 15 | Separate lead audio with a flush. A question marker travels through the output queue and only forwarded question audio opens a response. Interrupting the referral leaves the next dose unanswered. This does not establish ingestion or guarantee the listener heard the audio. |
+| R23-5 | 2 × 5 = 10 | A model greeting echo cannot signal departure. Explicit partings, a full sign-off and the final question retain their closing paths. |
+| R23-6 | 1 × 9 = 9 | Reject and clear callbacks after emergency. Persist the alert when claiming the call and keep it through reader failure. |
+| R23-7 | 2 × 3 = 6 | Sarvam agenda replies give 2, 2, 2 questions in the three-day example. Gemini has no agenda marker and conservatively gives 2, 4, 4. Neither gives chart credit. |
+| R23-8 | 1 × 5 = 5 | The emergency line takes precedence over the model retry on a 503. |
+| R23-9 | 3 × 3 = 9 | Replace the ineffective fallback mutation with removal of the actual summary assignment. Require the safe meal and warning and reject the reader claim. Keep all other controls and add five for lost concerns, early audio, greeting echoes, callbacks and retries. |
+| R23-10 | 10 × 2 = 20 | The pull request description carries the candidate revision, limits and verification results. |
+| R23-11 | 1 × 4 = 4 | Filed as #158. Family-question evidence matching is unchanged. |
+| R23-12 | 2 × 2 = 4 | Filed as #159. Browser retention wording is unchanged. |
+
+Verification is offline. No live Voice Agents or telephone result is claimed. The 630 unsafe rows and 194 strict expected failures remain in scope.

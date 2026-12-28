@@ -390,6 +390,9 @@ const URGENT = new RegExp(
   [
     String.raw`\bchest\b[^.,;]{0,20}?\b${HURTS}`,
     String.raw`\b${HURTS}[^.,;]{0,20}?\bchest\b`,
+    "urgent follow-up",
+    "low blood sugar",
+    "severe dizziness",
     "heart attack",
     String.raw`(?:difficult\w*|trouble|problem\w*|hard|unable|not able|cannot|can't|could ?not|couldn't) (?:in |to |with )?breath\w*`,
     String.raw`breath(?:ing)? (?:difficult\w*|problem\w*|trouble|issue\w*)`,
@@ -699,9 +702,9 @@ function mealsCell({ eaten, skipped }: DayFacts): Cell {
 }
 
 const MEDICINE_CELLS: Record<string, Cell> = {
-  taken: { state: "good", text: "taken" },
+  taken: { state: "good", text: "reported taken (unverified)" },
   missed: { state: "bad", text: "missed" },
-  partial: { state: "watch", text: "partly" },
+  partial: { state: "watch", text: "partly taken (unverified)" },
   pending: { state: "watch", text: "not yet" },
 };
 
@@ -748,9 +751,9 @@ export function medicineSummary(week: DayView[]): string {
   const also = unsure ? ` Not known on ${unsure === 1 ? "one day" : `${unsure} days`}.` : "";
   if (!asked.length) return unsure ? also.trim() : "Not asked about medicines on any of these days.";
   if (asked.length === 1) {
-    return `${taken ? "Taken" : "Not fully taken"} on the one day ${unsure ? "we know of" : "we asked"}.${also}`;
+    return `${taken ? "Reported taken (unverified)" : "Not fully taken"} on the one day ${unsure ? "we know of" : "we asked"}.${also}`;
   }
-  return `Taken on ${taken} of the ${asked.length} days ${unsure ? "we know of" : "we asked"}.${also}`;
+  return `Reported taken (unverified) on ${taken} of the ${asked.length} days ${unsure ? "we know of" : "we asked"}.${also}`;
 }
 
 /** Days the family rang this week, against their aim. Doing more than the aim is not "5 of 3". */

@@ -25,7 +25,8 @@ async def condense_memory(parent: dict, summary: str) -> None:
     try:
         if summary.endswith(UNVERIFIED):
             # Do not ask another reader to paraphrase the dose warning into a positive claim.
-            await database.increment_parent_call_count(parent["id"], summary.removesuffix(UNVERIFIED).strip()[:MAX_MEMORY_CHARS])
+            facts = summary.removesuffix(UNVERIFIED)[:MAX_MEMORY_CHARS - len(UNVERIFIED) - 1]
+            await database.increment_parent_call_count(parent["id"], f"{facts.rstrip()} {UNVERIFIED}")
             return
         try:
             memory = await database.get_parent_memory(parent["id"])

@@ -197,7 +197,7 @@ describe("the reasons", () => {
       created_at: new Date(Date.parse(morning.created_at) + 3_600_000).toISOString(),
     };
     assert.deepEqual(titles([later, morning]), []);
-    assert.equal(weekOf(input([later, morning])).at(-1)!.medicines.text, "taken");
+    assert.equal(weekOf(input([later, morning])).at(-1)!.medicines.text, "reported taken (unverified)");
   });
 
   it("dates a dose by the day the server gave it, not by the call", () => {
@@ -274,7 +274,7 @@ describe("the week", () => {
       call(3, { medicine_status: "taken" }),
       call(4, { medicine_status: "unknown" }),
     ];
-    assert.equal(medicineSummary(weekOf(input(logs))), "Taken on 3 of the 4 days we asked.");
+    assert.equal(medicineSummary(weekOf(input(logs))), "Reported taken (unverified) on 3 of the 4 days we asked.");
     assert.equal(medicineSummary(weekOf(input([]))), "Not asked about medicines on any of these days.");
   });
 });
@@ -304,13 +304,13 @@ describe("a dose is a medicine, a meal and a day", () => {
     const silent = call(0, { medicine_status: "unknown", medicine_answers: [dose("Amlodipine", "no answer")] });
     const taken = call(1, { medicine_status: "taken", medicine_answers: [dose("Amlodipine", "took it", "2027-01-07")] });
     assert.equal(medicineSummary(weekOf(input([silent]))), "Not known on one day.");
-    assert.equal(medicineSummary(weekOf(input([silent, taken]))), "Taken on the one day we know of. Not known on one day.");
+    assert.equal(medicineSummary(weekOf(input([silent, taken]))), "Reported taken (unverified) on the one day we know of. Not known on one day.");
   });
 
   it("is taken once a later call hears the rest", () => {
     const morning = call(0, { medicine_status: "unknown", medicine_answers: [dose("Metformin", "took it"), dose("Amlodipine", "no answer")] });
     const later = { ...call(0, { medicine_status: "taken", medicine_answers: [dose("Amlodipine", "took it")] }), id: "later", created_at: new Date(Date.parse("2027-01-08T11:00:00Z")).toISOString() };
-    assert.equal(weekOf(input([later, morning])).at(-1)!.medicines.text, "taken");
+    assert.equal(weekOf(input([later, morning])).at(-1)!.medicines.text, "reported taken (unverified)");
   });
 
   it("keeps a miss that was heard of without a dose", () => {
@@ -575,7 +575,7 @@ describe("a later answer reaches the day of its dose", () => {
       at("2027-01-07T16:15:00.000Z", { medicine_status: "pending", medicine_answers: [night("will take it later")] }),
     ];
     const week = weekOf(input(logs));
-    assert.deepEqual(week.slice(-2).map(({ medicines }) => medicines.text), ["taken", "not asked"]);
+    assert.deepEqual(week.slice(-2).map(({ medicines }) => medicines.text), ["reported taken (unverified)", "not asked"]);
     assert.deepEqual(brief(input(logs)).reasons, []);
   });
 
@@ -588,4 +588,12 @@ describe("a later answer reaches the day of its dose", () => {
     ]);
     assert.deepEqual(titles(logs), ["Forgot Metformin last night"]);
   });
+});
+
+it("keeps a protected concern urgent even when its original wording is withheld", () => {
+  for (const concern of ["Urgent follow-up needed for a reported concern", "Low blood sugar", "Emergency reported. Urgent follow-up needed now"]) {
+    const card = brief(input([call(0, { concerns: [concern] })]));
+    assert.equal(card.level, "follow-up");
+    assert.ok(card.reasons.some(({ kind }) => kind === "urgent"));
+  }
 });

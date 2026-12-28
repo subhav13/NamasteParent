@@ -44,7 +44,7 @@ from app.logger import logger
 from app.services.speech import TTS_URL
 from app.voice import spoken
 from app.voice.bounded import turns
-from app.voice.session import CallSession, HouseLine, SpokenTextTracker
+from app.voice.session import CallSession, HouseLine, QuestionAudio, SpokenTextTracker
 
 STT_URL = "wss://api.sarvam.ai/speech-to-text-realtime/ws"
 AUTH_HEADER = "api-subscription-key"
@@ -289,6 +289,7 @@ class BulbulTTSService(TTSService):
         self._unflushed = False  # text sent since the last flush
         self._pending = 0  # flushes still waiting for their completion event
         self._session = call_session
+        self._question: tuple[int, str] | None = None
         self._heard_audio = False
 
     @property
@@ -324,6 +325,15 @@ class BulbulTTSService(TTSService):
         if not self._busy:
             await self.start_ttfb_metrics()
             yield TTSStartedFrame()
+        if self._session:
+            talk = self._session.talk
+            # A flush separates the lead from the exact, app-authored question. Bulbul
+            # sends one final per flush. Never infer identity from a medicine substring.
+            for item in talk.agenda or ():
+                if item.dose and item.key == talk.pending and text.strip() == item.lines[0]:
+                    await self.flush_audio()
+                    self._question = (self._pending, item.key)
+                    break
         self._unflushed = True
         await _send_json(self._ws, {"type": "text", "data": {"text": text}})
         await self.start_tts_usage_metrics(text)
@@ -388,8 +398,14 @@ class BulbulTTSService(TTSService):
             self._heard_audio = True
             await self.stop_ttfb_metrics()
             audio = base64.b64decode(data["audio"])
+            if audio and self._question and self._question[0] == 0:
+                await self.push_frame(QuestionAudio(self._question[1]))
+                self._question = None
             await self.push_frame(TTSAudioRawFrame(audio, self.sample_rate, 1))
         elif kind == "event" and data.get("event_type") == "final":
+            if self._question:
+                ahead, key = self._question
+                self._question = (ahead - 1, key) if ahead else None
             self._pending = max(0, self._pending - 1)
             if not self._busy:
                 await self.push_frame(TTSStoppedFrame())
@@ -408,6 +424,7 @@ class BulbulTTSService(TTSService):
             await _send_json(self._ws, {"type": "ping"})
 
     def _forget(self) -> None:
+        self._question = None
         self._unflushed, self._pending = False, 0
 
     async def _close(self) -> None:
@@ -516,6 +533,9 @@ class SarvamLLMService(SpokenTextTracker, OpenAILLMService):
         self._failures += 1
         logger.warning(f"[LLM] No reply ({type(error).__name__}), {self._failures} in a row.")
         lines = spoken.for_parent(self.session.parent_context)
+        if self.session.talk.emergency:
+            await self.push_frame(HouseLine(f" {lines.emergency}"))
+            return
         if self._failures < MAX_LLM_FAILURES:
             await self.push_frame(HouseLine(f" {lines.retry}"))
             return

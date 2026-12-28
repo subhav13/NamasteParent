@@ -72,3 +72,10 @@ describe("the note for the family", () => {
     assert.match(text, /• Chest pain \(Yesterday\)/);
   });
 });
+
+it("qualifies a historical positive in the shared note itself", () => {
+  const input = { logs: [{ ...log, medicine_status: "taken", medicine_answers: [] }], timeZone: "Asia/Kolkata", now: NOW };
+  const text = note({ brief: brief(input), week: weekOf(input) });
+  assert.match(text, /Medicines: Reported taken \(unverified\) on the one day we asked/);
+  assert.doesNotMatch(text, /Nothing worrying/);
+});

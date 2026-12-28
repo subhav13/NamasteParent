@@ -304,3 +304,38 @@ async def test_the_model_is_never_asked_to_raise_medicines(sarvam):
         assert "Telma" not in system and "medicines_to_ask_about" not in system
         assert "questions_from_child" not in system and "Medicines are not yours to talk about" in system
 
+
+
+async def test_r23_interrupt_referral_before_telma(sarvam):
+    async with Call(sarvam, WITH_DOSES) as call:
+        await to_the_first_question(call)
+        first, second = [i.dose for i in call.session.talk.agenda if i.dose][:2]
+        sarvam.reply_audio, sarvam.tts_delay = TWO_SECONDS, 1.5
+        await call.turn("पता नहीं")
+        await until(lambda: call.session.speech.started.is_set())
+        sarvam.transcript, sarvam.llm_replies = "एक मिनट बेटा", [text_reply("जी।")]
+        await call.harness.say()
+        await until(lambda: any("एक मिनट" in line for line in call.session.transcript))
+        assert call.session.talk.responded == [first] and not call.taken()
+        from app.schemas import HealthReport
+        from app.services import call_plan
+        report = call_plan.settle(HealthReport(), bounded.local_now(WITH_DOSES), WITH_DOSES,
+                                  responded=call.session.talk.responded)
+        assert any(a.name == second.name and a.answer == "no answer" for a in report.medicine_answers)
+
+
+async def test_r23_namaste_echo(sarvam):
+    async with Call(sarvam, WITH_DOSES) as call:
+        await call.turn("हेलो", text_reply("आप कैसी हैं?"))
+        await call.turn("हेलो, कौन?", text_reply("मैं आशा हूँ।"))
+        said = await call.turn("अच्छा अच्छा, नमस्ते बेटा", text_reply("जी, नमस्ते!"))
+        assert said.endswith(call.questions()[0]) and not call.harness.hung_up
+
+
+async def test_r23_terminal_emergency(sarvam):
+    async with Call(sarvam, WITH_DOSES) as call:
+        await call.turn(FINE, tool_reply("report_emergency", {"reason": "chest pain"}))
+        await call.turn("बाद में", tool_reply("schedule_busy_callback", {"delay_minutes": 15}))
+        assert call.session.dynamic_reschedule is None
+        sarvam.llm_errors = [503]
+        assert await call.turn(FINE) == HINDI.emergency

@@ -248,11 +248,14 @@ handwriting font was read without a mistake, which says little about a real one.
   with no word for taking, stopping or forgetting. That list is narrow: replaying the demo's eight recorded calls,
   none of the 27 replies would be spoken whole today. Mostly she answers with a fixed line and, where it is time,
   her next question.
-- **Calls never mark a dose taken**, including calls using Gemini. A reply to a dose question shows as
+- **Calls never mark a dose taken**, including calls using Gemini. On Sarvam phone calls, a reply to a dose question shows as
   **asked, not verified**. Please check with your parent. This stops a repeat question. A missed, refused
   or deferred dose takes precedence. The app has no way to confirm a dose by hand. Confirming a
   prescription sets the schedule only. Older “taken” entries are historical reports, never human verification.
-  For medicine calls the app writes the summary from fields such as sleep, meals and worries.
+  With two daily doses answered each morning, Sarvam asks 2, 2, 2 across three days. Gemini cannot
+  identify which question played. Its positive replies stay unanswered, so it can ask 2, 4, 4.
+  Medicine notes use a limited set of English facts. Unrecognised concerns become requests for urgent
+  follow-up. These notes stay in English to avoid a translation changing what was verified.
 - A dose the parent says they forgot counts as missed on the chart, in the score and in the family's headline.
 - Unanswered and unasked doses stay open for the next call, as does “I will take it later”.
   An answer counts on the day of its dose. An unverified dose gets no credit on the chart.

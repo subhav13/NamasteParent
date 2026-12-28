@@ -168,7 +168,7 @@ class _Call:
             post_call = importlib.import_module("app.services.post_call")
             session = self.session
             heard = session and any(line.startswith("User:") for line in session.transcript)
-            if session is None or (self.failed and not heard):
+            if session is None or (self.failed and not heard and not session.talk.emergency):
                 await post_call.abort_call(self.log_id, self.parent_id, "voice_session_failed")
                 return
             talk = session.talk
@@ -177,6 +177,7 @@ class _Call:
                 session.parent_context,
                 "\n".join(session.transcript),
                 responded=talk.responded,
+                emergency=talk.emergency,
                 accepted_metrics=session.accepted_metrics,
                 dynamic_reschedule=session.dynamic_reschedule,
                 voicemail=session.voicemail,

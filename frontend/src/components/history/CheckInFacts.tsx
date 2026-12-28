@@ -7,7 +7,9 @@ export function CheckInFacts({ log }: { log: CallLog }) {
   const responded = (log.medicine_answers ?? []).filter(({ answer }) => answer === "not verified").map(({ name }) => name);
   const unanswered = (log.medicine_answers ?? []).filter(({ answer }) => answer === "no answer").map(({ name }) => name);
   const medicines = [
-    log.medicine_status && log.medicine_status !== "unknown" ? log.medicine_status : "",
+    log.medicine_status === "taken" || log.medicine_status === "partial"
+      ? `previously reported as ${log.medicine_status} (unverified)`
+      : log.medicine_status && log.medicine_status !== "unknown" ? log.medicine_status : "",
     log.medicines_taken?.length ? `previously reported taking ${list(log.medicines_taken)} (unverified)` : "",
     log.medicines_pending?.length ? `pending ${list(log.medicines_pending)}` : "",
     responded.length ? "asked, not verified: " + list([...new Set(responded)]) : "",

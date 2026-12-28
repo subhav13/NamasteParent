@@ -415,7 +415,7 @@ def test_what_names_a_medicine_is_left_out_of_the_other_fields_and_the_worries_s
     assert report.hydration_activity == "Unknown" and report.breakfast_items == ["poha"]
     assert (report.sleep, report.social_isolation_check) == (
         "Poor, took two hours to fall asleep", "Takes a walk alone")
-    assert report.concerns == [] and report.mobility_issues == ["knee pain"]
+    assert report.concerns == [call_notes.FOLLOW_UP] and report.mobility_issues == ["knee pain"]
     assert "Telma" not in report.summary and "tablet" not in report.summary
 
 
@@ -441,7 +441,7 @@ async def test_neither_provider_can_promote_a_reader_claim(backend, llm, add_par
                    accepted_metrics={"meds": {"status": "confirmed", "details": "taken"}})
     note = log["extracted_data"]
     assert note["medicines_taken"] == [] and note["medicine_status"] == "unknown"
-    assert note["concerns"] == ["knee pain"] and note["breakfast_items"] == ["poha"]
+    assert note["concerns"] == ["knee pain", call_notes.FOLLOW_UP] and note["breakfast_items"] == ["poha"]
     assert "Sleep: good" in log["summary"]
     assert "not verified" in log["summary"] and "took it" not in log["summary"]
     assert "took it" not in backend.db.rows("parent_dynamic_memory")[0]["rolling_short_term_context"]
@@ -453,3 +453,45 @@ async def test_a_voicemail_cannot_close_a_question(backend, llm, add_parent, add
     log = add_log(parent, status="in-progress")
     await finalize(parent, log, voicemail=True, responded=[doses.Dose("Iron", "breakfast", NOON.date())])
     assert not (log.get("extracted_data") or {}).get("medicine_answers")
+
+
+@pytest.mark.parametrize("concern", [
+    "Chest pain after taking BP medicine", "Severe dizziness after Telma",
+    "Low blood sugar", "Taken to hospital after a fall",
+    "She took both this morning and now feels dizzy.", "Took her calcium twice",
+])
+async def test_r23_suppressed_words_leave_an_actionable_concern(backend, llm, add_parent, add_log, concern):
+    from app.services.metrics_service import assess, build_coverage
+    parent = add_parent(takes_medications=True)
+    log = add_log(parent, status="in-progress")
+    llm.concerns = [concern, "knee pain"]
+    llm.summary = "She took both this morning."
+    await finalize(parent, log)
+    report = HealthReport(**log["extracted_data"])
+    assert report.vitality_score < 95
+    assert assess(build_coverage(report))["risk_level"] == "high"
+    memory = backend.db.rows("parent_dynamic_memory")[0]["rolling_short_term_context"]
+    translated = call_notes._translated(log, ["सुबह दोनों ले लीं।"])
+    for text in [memory, log["summary"], translated[0], str(report.concerns)]:
+        assert ("Urgent follow-up" in text or "Low blood sugar" in text) and "knee pain" in text
+        assert "took" not in text.lower() and "ले लीं" not in text
+
+
+def test_r23_tea_without_sugar_is_food():
+    report = HealthReport(summary="Tea without sugar.", breakfast_items=["tea without sugar"])
+    assert post_call._medicines_left_out(report, {"takes_medications": False}) == report
+
+
+async def test_r23_emergency_beats_busy_and_reader_failure(backend, llm, add_parent, add_log, monkeypatch):
+    parent = add_parent()
+    log = add_log(parent, status="in-progress")
+
+    async def unavailable(*args, **kwargs):
+        raise LLMUnavailable("offline")
+
+    monkeypatch.setattr(post_call, "summarize_transcript", unavailable)
+    await finalize(parent, log, transcript="User: Help", emergency=True,
+                   assistant_failed=True, dynamic_reschedule=RESCHEDULE)
+    assert log["status"] == "completed"
+    assert "Emergency" in log["summary"] and log["extracted_data"]["concerns"]
+    assert "dynamic_reschedule" not in log["extracted_data"]

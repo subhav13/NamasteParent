@@ -287,7 +287,7 @@ async def call_plan_leg() -> None:
                 if schema is not summarize.ExtractedReport:
                     return schema(context="Asha spoke.")
                 return schema(medicines=[{"name": "Metformin", "dose": "dinner", "answer": "took it"}],
-                              summary="Asha says it is taken.", breakfast_items=["poha", "Metformin tablet"])
+                              concerns=["Chest pain after taking BP medicine"], summary="Asha says it is taken.", breakfast_items=["poha", "Metformin tablet"])
 
             real = summarize.generate_json, memory_service.generate_json
             summarize.generate_json = memory_service.generate_json = claims
@@ -317,7 +317,9 @@ async def call_plan_leg() -> None:
                          (morning.get("medicine_status"), morning.get("medicines_taken")), ("unknown", []))
             record.equal("no reader answer survives without a prescription", morning.get("medicine_answers"), [])
             told = (await database.get_call_log("claim-evening"))["summary"] or ""
-            record.check("nor is the family told so in the summary", "taken" not in told, told)
+            record.check("nor is the family told so in the summary", "taken" not in told and "poha" in told
+                         and "Medicines not verified" in told, told)
+            record.check("mixed concerns keep a follow-up warning", "Urgent follow-up" in told, told)
             record.equal("a tablet is not listed as breakfast", evening.get("breakfast_items"), ["poha"])
             note = (await database.get_call_log("now"))["extracted_data"] or {}
             rows = (await database.execute(
@@ -657,6 +659,22 @@ async def medicine_boundary_leg() -> None:
                 said = await call.turn("अच्छा नमस्ते", text_reply("नमस्ते, अपना ध्यान रखिए।"))
                 record.check("a goodbye before the doses are asked is let go",
                              not any(question in call.voiced() for question in call.questions()), said)
+            async with fresh(WITH_DOSES) as call:
+                await call.turn("हेलो", text_reply("आप कैसी हैं?"))
+                await call.turn("हेलो, कौन?", text_reply("मैं आशा हूँ।"))
+                said = await call.turn("अच्छा अच्छा, नमस्ते बेटा", text_reply("जी, नमस्ते!"))
+                record.check("a greeting echo keeps the agenda open", said.endswith(call.questions()[0]), said)
+            async with fresh(WITH_DOSES) as call:
+                await to_the_first_question(call)
+                first = call.session.talk.agenda[0].dose
+                server.reply_audio, server.tts_delay = TWO_SECONDS, 1.5
+                await call.turn("पता नहीं")
+                await until(lambda: call.session.speech.started.is_set())
+                server.transcript, server.llm_replies = "एक मिनट बेटा", [text_reply("जी।")]
+                await call.harness.say()
+                await until(lambda: any("एक मिनट" in line for line in call.session.transcript))
+                record.equal("the referral cannot answer the next question", call.session.talk.responded == [first], True)
+                server.reply_audio, server.tts_delay = REPLY_AUDIO, 0
             # A delayed question must stay open. Speech is never proof of adherence.
             async with fresh(WITH_DOSES) as call:
                 await to_the_first_question(call)
@@ -734,6 +752,10 @@ async def medicine_boundary_leg() -> None:
                 record.equal("an emergency the model reports gets our line", said, HINDI.emergency)
                 later = await call.turn("अच्छा, बेटे को बुलाती हूँ", text_reply("जी, जल्दी बुलाइए।"))
                 record.equal("and nothing of ours is asked after it", later, HINDI.emergency)
+                await call.turn("बाद में", tool_reply("schedule_busy_callback", {"delay_minutes": 15}))
+                record.equal("no callback after help", call.session.dynamic_reschedule, None)
+                server.llm_errors = [503]
+                record.equal("no repeat request after help", await call.turn(FINE), HINDI.emergency)
         finally:
             await server.stop()
 
