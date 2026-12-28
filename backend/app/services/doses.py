@@ -13,7 +13,7 @@ A dose a call leaves open is asked about once more, on the next day, and then le
 
 import re
 from collections.abc import Collection, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 
 from app.schemas import HealthReport
@@ -358,8 +358,17 @@ def dated(
     return {**answer, "name": name, "dose": meal, "answer": said, "day": day.isoformat()}
 
 
+@dataclass
+class _Reading:
+    """Only a complete sequence identifies the days of repeated questions."""
+
+    positions: dict[Dose, str] = field(default_factory=dict)
+    unresolved: bool = False
+
+
 def _dated_together(
-    answers: list[dict], called_at: datetime, asked: Due, reminders: list[dict]
+    answers: list[dict], called_at: datetime, asked: Due, reminders: list[dict],
+    *, reading: _Reading | None = None,
 ) -> list[dict]:
     """One call's answers, dated.
 
@@ -392,6 +401,13 @@ def _dated_together(
             or not any(_same_dose(one, dose.answer(NO_ANSWER)) for one in found.values())
         ]
         fits = _fitting(free, name, meal)
+        # Historical imports retain their original dating rules. A live reader
+        # supplies no day, so a partial sequence cannot be aligned to either end.
+        if reading is not None and len({d.day for d in fits}) > 1:
+            if len(given) != len(fits):
+                reading.unresolved |= any(a["answer"] != NO_ANSWER for a in given)
+                continue
+            reading.positions.update((d, a["answer"]) for d, a in zip(fits, reversed(given)))
         # Else two answers about one dose are one: the last counts.
         last = next((a for a in reversed(given) if a["answer"] != NO_ANSWER), given[-1])
         pairs = zip(reversed(given), fits) if min(len(given), len(fits)) > 1 else [(last, None)]
@@ -526,13 +542,28 @@ def settle(
     _, asked = to_call(reminders, called_at, earlier)
     answers = [a.model_dump() | {"answer": NO_ANSWER} if a.answer == "took it" else a.model_dump()
                for a in report.medicine_answers]
-    dated_answers = _dated_together(answers, called_at, asked, reminders)
+    first, second = _Reading(), _Reading()
+    dated_answers = _dated_together(answers, called_at, asked, reminders, reading=first)
     if report._retry_answers:
-        # Both readers saw the same agenda. Resolve positions independently before
-        # applying precedence, with the first reading winning substantive ties.
         retry = [a.model_dump() for a in report._retry_answers]
-        dated_retry = _dated_together(retry, called_at, asked, reminders)
+        dated_retry = _dated_together(retry, called_at, asked, reminders, reading=second)
         dated_answers = newer_wins(dated_retry, dated_answers)
+
+    # Two readings of the same utterance are not successive updates. Keep
+    # agreements and independently identified answers, never union disagreements.
+    disputed = {dose for dose in first.positions.keys() & second.positions.keys()
+                if first.positions[dose] != second.positions[dose]}
+    if disputed or first.unresolved or second.unresolved:
+        from app.services.call_notes import FOLLOW_UP
+
+        dated_answers = [a for a in dated_answers
+                         if not any(_same_dose(a, d.answer(NO_ANSWER)) for d in disputed)]
+        # The aggregate status also came from undated evidence. Recompute it
+        # from surviving occurrences so it cannot charge today's score.
+        report = report.model_copy(update={
+            "medicine_status": "unknown",
+            "concerns": list(dict.fromkeys([*report.concerns, FOLLOW_UP])),
+        })
     given = [a for a in dated_answers
              if a["answer"] in _MISSED or a["answer"] in (LATER, DUE_LATER)]
     for dose in responded:

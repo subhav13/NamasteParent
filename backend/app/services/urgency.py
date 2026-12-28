@@ -13,6 +13,12 @@ _URGENT, _DENIED, _EVENT, _UNCERTAIN, _LIST_START, _JOIN, _NOUN = (
 )
 
 
+_PREDICATE, _UNCLEAR, _LIST_END = (
+    regex.compile(_RULES[key], regex.I | regex.ASCII)
+    for key in ("predicate", "unclearClause", "listEnd")
+)
+
+
 def _in_denied_list(before: str) -> bool:
     """A list can include ordinary nouns. An independent event ends its scope."""
     tail = _LIST_START.split(before[-256:])
@@ -37,9 +43,18 @@ def disposition(text: str) -> Disposition:
             result = Disposition.FOLLOW_UP
             continue
         # A finite verb starts a new event, even after a denied list of symptoms.
-        listed = _in_denied_list(before)
-        if not _DENIED.search(before) and (not listed or _EVENT.match(text[found.start():])):
+        if _DENIED.search(before):
+            continue
+        if not _in_denied_list(before) or _EVENT.match(text[found.start():]):
             return Disposition.URGENT
+        # A coordinated noun may itself be the subject of a new clause.
+        # Only a bare list item inherits the denial without qualification.
+        tail = text[found.end():found.end() + 128]
+        if not _LIST_END.match(tail):
+            clause = _JOIN.split(regex.split(r"[.;:!?]", tail, maxsplit=1)[0], maxsplit=1)[0]
+            if _PREDICATE.match(clause) and not _UNCLEAR.search(clause):
+                return Disposition.URGENT
+            result = Disposition.FOLLOW_UP
     return result
 
 

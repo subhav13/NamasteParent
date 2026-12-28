@@ -4153,3 +4153,14 @@ The unchanged product at `2f47de3` failed six of fourteen new backend cases on e
 | R27-4 | 1 × 3 = 3 | Filed as #166. Context loading and call reopening are unchanged. |
 
 The verification plan retains 233 serial mutations and the offline D1 refusal. Four additional sensitivity checks restore the old reader merge, backend denial rules, frontend denial rules and retry dispatch separately in disposable copies and require the new assertions to fail. SQLite and the D1 stand-in are the repository’s two test paths. A non-SQLite selector does not establish PostgreSQL coverage.
+
+## Review 28 corrections
+
+At `dc2d469`, the new persistence fixtures failed 11 of 13 cases on SQLite and the D1 stand-in. The dashboard fixture also failed. Identical fixtures passed after the corrections.
+
+| Finding | Likelihood × severity | Resolution |
+|---|---:|---|
+| R28-1 | 1 × 7 = 7 | An incomplete repeated sequence cannot identify a day. Retain dates supported by a complete reading, exclude conflicting positions and request human follow-up. Recompute medication status from remaining evidence. The tests check both reader orders, reversed answers, two short readings, daily scores and the protected note. No positive credit is given. |
+| R28-2 | 1 × 9 = 9 | Inspect what follows a coordinated symptom. A bare noun can inherit denial. An independent affirmative predicate can raise urgency. An unclear relationship requests follow-up. Test the persisted warning, coverage and score alongside the dashboard. The bounded English rules cannot classify every construction. |
+
+The verification contract retains all 233 named mutations, the D1 refusal and four Review 27 sensitivity checks. Three more restore the previous occurrence logic, saved urgency rules and dashboard logic separately. The isolated worker proof used distinct port ranges and temporary copies, with named failures on both stores and cleanup confirmed. The timeout case in #166 remains unchanged.

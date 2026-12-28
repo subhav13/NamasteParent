@@ -847,3 +847,66 @@ async def test_r27_retry_during_allowance(backend, queue, llm, add_parent, add_l
         assert call_notes.EMERGENCY in log["summary"]
         assert sorted(r["status"] for r in backend.db.rows("call_logs")) == ["completed", "failed"]
     assert len(backend.dialer.calls) == len(queue) == (0 if emergency else 1)
+
+
+@pytest.mark.parametrize("first,second,missed", [
+    ("FT", "F", 0), ("F", "FT", 0), ("TF", "F", 1), ("F", "TF", 1),
+    ("FT", "TF", None), ("TF", "FT", None), ("F", "F", None),
+])
+async def test_r28_occurrences(backend, add_parent, add_log, llm, monkeypatch, first, second, missed):
+    from app.services.metrics_service import process_call_report
+
+    parent = add_parent(takes_medications=True, timezone="UTC")
+    days = ["2027-01-04", "2027-01-05"]
+    course = [doses.Dose("Amlodipine", "breakfast", datetime.fromisoformat(day).date()) for day in days]
+    unanswered = course[0].answer(doses.NO_ANSWER)
+    await process_call_report(parent, HealthReport(medicine_answers=[unanswered]),
+                              datetime.fromisoformat(days[0] + "T12:00:00+00:00"))
+    context = {**parent, "reminders": [{**MORNING_PARENT["reminders"][0], "title": "Amlodipine"}],
+               "doses_asked": [{**unanswered, "asked_on": days[:1]}]}
+    log = add_log(parent, status="in-progress", created_at=days[1] + "T12:00:00+00:00")
+    readings = iter([(first, []), (second, ["knee pain"])])
+
+    async def reader(*args):
+        sequence, concerns = next(readings)
+        return ExtractedReport(summary="She has knee pain this morning.", concerns=concerns,
+                               medicines=[{"name": "Amlodipine", "dose": "breakfast",
+                                           "answer": "forgot it" if code == "F" else "took it"}
+                                          for code in sequence])
+
+    monkeypatch.setattr(summarize, "generate_json", reader)
+    await finalize(context, log, responded=course)
+    note = log["extracted_data"]
+    expected = {day: "forgot it" if i == missed else doses.NOT_VERIFIED for i, day in enumerate(days)}
+    assert {a["day"]: a["answer"] for a in note["medicine_answers"]} == expected
+    assert len(note["medicine_answers"]) == 2 and not note["medicines_taken"]
+    assert "knee pain" in log["summary"] and call_notes.FOLLOW_UP in log["summary"]
+    assert log["summary"].endswith(call_notes.UNVERIFIED)
+    rows = sorted(backend.db.rows("parent_daily_metrics"), key=lambda r: r["date"])
+    assert [r["date"] for r in rows] == days
+    for i, row in enumerate(rows):
+        assert row["medication_score"] == (0 if i == missed else None)
+        assert row["raw_report"]["medicine_answers"][0]["answer"] == expected[row["date"]]
+        assert row["vitality_score"] == 100 - 30 * (i == missed) - 10 * i
+
+
+@pytest.mark.parametrize("sentence,level", [
+    ("She had no fever and shortness of breath continued throughout the night.", "high"),
+    ("She had no fever and chest pain worsened overnight.", "high"),
+    ("She had no fever and chest pain was getting worse.", "high"),
+    ("She had no fever and shortness of breath remained unclear.", "medium"),
+    ("She had no fever or trouble breathing.", "none"),
+    ("She had no fever but shortness of breath continued throughout the night.", "high"),
+])
+async def test_r28_predicate(backend, add_parent, add_log, llm, sentence, level):
+    parent = add_parent(takes_medications=True)
+    log = add_log(parent, status="in-progress")
+    llm.summary = sentence
+    await finalize(parent, log)
+    row, = backend.db.rows("parent_daily_metrics")
+    if level == "none":
+        assert not log["extracted_data"]["concerns"] and row["vitality_score"] == 100
+    else:
+        warning = call_notes.URGENT if level == "high" else call_notes.FOLLOW_UP
+        assert warning in log["summary"] and warning in row["raw_report"]["concerns"]
+        assert row["coverage_report"]["risk_level"] == level and row["vitality_score"] < 100

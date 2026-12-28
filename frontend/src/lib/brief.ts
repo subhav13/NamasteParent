@@ -431,7 +431,11 @@ const JOIN = /(?:,\s*(?:(?:and|or|nor)\s+)?|\s+(?:or|nor|and)\s+)/i;
 const NOUN = /^(?!(?:appetite|relief)\b)(?:(?!(?:but|yet|then|however|reported|reports|developed|had|has|and|or|nor)\b)[\w-]+(?:\s+|$)){1,4}$/i;
 const EVENT = /^(?:collapsed|fell|fainted|slipped|passed out|blacked out)\b/i;
 const UNCERTAIN = /\b(?:unsure|uncertain|unclear|possible|possibly|maybe|might)(?:\s+(?!(?:but|then|and|yet)\b)[\w-]+){0,5}\s+$/i;
+const PREDICATE = /^\s+(?:(?:[a-z]+ly)\s+){0,2}(?:[a-z]{2,}ed|is|are|was|were|has|have|had|continues|persists|worsens|hurts|began|got|grew)\b/i;
+const UNCLEAR = /\b(?:unclear|uncertain|unsure|unknown|not|never|possibly|perhaps|maybe|might)\b/i;
+const LIST_END = /^\s*(?:$|[.,;:!?]|\b(?:or|nor|and|but|yet)\b)/i;
 export const urgencyRules = {
+  predicate: PREDICATE.source, unclearClause: UNCLEAR.source, listEnd: LIST_END.source,
   urgent: URGENT.source, denied: DENIED.source, listStart: LIST_START.source,
   coordination: JOIN.source, nounGroup: NOUN.source, event: EVENT.source, uncertain: UNCERTAIN.source,
 };
@@ -448,8 +452,14 @@ export function isUrgent(worry: string): boolean {
   for (const found of worry.matchAll(URGENT)) {
     const before = worry.slice(0, found.index);
     if (UNCERTAIN.test(before)) continue;
-    const listed = inDeniedList(before);
-    if (!DENIED.test(before) && (!listed || EVENT.test(worry.slice(found.index)))) return true;
+    if (DENIED.test(before)) continue;
+    if (!inDeniedList(before) || EVENT.test(worry.slice(found.index))) return true;
+    const end = found.index + found[0].length;
+    const tail = worry.slice(end, end + 128);
+    if (!LIST_END.test(tail)) {
+      const clause = tail.split(/[.;:!?]/, 1)[0].split(JOIN, 1)[0];
+      if (PREDICATE.test(clause) && !UNCLEAR.test(clause)) return true;
+    }
   }
   return false;
 }

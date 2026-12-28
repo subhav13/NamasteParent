@@ -638,3 +638,18 @@ it("R27 scopes denials across symptom lists before offering emergency guidance",
     assert.equal(card.reasons.some(reason => reason.kind === "urgent"), urgent, sentence);
   }
 });
+
+it("R28 evaluates the predicate of a symptom after a denied noun", () => {
+  for (const [sentence, urgent] of [
+    ["She had no fever and shortness of breath continued throughout the night.", true],
+    ["She had no fever and chest pain worsened overnight.", true],
+    ["She had no fever and chest pain was getting worse.", true],
+    ["She had no fever and shortness of breath remained unclear.", false],
+    ["She had no fever or trouble breathing.", false],
+    ["She had no fever but shortness of breath continued throughout the night.", true],
+  ] as const) {
+    const card = brief(input([call(0, { concerns: [sentence] })]));
+    assert.equal(card.reasons.some(reason => reason.kind === "urgent"), urgent, sentence);
+    if (sentence.includes("unclear")) assert.notEqual(card.level, "clear");
+  }
+});
