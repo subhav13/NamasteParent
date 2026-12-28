@@ -43,7 +43,8 @@ from app import languages
 from app.logger import logger
 from app.services.speech import TTS_URL
 from app.voice import spoken
-from app.voice.session import CallSession, SpokenTextTracker
+from app.voice.bounded import turns
+from app.voice.session import OUTPUT_BLOCKS, CallSession, HouseLine, QuestionAudio, SpokenTextTracker
 
 STT_URL = "wss://api.sarvam.ai/speech-to-text-realtime/ws"
 AUTH_HEADER = "api-subscription-key"
@@ -271,6 +272,7 @@ class BulbulTTSService(TTSService):
         voice: str,
         language_code: str,
         url: str | None = None,
+        call_session: CallSession | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -286,6 +288,8 @@ class BulbulTTSService(TTSService):
         self._pinger: asyncio.Task | None = None
         self._unflushed = False  # text sent since the last flush
         self._pending = 0  # flushes still waiting for their completion event
+        self._session = call_session
+        self._question: tuple[int, str] | None = None
         self._heard_audio = False
 
     @property
@@ -321,6 +325,15 @@ class BulbulTTSService(TTSService):
         if not self._busy:
             await self.start_ttfb_metrics()
             yield TTSStartedFrame()
+        if self._session:
+            talk = self._session.talk
+            # A flush separates the lead from the exact, app-authored question. Bulbul
+            # sends one final per flush. Never infer identity from a medicine substring.
+            for item in talk.agenda or ():
+                if item.dose and item.key == talk.pending and text.strip() == item.lines[0]:
+                    await self.flush_audio()
+                    self._question = (self._pending, item.key)
+                    break
         self._unflushed = True
         await _send_json(self._ws, {"type": "text", "data": {"text": text}})
         await self.start_tts_usage_metrics(text)
@@ -375,7 +388,7 @@ class BulbulTTSService(TTSService):
         # This socket is finished, so the next sentence opens a new one.
         self._ws = None
         if self._busy:
-            self._unflushed, self._pending = False, 0
+            self._forget()  # what was not synthesised was not heard out
             await self.push_frame(TTSStoppedFrame())
         await ws.close()
 
@@ -385,13 +398,27 @@ class BulbulTTSService(TTSService):
             self._heard_audio = True
             await self.stop_ttfb_metrics()
             audio = base64.b64decode(data["audio"])
+            if audio and self._question and self._question[0] == 0:
+                # The transport retains a partial PCM chunk across data frames.
+                # Drain any lead samples before the marker. At most one chunk of
+                # silence remains, so only question sound can open eligibility.
+                padding = bytes(2 * (self.sample_rate // 100) * OUTPUT_BLOCKS)
+                await self.push_frame(TTSAudioRawFrame(padding, self.sample_rate, 1))
+                await self.push_frame(QuestionAudio(self._question[1]))
+                self._question = None
             await self.push_frame(TTSAudioRawFrame(audio, self.sample_rate, 1))
         elif kind == "event" and data.get("event_type") == "final":
+            if self._question:
+                ahead, key = self._question
+                self._question = (ahead - 1, key) if ahead else None
             self._pending = max(0, self._pending - 1)
             if not self._busy:
                 await self.push_frame(TTSStoppedFrame())
         elif kind == "error":
             code = data.get("code")
+            if self._session:
+                self._session.talk.failed_question = self._session.talk.pending
+                self._session.talk.audible = None
             # Settings rejected before any audio means the call would stay mute.
             fatal = code in (400, 422) and not self._heard_audio
             await self.push_error(f"Text to speech error {code}.", fatal=fatal)
@@ -401,8 +428,12 @@ class BulbulTTSService(TTSService):
             await asyncio.sleep(self.PING_SECONDS)
             await _send_json(self._ws, {"type": "ping"})
 
-    async def _close(self) -> None:
+    def _forget(self) -> None:
+        self._question = None
         self._unflushed, self._pending = False, 0
+
+    async def _close(self) -> None:
+        self._forget()
         if self._reader:
             await self.cancel_task(self._reader)
             self._reader = None
@@ -458,6 +489,23 @@ class SarvamLLMService(SpokenTextTracker, OpenAILLMService):
 
     async def run_function_calls(self, function_calls):
         self._used_tools = True
+        self.session.tools_called |= {c.function_name: c.arguments or {} for c in function_calls}
+        for call in function_calls:
+            if call.function_name == "report_health_metric":
+                told = call.arguments or {}
+                self.session.talk.noted(told.get("metric_type"), told.get("status"))
+        if any(c.function_name == "report_emergency" for c in function_calls):
+            # Said at once, by our line: the model is not asked again.
+            self.session.talk.reported_emergency = True
+            self.session.talk.emergency = True
+            self.session.talk.close(len(turns(self.session.transcript)))
+            self.session.fixed_reply = True
+        if any(c.function_name == "report_health_metric" and (c.arguments or {}).get("metric_type") == "meds"
+               for c in function_calls):
+            self.session.talk.medicine_metric = True
+            # The model has filed a medicine, so one came up: the door closes on this reply.
+            self.session.talk.close(len(turns(self.session.transcript)))
+            self.session.fixed_reply = True
         # end_call is left out: it waits for speech, so nothing may wait for it.
         self.session.open_tools = sum(
             c.function_name != "end_call" and self.has_function(c.function_name)
@@ -492,12 +540,15 @@ class SarvamLLMService(SpokenTextTracker, OpenAILLMService):
         self._failures += 1
         logger.warning(f"[LLM] No reply ({type(error).__name__}), {self._failures} in a row.")
         lines = spoken.for_parent(self.session.parent_context)
+        if self.session.talk.emergency:
+            await self.push_frame(HouseLine(f" {lines.emergency}"))
+            return
         if self._failures < MAX_LLM_FAILURES:
-            await self.push_frame(LLMTextFrame(f" {lines.retry}"))
+            await self.push_frame(HouseLine(f" {lines.retry}"))
             return
         self._given_up = True
         self.session.assistant_failed = True
-        await self.push_frame(LLMTextFrame(f" {lines.line_trouble} {lines.goodbye}"))
+        await self.push_frame(HouseLine(f" {lines.line_trouble} {lines.goodbye}"))
         # Not awaited here: the goodbye is only spoken once this method has returned.
         self.create_task(self._hang_up_after_goodbye())
 

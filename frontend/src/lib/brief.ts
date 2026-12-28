@@ -6,6 +6,7 @@
  * A day with no answer is a gap, never good news.
  */
 
+import spec from "./urgency.json";
 import { addDays, careDay, daysBetween, LATER, medicineDays, NO_ANSWER, type MedicineDay } from "./doses";
 import { checkInState, latestCheckIn } from "./health";
 import { quoteFor, type Quote } from "./herWords";
@@ -313,7 +314,7 @@ function openReason(days: Medicines, latest: Day, today: Day, { gender, reminder
       beforeMeal: isBeforeMeal(name, dose, reminders),
     });
     const doses = medicine.answers
-      .filter(({ answer, saidOn }) => (answer === NO_ANSWER || answer === LATER) && recent(saidOn))
+      .filter(({ answer, saidOn }) => (answer === NO_ANSWER || answer === "not verified" || answer === LATER) && recent(saidOn))
       .map(({ name, dose, saidOn, heardAt }) => place(name, dose, saidOn, heardAt));
     if (doses.length || medicine.answers.length || medicine.status !== "pending" || !recent(medicine.saidOn)) return doses;
     // Heard of without saying which dose: only that something was still to be taken.
@@ -384,12 +385,15 @@ const MOVING: [RegExp, what: string][] = [
 ];
 const ACHES: Topic[] = ["knee", "back", "dizziness", "fall"];
 
-// What the companion itself treats as an emergency, in the words a note puts it. Unsure means urgent.
+// What the companion itself treats as an emergency, in the words a note puts it.
 const HURTS = String.raw`(?:pain\w*|hurt\w*|ach(?:e|es|ing)|tight\w*|pressure|heav\w*|discomfort|burn\w*)`;
 const URGENT = new RegExp(
   [
     String.raw`\bchest\b[^.,;]{0,20}?\b${HURTS}`,
     String.raw`\b${HURTS}[^.,;]{0,20}?\bchest\b`,
+    "urgent follow-up",
+    "low blood sugar",
+    "severe dizziness",
     "heart attack",
     String.raw`(?:difficult\w*|trouble|problem\w*|hard|unable|not able|cannot|can't|could ?not|couldn't) (?:in |to |with )?breath\w*`,
     String.raw`breath(?:ing)? (?:difficult\w*|problem\w*|trouble|issue\w*)`,
@@ -419,11 +423,245 @@ const URGENT = new RegExp(
   ].join("|"),
   "gi",
 );
-// A denial counts only right before the word, so "no relief from chest pain" stays urgent.
-const DENIED = /(?:\b(?:no|not|never|without|den(?:y|ies|ied))|n't)(?: (?:any|a|more|further|new|recent|history of|signs? of|complaints? of))* $/i;
+export const urgencyRules = { ...spec, urgent: URGENT.source };
+
+type Span = [number, number];
+type Assertion = "ASSERTED" | "DENIED" | "UNCERTAIN" | "NON_ASSERTED" | "UNKNOWN";
+type Polarity = "affirmative" | "negative" | "unspecified";
+type Evidence = {
+  span: Span;
+  subject: Span;
+  role: "shared" | "object" | "event" | "unresolved";
+  subjectPolarity: Polarity;
+  reportPolarity: Polarity;
+  assertion: Assertion;
+  urgentCandidate: boolean;
+};
+type Member = {
+  start: number; text: string; owner: string; noun: string; frame: string; tail: string;
+  uncertainOwner: boolean; finiteHead: boolean; missingPredicate: boolean; question: boolean;
+};
+type Pattern = Exclude<keyof typeof spec, "bounds" | "decisions">;
+const rx = Object.fromEntries(Object.entries(urgencyRules)
+  .filter(([, value]) => typeof value === "string")
+  .map(([key, value]) => [key, new RegExp(String(value), "i")])) as Record<Pattern, RegExp>;
+
+function* parts(text: string, separator: RegExp): Generator<[number, string]> {
+  let start = 0;
+  for (const match of text.matchAll(new RegExp(separator, "gi"))) {
+    yield [start, text.slice(start, match.index)];
+    start = match.index + match[0].length;
+  }
+  yield [start, text.slice(start)];
+}
+
+function noun(words: string): boolean {
+  if (rx.excludedHead.test(words) || !rx.nounGroup.test(words) || rx.event.test(words)) return false;
+  if (rx.urgent.exec(words)?.[0] === words) return true;
+  return words.split(/\s+/).every((w, i, tokens) => !rx.auxiliary.test(w) &&
+    (!rx.change.test(w) || (i < tokens.length - 1 && rx.modifier.test(w))));
+}
+
+function readMember(offset: number, text: string): Member {
+  let marker = rx.owner.exec(text);
+  // Only negate the objects of a locally negated possession predicate.
+  for (const verb of text.matchAll(new RegExp(rx.possession, "gi"))) {
+    if (rx.negator.test(text.slice(0, verb.index))) {
+      if (!marker || verb.index < marker.index) marker = verb;
+      break;
+    }
+  }
+  if (marker && (rx.urgent.test(text.slice(0, marker.index)) || rx.pain.test(text.slice(0, marker.index))
+    || rx.excludedHead.test(text.slice(marker.index + marker[0].length)))) marker = null;
+  const body = text.slice(marker ? marker.index + marker[0].length : 0).trimStart();
+  // A leading finite predicate owns this member. A trailing auxiliary
+  // can still be part of a passive report shared by the whole list.
+  const head = rx.urgent.exec(body) ?? rx.pain.exec(body);
+  const prefix = head ? body.slice(0, head.index) : body;
+  const finiteHead = !!head && rx.finiteHead.test(prefix);
+  // Retain modality from the whole predicate, even before a negative marker.
+  const governing = text.slice(0, text.length - body.length + prefix.length);
+  const question = rx.question.test(governing);
+  const uncertainOwner = question || rx.doubt.test(governing);
+  const missingPredicate = !!head && rx.subject.test(prefix) && !finiteHead && !rx.finite.test(head[0]);
+  const match = rx.reportFrame.exec(body);
+  const frame = match?.index && !rx.independent.test(body) ? match : null;
+  return {
+    finiteHead, uncertainOwner, missingPredicate, question,
+    start: offset + text.length - body.length, text: body, owner: marker?.[0] ?? "",
+    noun: (frame ? body.slice(0, frame.index) : body).trimEnd(),
+    frame: frame?.[0] ?? "", tail: frame ? body.slice(frame.index + frame[0].length) : "",
+  };
+}
+
+function newEvent(member: Member): boolean {
+  if (member.finiteHead || rx.independent.test(member.text)) return true;
+  const hit = rx.urgent.exec(member.noun);
+  if (!hit) return false;
+  const after = member.noun.slice(hit.index + hit[0].length).trim().split(/\s+/);
+  const predicate = after.find(word => !rx.auxiliary.test(word)) ?? "";
+  return rx.event.test(member.noun.slice(hit.index)) || rx.finite.test(hit[0]) || rx.change.test(predicate);
+}
+
+// A noun can own a finite predicate. A fragment cannot assert an event.
+function nominalClause(member: Member): Member {
+  if (member.owner || member.frame || member.finiteHead || rx.subject.test(member.text)) return member;
+  const hit = rx.urgent.exec(member.noun) ?? rx.pain.exec(member.noun);
+  if (!hit) return { ...member, uncertainOwner: member.uncertainOwner || !rx.finiteHead.test(member.text) };
+  if (rx.event.test(hit[0]) || rx.finite.test(hit[0])) return member;
+  const end = hit.index + hit[0].length;
+  const subject = member.noun.slice(0, end);
+  const tail = member.noun.slice(end).trim();
+  const words = tail.split(/\s+/);
+  const predicate = words.find(word => !rx.auxiliary.test(word)) ?? "";
+  const finite = rx.finiteChange.test(predicate) || rx.finiteHead.exec(words[0])?.[0] === words[0];
+  if (noun(subject) && finite && rx.change.test(predicate) && !rx.negation.test(tail)) return member;
+  return { ...member, uncertainOwner: true };
+}
+
+// A coordinated object list is local to one predicate scope.
+function* members(clause: string, offset: number) {
+  for (const [boundary, scope] of parts(clause, rx.subordinator)) {
+    for (const [relative, text] of parts(scope, rx.coordination)) {
+      const pos = boundary + relative;
+      let nested = boundary > 0 && relative === 0;
+      let start = 0;
+      if (rx.possession.test(text)) {
+        let objectStart: number | undefined;
+        const possession = new RegExp(rx.possession, "iy");
+        for (const token of text.matchAll(/\S+/g)) {
+          const at = token.index;
+          possession.lastIndex = at;
+          if (possession.test(text)) objectStart = at + token[0].length;
+          if (objectStart === undefined || !rx.subject.test(token[0]) || !text.slice(objectStart, at).trim()) continue;
+          const part = readMember(offset + pos + start, text.slice(start, at).trimEnd());
+          yield { pos: pos + start, member: nested ? nominalClause(part) : part, nested };
+          start = at;
+          nested = true;
+          objectStart = undefined;
+        }
+      }
+      const part = readMember(offset + pos + start, text.slice(start));
+      yield { pos: pos + start, member: nested ? nominalClause(part) : part, nested };
+    }
+  }
+}
+
+function* groups(clause: string, offset: number) {
+  let group: Member[] = [];
+  let end = 0;
+  for (const { pos, member, nested } of members(clause, offset)) {
+    if (nested && group.length) {
+      if (group[0].question || (member.missingPredicate && !newEvent(member))) {
+        member.uncertainOwner = true;
+        member.question ||= group[0].question;
+      }
+      yield group;
+      group = [];
+    }
+    const choice = rx.alternative.test(clause.slice(end, pos));
+    const alternative = choice && !rx.subject.test(member.text);
+    if (group[0]?.question && choice && (!alternative || member.owner || group.at(-1)?.frame)) {
+      // The predicate can have its own subject inside a shared question.
+      member.uncertainOwner = true;
+      member.question = true;
+    }
+    end = member.start - offset + member.text.length;
+    const previous = group.at(-1);
+    if (previous && (member.owner || previous.frame
+      || (newEvent(member) && !(alternative && group[0].uncertainOwner))
+      || (!group[0].uncertainOwner && !noun(previous.noun)))) {
+      yield group;
+      group = [];
+    }
+    group.push(member);
+  }
+  if (group.length) yield group;
+}
+
+function resolve(group: Member[], index: number, hit: RegExpExecArray, urgentCandidate: boolean): Evidence {
+  const first = group[0], last = group[group.length - 1], member = group[index];
+  const end = member.start + hit.index + hit[0].length;
+  const span: Span = [member.start + hit.index, end];
+  if (!urgentCandidate && hit[0].toLowerCase() === "fell") {
+    return { span, subject: span, role: "unresolved", subjectPolarity: "unspecified",
+      reportPolarity: "unspecified", assertion: "NON_ASSERTED", urgentCandidate };
+  }
+  const before = member.text.slice(0, hit.index);
+  const after = member.noun.slice(hit.index + hit[0].length).trim();
+  const predicate = after.split(/\s+/).find(w => !rx.auxiliary.test(w)) ?? "";
+  const change = rx.change.test(predicate);
+  const event = rx.event.test(member.text.slice(hit.index)) || (urgentCandidate && rx.finite.test(hit[0]));
+  const active = rx.activeDenial.test(first.owner);
+  const object = active || rx.objectDenial.test(first.owner) || rx.possession.test(first.owner);
+  const complement = rx.complement.exec(last.tail);
+  const state = !!complement && rx.change.test(complement[1]);
+  const negativeFrame = rx.negation.test(last.frame);
+  // A complement alone cannot change an explicitly negative subject.
+  const independent = !!index && (event || change || (object && member === last && state));
+  let subject: Span = [first.start, Math.max(end, last.start + last.noun.length)];
+  if (independent || change || event || group.length === 1) {
+    const verb = rx.subjectVerb.exec(before);
+    subject = [member.start + (verb ? verb.index + verb[0].length : 0), end];
+  }
+  if (!index && group.length > 1 && object && state) {
+    const prior = group[group.length - 2];
+    subject = [first.start, prior.start + prior.noun.length];
+  }
+  const reportPolarity = negativeFrame || (active && !independent) ? "negative" : last.frame ? "affirmative" : "unspecified";
+  const negative = rx.denied.test(before) || (!!first.owner && !active && !independent);
+  const doubt = first.uncertainOwner || rx.uncertain.test(before) || rx.doubt.test([after, last.frame, last.tail].join(" "));
+  const outsideBounds = group.length > spec.bounds.members || last.start + last.noun.length - first.start > spec.bounds.subject
+    || last.tail.length > spec.bounds.tail;
+  const insideComplement = member === last && hit.index >= last.noun.length + last.frame.length;
+  const unresolvedNegation = member.finiteHead && !rx.denied.test(before) && !negativeFrame && rx.negation.test(before);
+  const unowned = negative && !rx.denied.test(before) && rx.possession.test(first.owner)
+    && !noun(member.text.slice(0, hit.index + hit[0].length));
+  const incomplete = !!(unowned || unresolvedNegation || (complement && !state && !insideComplement)
+    || (index && member.missingPredicate)
+    || (index && first.owner && after && !independent)
+    || (change && rx.negation.test(after)));
+  const facts: Record<string, boolean> = {
+    doubt, outsideBounds, negativeReport: reportPolarity === "negative",
+    negativeSubject: negative, incomplete,
+    positive: independent || !!last.frame || !first.owner, unresolved: true,
+  };
+  const assertion = spec.decisions.find(([key]) => facts[key])![1] as Assertion;
+  const role = rx.independent.test(before) ? "object"
+    : independent || event || change || member.finiteHead ? "event" : object ? "object" : "shared";
+  return {
+    span, subject, role: assertion === "UNKNOWN" || assertion === "UNCERTAIN" ? "unresolved" : role,
+    subjectPolarity: negative ? "negative" : !active || independent ? "affirmative" : "unspecified",
+    reportPolarity, assertion, urgentCandidate,
+  };
+}
+
+export function analyzeUrgency(text: string) {
+  const evidence: Evidence[] = [];
+  for (const [offset, clause] of parts(text, rx.boundary)) {
+    for (const group of groups(clause, offset)) {
+      group.forEach((member, index) => {
+        const urgent = [...member.text.matchAll(URGENT)];
+        const hits = urgent.map(hit => ({ hit, candidate: true }));
+        for (const hit of member.text.matchAll(new RegExp(rx.pain, "gi"))) {
+          if (!urgent.some(u => u.index <= hit.index && hit.index < u.index + u[0].length)) {
+            hits.push({ hit, candidate: false });
+          }
+        }
+        for (const { hit, candidate } of hits.sort((a, b) => a.hit.index - b.hit.index)) {
+          evidence.push(resolve(group, index, hit, candidate));
+        }
+      });
+    }
+  }
+  const denied = evidence.filter(e => e.assertion === "DENIED").map(e => e.span);
+  const disposition = evidence.some(e => e.urgentCandidate && e.assertion === "ASSERTED") ? "URGENT"
+    : evidence.some(e => ["UNCERTAIN", "UNKNOWN", "ASSERTED"].includes(e.assertion)) ? "FOLLOW_UP" : "NO_SIGNAL";
+  return { evidence, denied, disposition };
+}
 
 export function isUrgent(worry: string): boolean {
-  return [...worry.matchAll(URGENT)].some((found) => !DENIED.test(worry.slice(0, found.index)));
+  return analyzeUrgency(worry).disposition === "URGENT";
 }
 
 const sentence = (text: string) => {
@@ -677,8 +915,9 @@ export interface DayView {
 
 const gap = (text: string): Cell => ({ state: "gap", text });
 /** Asked about, and not all answered: a gap, but not one nobody asked about. */
+const UNVERIFIED = "asked, not verified";
 const NOT_KNOWN = "not known";
-export const askedAbout = ({ state, text }: Cell) => state !== "gap" || text === NOT_KNOWN;
+export const askedAbout = ({ state, text }: Cell) => state !== "gap" || text === NOT_KNOWN || text === UNVERIFIED;
 
 const MOOD_GRADES = ["very low", "low", "okay", "good", "very good"];
 const SLEEP_GRADES = ["very poor", "poor", "okay", "well", "very well"];
@@ -698,9 +937,9 @@ function mealsCell({ eaten, skipped }: DayFacts): Cell {
 }
 
 const MEDICINE_CELLS: Record<string, Cell> = {
-  taken: { state: "good", text: "taken" },
+  taken: { state: "good", text: "reported taken (unverified)" },
   missed: { state: "bad", text: "missed" },
-  partial: { state: "watch", text: "partly" },
+  partial: { state: "watch", text: "partly taken (unverified)" },
   pending: { state: "watch", text: "not yet" },
 };
 
@@ -720,7 +959,8 @@ export function weekOf({ logs, timeZone, now = Date.now() }: BriefInput): DayVie
     // A later call can tell of a day's dose, also of a day nobody was called.
     const medicine = medicines.get(day);
     const asked = medicine?.answers.some(({ answer }) => answer === NO_ANSWER);
-    const dose = medicine && (MEDICINE_CELLS[medicine.status] ?? (asked ? gap(NOT_KNOWN) : undefined));
+    const responded = medicine?.answers.some(({ answer }) => answer === "not verified");
+    const dose = medicine && (MEDICINE_CELLS[medicine.status] ?? (responded ? gap(UNVERIFIED) : asked ? gap(NOT_KNOWN) : undefined));
     if (!known) {
       const call = unanswered.has(day) ? "no answer" : "no call";
       const empty = gap(call);
@@ -742,13 +982,15 @@ export function medicineSummary(week: DayView[]): string {
   const asked = week.filter(({ medicines }) => medicines.state !== "gap");
   const taken = asked.filter(({ medicines }) => medicines.state === "good").length;
   // A day that was asked about and is not known is neither counted nor passed off as not asked.
-  const unsure = week.filter(({ medicines }) => medicines.text === NOT_KNOWN).length;
+  const unsure = week.filter(({ medicines }) => [NOT_KNOWN, UNVERIFIED].includes(medicines.text)).length;
   const also = unsure ? ` Not known on ${unsure === 1 ? "one day" : `${unsure} days`}.` : "";
   if (!asked.length) return unsure ? also.trim() : "Not asked about medicines on any of these days.";
   if (asked.length === 1) {
-    return `${taken ? "Taken" : "Not fully taken"} on the one day ${unsure ? "we know of" : "we asked"}.${also}`;
+    const partial = asked[0].medicines.text === MEDICINE_CELLS.partial.text;
+    const report = taken ? "Reported taken (unverified)" : partial ? "Reported partly taken (unverified)" : "Not fully taken";
+    return `${report} on the one day ${unsure ? "we know of" : "we asked"}.${also}`;
   }
-  return `Taken on ${taken} of the ${asked.length} days ${unsure ? "we know of" : "we asked"}.${also}`;
+  return `Reported taken (unverified) on ${taken} of the ${asked.length} days ${unsure ? "we know of" : "we asked"}.${also}`;
 }
 
 /** Days the family rang this week, against their aim. Doing more than the aim is not "5 of 3". */

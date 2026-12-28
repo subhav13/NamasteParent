@@ -10,6 +10,7 @@ import { AddParentSlideOver } from "@/components/parents/AddParentSlideOver";
 import { DetailPane } from "@/components/parents/DetailPane";
 import { ParentListCard } from "@/components/parents/ParentListCard";
 import { SchedulePanel } from "@/components/parents/SchedulePanel";
+import { TalkToAsha } from "@/components/rehearsal/TalkToAsha";
 import { TranslateCard } from "@/components/translate/TranslateCard";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Dialog } from "@/components/ui/Dialog";
@@ -165,6 +166,12 @@ export default function DashboardPage() {
                 onLatestCall={onLatestCall}
               />
             </div>
+          </div>
+        )}
+
+        {parents && !inDemo && (
+          <div className="mx-auto max-w-2xl pt-2">
+            <TalkToAsha />
           </div>
         )}
 

@@ -199,6 +199,14 @@ CREATE TABLE IF NOT EXISTS document_usage (
     PRIMARY KEY (user_id, day)
 ) STRICT;
 
+-- Talks with the rehearsal agent from a browser, counted per UTC day: each is billed to the server.
+CREATE TABLE IF NOT EXISTS rehearsal_usage (
+    who      TEXT NOT NULL CHECK (who IN ('signed', 'open')),
+    day      TEXT NOT NULL CHECK (day GLOB '????-??-??'),
+    sessions INTEGER NOT NULL,
+    PRIMARY KEY (who, day)
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS system_controls (
     id                     TEXT PRIMARY KEY NOT NULL CHECK (id = 'communications'),
     communications_stopped INTEGER NOT NULL DEFAULT 0 CHECK (communications_stopped IN (0, 1)),

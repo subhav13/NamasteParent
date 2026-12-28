@@ -4,6 +4,7 @@ from pydantic import BaseModel
 
 from app import database
 from app.logger import logger
+from app.services.call_notes import UNVERIFIED, medicine_text
 from app.services.llm_json import generate_json
 
 MAX_MEMORY_CHARS = 500
@@ -22,6 +23,11 @@ class MemoryNote(BaseModel):
 async def condense_memory(parent: dict, summary: str) -> None:
     """Store the new note and count the call."""
     try:
+        if summary.endswith(UNVERIFIED):
+            # Do not ask another reader to paraphrase the dose warning into a positive claim.
+            facts = summary.removesuffix(UNVERIFIED)[:MAX_MEMORY_CHARS - len(UNVERIFIED) - 1]
+            await database.increment_parent_call_count(parent["id"], f"{facts.rstrip()} {UNVERIFIED}")
+            return
         try:
             memory = await database.get_parent_memory(parent["id"])
         except ValueError:
@@ -37,7 +43,7 @@ async def condense_memory(parent: dict, summary: str) -> None:
             logger.warning(f"[Memory] Condensing failed ({type(e).__name__}); truncating.")
             note = f"{summary} {previous}"
         await database.increment_parent_call_count(
-            parent["id"], note.strip()[:MAX_MEMORY_CHARS]
+            parent["id"], (summary if medicine_text(note) else note).strip()[:MAX_MEMORY_CHARS]
         )
     except Exception as e:
         logger.error(f"[Memory] Could not update memory ({type(e).__name__}).")

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { after, before, describe, it, mock } from "node:test";
 import { api } from "./api";
-import { brief, isUrgent, medicineSummary, talkedSince, topicOf, weekOf, weeklyCount, type BriefInput } from "./brief";
+import { brief, isUrgent, urgencyRules, medicineSummary, talkedSince, topicOf, weekOf, weeklyCount, type BriefInput } from "./brief";
 import { demo } from "./demo/mode";
 import { addToDay, careDay, medicineDays, newerWins, tally, type MedicineDay } from "./doses";
 import { confirmation, reviewForm } from "./prescriptions";
@@ -162,7 +162,7 @@ describe("the reasons", () => {
       [
         "fell ill last week", "fell sick", "her sugar fell", "sugar level fell to 90", "fell asleep late",
         "trouble falling asleep", "hair fall", "it slipped her mind", "difficulty climbing stairs",
-        "no chest pain", "denies any chest pain", "without any breathlessness", "did not fall",
+        "no chest pain", "denies any chest pain", "no complaints of chest pain", "no chest pain or trouble breathing", "without any breathlessness", "did not fall",
         "she didn't faint",
       ],
     ],
@@ -197,7 +197,7 @@ describe("the reasons", () => {
       created_at: new Date(Date.parse(morning.created_at) + 3_600_000).toISOString(),
     };
     assert.deepEqual(titles([later, morning]), []);
-    assert.equal(weekOf(input([later, morning])).at(-1)!.medicines.text, "taken");
+    assert.equal(weekOf(input([later, morning])).at(-1)!.medicines.text, "reported taken (unverified)");
   });
 
   it("dates a dose by the day the server gave it, not by the call", () => {
@@ -274,7 +274,7 @@ describe("the week", () => {
       call(3, { medicine_status: "taken" }),
       call(4, { medicine_status: "unknown" }),
     ];
-    assert.equal(medicineSummary(weekOf(input(logs))), "Taken on 3 of the 4 days we asked.");
+    assert.equal(medicineSummary(weekOf(input(logs))), "Reported taken (unverified) on 3 of the 4 days we asked.");
     assert.equal(medicineSummary(weekOf(input([]))), "Not asked about medicines on any of these days.");
   });
 });
@@ -283,6 +283,12 @@ describe("a dose is a medicine, a meal and a day", () => {
   const dose = (name: string, answer: MedicineAnswer["answer"], day = "2027-01-08"): MedicineAnswer =>
     ({ name, dose: "breakfast", answer, day });
   const today = (values: Partial<CallLog>) => weekOf(input([call(0, values)])).at(-1)!.medicines;
+
+  it("never gives chart credit for a response or hides a historical result", () => {
+    assert.deepEqual(today({ medicine_status: "unknown", medicine_answers: [dose("Metformin", "not verified")] }),
+      { state: "gap", text: "asked, not verified" });
+    assert.equal(today({ medicine_status: "taken", medicine_answers: [dose("Metformin", "took it")] }).state, "good");
+  });
 
   it("is not known while a dose that was asked about has no answer, and is never green", () => {
     const answers = [dose("Metformin", "took it"), dose("Amlodipine", "no answer")];
@@ -298,13 +304,13 @@ describe("a dose is a medicine, a meal and a day", () => {
     const silent = call(0, { medicine_status: "unknown", medicine_answers: [dose("Amlodipine", "no answer")] });
     const taken = call(1, { medicine_status: "taken", medicine_answers: [dose("Amlodipine", "took it", "2027-01-07")] });
     assert.equal(medicineSummary(weekOf(input([silent]))), "Not known on one day.");
-    assert.equal(medicineSummary(weekOf(input([silent, taken]))), "Taken on the one day we know of. Not known on one day.");
+    assert.equal(medicineSummary(weekOf(input([silent, taken]))), "Reported taken (unverified) on the one day we know of. Not known on one day.");
   });
 
   it("is taken once a later call hears the rest", () => {
     const morning = call(0, { medicine_status: "unknown", medicine_answers: [dose("Metformin", "took it"), dose("Amlodipine", "no answer")] });
     const later = { ...call(0, { medicine_status: "taken", medicine_answers: [dose("Amlodipine", "took it")] }), id: "later", created_at: new Date(Date.parse("2027-01-08T11:00:00Z")).toISOString() };
-    assert.equal(weekOf(input([later, morning])).at(-1)!.medicines.text, "taken");
+    assert.equal(weekOf(input([later, morning])).at(-1)!.medicines.text, "reported taken (unverified)");
   });
 
   it("keeps a miss that was heard of without a dose", () => {
@@ -569,7 +575,7 @@ describe("a later answer reaches the day of its dose", () => {
       at("2027-01-07T16:15:00.000Z", { medicine_status: "pending", medicine_answers: [night("will take it later")] }),
     ];
     const week = weekOf(input(logs));
-    assert.deepEqual(week.slice(-2).map(({ medicines }) => medicines.text), ["taken", "not asked"]);
+    assert.deepEqual(week.slice(-2).map(({ medicines }) => medicines.text), ["reported taken (unverified)", "not asked"]);
     assert.deepEqual(brief(input(logs)).reasons, []);
   });
 
@@ -583,3 +589,136 @@ describe("a later answer reaches the day of its dose", () => {
     assert.deepEqual(titles(logs), ["Forgot Metformin last night"]);
   });
 });
+
+it("keeps a protected concern urgent even when its original wording is withheld", () => {
+  for (const concern of ["Urgent follow-up needed for a reported concern", "Low blood sugar", "Emergency reported. Urgent follow-up needed now"]) {
+    const card = brief(input([call(0, { concerns: [concern] })]));
+    assert.equal(card.level, "follow-up");
+    assert.ok(card.reasons.some(({ kind }) => kind === "urgent"));
+  }
+});
+
+it("asks about a withheld concern without giving emergency instructions", () => {
+  const card = brief(input([call(0, { concerns: ["Please check a reported concern with your parent"] })]));
+  assert.ok(card.reasons.length);
+  assert.ok(card.reasons.every(({ kind }) => kind !== "urgent"));
+});
+
+it("uses identical urgency expressions before saving and when displaying concerns", () => {
+  const rules = path.resolve("..", "backend", "app", "services", "urgency.json");
+  assert.deepEqual(urgencyRules, JSON.parse(readFileSync(rules, "utf8")));
+});
+
+it("keeps coordinated denials separate from positive events", () => {
+  for (const sentence of [
+    "She denied chest pain, shortness of breath, or fainting.",
+    "She denied chest pain, difficulty breathing or dizziness.",
+    "She reports no fever, chest pain or trouble breathing.",
+  ]) assert.equal(isUrgent(sentence), false);
+  assert.equal(isUrgent("She denied chest pain and collapsed."), true);
+});
+
+it("leaves uncertain reports for follow-up without asserting an emergency", () => {
+  assert.equal(isUrgent("She was unsure whether she had chest pain."), false);
+  assert.equal(isUrgent("She was unsure whether she had chest pain but then collapsed."), true);
+});
+
+it("R27 scopes denials across symptom lists before offering emergency guidance", () => {
+  for (const [sentence, urgent] of [
+    ["She reports no chest pain, dizziness or shortness of breath.", false],
+    ["She reports no chest pain, dizziness, or shortness of breath.", false],
+    ["She denies fever or chest pain.", false],
+    ["She has no fever or trouble breathing.", false],
+    ["She denies dizziness, fever and chest pain.", false],
+    ["She denied chest pain, but reported shortness of breath.", true],
+    ["She denied fever and collapsed.", true],
+    ["She denied fever, then reported chest pain.", true],
+  ] as const) {
+    const card = brief(input([call(0, { concerns: [sentence] })]));
+    assert.equal(card.reasons.some(reason => reason.kind === "urgent"), urgent, sentence);
+  }
+});
+
+it("R28 evaluates the predicate of a symptom after a denied noun", () => {
+  for (const [sentence, urgent] of [
+    ["She had no fever and shortness of breath continued throughout the night.", true],
+    ["She had no fever and chest pain worsened overnight.", true],
+    ["She had no fever and chest pain was getting worse.", true],
+    ["She had no fever and shortness of breath remained unclear.", false],
+    ["She had no fever or trouble breathing.", false],
+    ["She had no fever but shortness of breath continued throughout the night.", true],
+  ] as const) {
+    const card = brief(input([call(0, { concerns: [sentence] })]));
+    assert.equal(card.reasons.some(reason => reason.kind === "urgent"), urgent, sentence);
+    if (sentence.includes("unclear")) assert.notEqual(card.level, "clear");
+  }
+});
+
+it("R29 distinguishes shared reporting from independent events on the dashboard", () => {
+  for (const [sentence, level] of [
+    ["No fever or trouble breathing was reported.", "none"],
+    ["No fever or shortness of breath reported.", "none"],
+    ["No fever, dizziness, or shortness of breath has been reported.", "none"],
+    ["No fever or trouble breathing was noted overnight.", "none"],
+    ["Fever and shortness of breath were not reported.", "none"],
+    ["She did not report trouble breathing.", "none"],
+    ["She had no fever and shortness of breath continued throughout the night.", "high"],
+    ["She had no fever and chest pain worsened overnight.", "high"],
+    ["She denied fever but reported shortness of breath.", "high"],
+    ["No fever and trouble breathing was getting worse.", "high"],
+    ["No fever and trouble breathing was possibly reported.", "medium"],
+    ["No fever and shortness of breath was discussed.", "medium"],
+    ["She had no tea and read the newspaper.", "none"],
+  ] as const) {
+    const card = brief(input([call(0, { concerns: [sentence] })]));
+    assert.equal(card.reasons.some(reason => reason.kind === "urgent"), level === "high", sentence);
+    if (level === "medium") assert.notEqual(card.level, "clear", sentence);
+  }
+});
+
+it("R30 distinguishes shared reporting from independent events on the dashboard", () => {
+  for (const [sentence, level] of [
+    ["She denied fever, and shortness of breath was reported to be worsening.", "high"],
+    ["She did not report fever or chest pain.", "none"],
+    ["She did not report chest pain or fever.", "none"],
+    ["She denied fever and shortness of breath was reported to be worsening. She did not report knee pain.", "high"],
+    ["Severe dizziness and fever were not reported.", "none"],
+    ["She denied fever and chest pain was reported to be worsening. Later she was unsure about trouble breathing.", "high"],
+    ["Shortness of breath and fever were not reported.", "none"],
+    ["She did not report fever or trouble breathing.", "none"],
+    ["No chest pain or fever was reported.", "none"],
+    ["Fever and shortness of breath were not reported.", "none"],
+    ["No fever or trouble breathing was reported.", "none"],
+    ["No chest pain or fever was reported. She had knee pain.", "medium"],
+    ["She had knee pain, but no chest pain or fever was reported.", "medium"],
+    ["No fever or chest pain was reported.", "none"],
+    ["She did not report trouble breathing or fever.", "none"],
+    ["Shortness of breath, dizziness, and fever were not reported.", "none"],
+    ["She denied fever and chest pain was reported to have worsened.", "high"],
+    ["She denied fever and trouble breathing was reported to be unclear.", "medium"],
+    ["She denied fever and trouble breathing was reported overnight.", "none"],
+    ["Shortness of breath and fever were reported.", "high"],
+    ["She did not report fever but shortness of breath continued.", "high"],
+  ] as const) {
+    const card = brief(input([call(0, { concerns: [sentence] })]));
+    assert.equal(card.reasons.some(reason => reason.kind === "urgent"), level === "high", sentence);
+    if (level === "medium") assert.notEqual(card.level, "clear", sentence);
+  }
+});
+
+const reportingCases = JSON.parse(readFileSync("../backend/tests/fixtures/urgency.json", "utf8"));
+for (const [sentence, level] of Object.entries(reportingCases)) {
+  it(`R31 reporting scope: ${sentence}`, () => {
+    const concerns = level === "none" ? [] : [level === "high"
+      ? "Urgent follow-up needed for a reported concern"
+      : "Please check a reported concern with your parent"];
+    const worries = concerns.length ? ` Worries: ${concerns[0]}.` : "";
+    const summary = `Asha spoke with Asha.${worries} Breakfast: poha. Medicines not verified. Please check with your parent.`;
+    for (const log of [call(0, { concerns: [sentence] }), call(0, { summary, concerns })]) {
+      const card = brief(input([log]));
+      // CallAboutThis shows the conditional 112 instruction only for an urgent reason.
+      assert.equal(card.reasons.some(reason => reason.kind === "urgent"), level === "high", sentence);
+      if (level === "medium") assert.notEqual(card.level, "clear", sentence);
+    }
+  });
+}

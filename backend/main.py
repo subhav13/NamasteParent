@@ -16,6 +16,7 @@ from app.routers import (
     parents,
     prescriptions,
     questions,
+    rehearsal,
     speech,
     translate,
     user,
@@ -67,7 +68,9 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["*"],
 )
-ROUTERS = (auth, parents, family_calls, questions, prescriptions, user, calls, cron, translate, speech)
+ROUTERS = (
+    auth, parents, family_calls, questions, prescriptions, user, calls, cron, translate, speech, rehearsal,
+)
 for module in ROUTERS:
     app.include_router(module.router, prefix="/api")
 

@@ -30,6 +30,7 @@ from app.services.communications_guard import (
     ensure_communications_allowed,
 )
 from app.services.parent_service import owned_parent
+from app.services.piopiy_calls import RetrySuperseded
 from app.services.post_call import had_conversation
 from app.utils.scheduling import (
     local_day_start,
@@ -156,7 +157,16 @@ async def _retry_is_moot(parent: dict[str, Any]) -> str | None:
     return None
 
 
+async def _superseded(payload: RetryCallRequest) -> bool:
+    if not payload.failed_call_id:
+        return False
+    origin = await database.get_call_log(payload.failed_call_id)
+    return bool(origin and (origin["parent_id"] != payload.parent_id or origin["status"] != "failed"))
+
+
 async def execute_retry(payload: RetryCallRequest) -> dict:
+    if await _superseded(payload):
+        return _acknowledged("The originating failure no longer applies.", "cancelled")
     response = await _run_retry(payload)  # raising means: deliver this task again
     if payload.failed_call_id:
         await set_follow_up(payload.failed_call_id, None)
@@ -186,7 +196,16 @@ async def _run_retry(payload: RetryCallRequest) -> dict:
     if response:
         return response
     try:
-        await dial(parent, log_id, is_ad_hoc=False, attempt_count=payload.attempt_number)
+        if await _superseded(payload):
+            raise RetrySuperseded
+        await dial(parent, log_id, is_ad_hoc=False, attempt_count=payload.attempt_number,
+                   retry_origin=payload.failed_call_id)
+    except RetrySuperseded:
+        await fail_call_once(
+            log_id, {"summary": "Retry cancelled before dialing."}, ("pending",),
+            reason=CALL_DROPPED, follow_up=False,
+        )
+        return _acknowledged("The originating failure no longer applies.", "cancelled")
     except Exception as e:
         logger.error(f"[Calls] Retry dial failed ({type(e).__name__}).")
         # A transient failure uses up an attempt and the chain carries on with a new task.

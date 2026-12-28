@@ -29,10 +29,11 @@ export function CallNote({ parent, log, readingLanguage, onTranslated }: Props) 
   const [asked, setAsked] = useState(language);
 
   // What was asked for here wins over the copy saved in your reading language.
-  const translation = state.status === "done" ? state.result : log.translation;
+  const protectedNote = log.summary?.endsWith("Medicines not verified. Please check with your parent.");
+  const translation = protectedNote ? null : state.status === "done" ? state.result : log.translation;
   const view = noteView(log, translation, showOriginal);
   const lang = view.translatedInto ? htmlLang(view.translatedInto) : undefined;
-  const missing = !translation && readingLanguage !== "en-IN";
+  const missing = !protectedNote && !translation && readingLanguage !== "en-IN";
   const loading = state.status === "loading";
   // A translation lists the worries in the note's order, so each keeps its quote.
   const originals = log.concerns ?? [];
@@ -85,7 +86,9 @@ export function CallNote({ parent, log, readingLanguage, onTranslated }: Props) 
         </button>
       )}
       {state.status === "failed" && <ErrorNote message={state.message} onRetry={state.canRetry ? () => translate(asked) : undefined} />}
-      <Disclosure summary="Read in…">
+      {protectedNote ? (
+        <p className="text-xs text-slate-600">Kept in English so translation cannot change the medicine warning.</p>
+      ) : <Disclosure summary="Read in…">
         <div className="flex flex-wrap items-end gap-2">
           <Field label="Language">
             {(control) => (
@@ -102,7 +105,7 @@ export function CallNote({ parent, log, readingLanguage, onTranslated }: Props) 
             {loading ? "Translating…" : "Translate"}
           </button>
         </div>
-      </Disclosure>
+      </Disclosure>}
     </div>
   );
 }

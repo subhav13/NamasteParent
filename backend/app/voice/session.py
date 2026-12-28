@@ -7,6 +7,9 @@ from dataclasses import dataclass, field
 from piopiy.frames.frames import (
     BotStartedSpeakingFrame,
     BotStoppedSpeakingFrame,
+    DataFrame,
+    OutputAudioRawFrame,
+    InterruptionFrame,
     Frame,
     LLMFullResponseStartFrame,
     LLMTextFrame,
@@ -15,14 +18,26 @@ from piopiy.frames.frames import (
 )
 from piopiy.processors.frame_processor import FrameDirection, FrameProcessor
 
+from app.voice.bounded import Talk
 from app.voice.heuristics import is_carrier_recording
 
 # A recording announces itself in its first few utterances.
 VOICEMAIL_CHECK_UTTERANCES = 3
+OUTPUT_BLOCKS = 4  # ten-millisecond blocks per phone output chunk
 
 
 async def _noop() -> None:
     return None
+
+
+@dataclass
+class QuestionAudio(DataFrame):
+    """Queued behind any lead audio and immediately before the question's first chunk."""
+    key: str
+
+
+class HouseLine(LLMTextFrame):
+    """A line of ours that travels as the model's words do: a goodbye, a retry."""
 
 
 class SpeechState:
@@ -75,6 +90,9 @@ class CallSession:
     open_tools: int = 0
     reply_due: bool = False
     reply_emptied: bool = False  # the spoken guard dropped all the model wrote
+    fixed_reply: bool = False  # our lines answer this turn, not the model's words
+    tools_called: dict[str, dict] = field(default_factory=dict)  # by the reply being written
+    talk: Talk = field(default_factory=Talk)  # what `bounded` remembers of the call
     # Wired up by the call lifecycle.
     hang_up: Callable[[], Awaitable[object]] = _noop
     stop: Callable[[], Awaitable[object]] = _noop
@@ -100,6 +118,9 @@ class CallSession:
                 await self.hang_up()
                 await self.stop()
                 return False
+        if text.strip() and self.talk.audible:
+            self.talk.responded.append(self.talk.audible)
+            self.talk.audible = None
         return True
 
 
@@ -123,12 +144,25 @@ class BotSpeechTap(FrameProcessor):
 
     def __init__(self, session: CallSession, **kwargs):
         super().__init__(**kwargs)
+        self._session = session
         self._speech = session.speech
+        self._question: str | None = None
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
         if isinstance(frame, BotStartedSpeakingFrame):
             self._speech.mark_started()
+        elif isinstance(frame, InterruptionFrame):
+            self._question = None
+        elif isinstance(frame, QuestionAudio) and frame.key == self._session.talk.pending:
+            self._question = frame.key
+        elif isinstance(frame, OutputAudioRawFrame) and self._question:
+            # Only audio forwarded by the output transport can open the question.
+            talk = self._session.talk
+            if self._question == talk.pending and any(frame.audio):
+                talk.audible = next((i.dose for i in talk.agenda or ()
+                                     if i.key == talk.pending and i.key != talk.failed_question), None)
+                self._question = None
         elif isinstance(frame, BotStoppedSpeakingFrame):
             self._speech.mark_stopped()
         await self.push_frame(frame, direction)

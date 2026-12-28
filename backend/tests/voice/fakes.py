@@ -88,6 +88,9 @@ class FakeSarvam:
         self.llm_replies: list[list[dict]] = []
         self.llm_errors: list[int | None] = []  # per request: an HTTP status, or None to answer
         self.llm_delay = 0.0
+        self.silent_on = ""
+        self.tts_delay = 0.0  # before the sound of each sentence
+        self.tts_fails_on = ""  # a sentence with these words gets an error and no sound
         self.reply_audio = REPLY_AUDIO
         self.transcript = "मैंने breakfast कर लिया"
         self.stt_error = None  # (event dict, close code) sent on connect
@@ -180,8 +183,12 @@ class FakeSarvam:
             elif data["type"] == "text" and self.tts_first_reply:
                 raw, self.tts_first_reply = self.tts_first_reply, None
                 await ws.send_str(raw)
+            elif data["type"] == "text" and self.tts_fails_on and self.tts_fails_on in data["data"]["text"]:
+                await ws.send_json({"type": "error", "data": {"code": 500}})
             elif data["type"] == "text":
-                audio = base64.b64encode(self.reply_audio).decode()
+                await asyncio.sleep(self.tts_delay)
+                silent = self.silent_on and self.silent_on in data["data"]["text"]
+                audio = base64.b64encode(bytes(len(self.reply_audio)) if silent else self.reply_audio).decode()
                 await ws.send_json(
                     {"type": "audio", "data": {"content_type": "audio/pcm", "audio": audio}}
                 )

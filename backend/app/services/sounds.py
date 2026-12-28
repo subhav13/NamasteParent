@@ -184,13 +184,17 @@ _GENERAL = frozenset(
 )
 
 
+# The units of a strength. They say how much of a medicine, never which.
+_UNITS = frozenset("mg mcg µg ml iu unit units microgram micrograms milligram milligrams".split())
+
+
 @lru_cache(maxsize=512)
 def _name_keys(name: str) -> tuple[tuple[_Sound, ...], frozenset[str]]:
     """The sounds that mean this medicine, and, for a very short word, the spellings."""
     sounds, short = [], set()
     for found in words(name):
         folded = _heard(found.text)
-        if len(folded) < 3 or folded in _GENERAL:
+        if len(folded) < 3 or folded in _GENERAL or found.text.casefold() in _UNITS:
             continue
         sound = _sound(folded)
         if len(sound.consonants) >= 3:

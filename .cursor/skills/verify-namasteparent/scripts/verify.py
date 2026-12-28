@@ -281,7 +281,7 @@ def drive(names: list[str]) -> bool:
         ("api-prescriptions", documents), ("api-family-calls", status),
         ("api-note-evidence", status), ("api-dose-answers", documents),
         ("api-speech", translation), ("api-questions", "ask-her"), ("api-second-reader", documents),
-        ("api-dubbing", "judge-demo")], strict=True))
+        ("api-dubbing", "judge-demo"), ("api-voice-agents", "rehearsal")], strict=True))
     ui_names = dict(zip(legs_web.UI_LEGS, [
         ("ui-dashboard-status", status), ("ui-dashboard-stale-status", status), ("ui-care-brief", status),
         ("ui-care-truth", status),
@@ -289,12 +289,13 @@ def drive(names: list[str]) -> bool:
         ("ui-register-and-sign-in", accounts), ("ui-languages-and-translate", translation),
         ("ui-prescription", documents), ("ui-judge-demo", "judge-demo"), ("ui-no-server", "judge-demo"),
         ("harness-quiet", "test-harness"), ("ui-ask-her", "ask-her"), ("ui-two-readers", documents),
-        ("ui-dubbed-moment", "judge-demo"), ("ui-before-the-page-is-ready", accounts)], strict=True))
+        ("ui-dubbed-moment", "judge-demo"), ("ui-before-the-page-is-ready", accounts),
+        ("ui-hard-calls", "rehearsal")], strict=True))
 
     known = {n for pair in (*api_names.values(), *ui_names.values()) for n in pair}
     known |= {"sarvam-voice-pipeline", "voice-round-trip", "voice-model-timeout-fallback",
               "voice-provider-fallback", "voice-ten-languages", "voice-medicine-reminders",
-              "voice-call-plan", "voice-spoken-guard", "voice-family-question"}
+              "voice-call-plan", "voice-spoken-guard", "voice-medicine-boundary", "voice-family-question"}
     if unknown := sorted(set(names) - known):
         sys.exit(f"Unknown: {', '.join(unknown)}. Choose from: {', '.join(sorted(known))}")
 
@@ -319,11 +320,13 @@ def drive(names: list[str]) -> bool:
             ui.browser.close()
     voice_features = ("sarvam-voice-pipeline", translation, documents, "ask-her")
     if not names or any(n in voice_features or n.startswith("voice-") for n in names):
-        # The voice legs run together: they share one fake server setup.
+        # A single named leg can run alone. Full and feature runs exercise the complete suite.
         command = [sys.executable, str(SCRIPTS / "legs_voice.py"), "--run", str(run)]
         base = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "TMPDIR") if k in os.environ}
+        if len(names) == 1 and names[0].startswith("voice-"):
+            command.extend(["--only", names[0]])
         with (run / "logs" / "voice.log").open("a") as log:
-            code = subprocess.run(command, env=base, stderr=log, timeout=180).returncode
+            code = subprocess.run(command, env=base, stderr=log, timeout=420).returncode
         ledger(run, "drive", "legs_voice.py", code, "ok" if code == 0 else "fail", "logs/voice.log")
         if code != 0:
             with leg(run, "voice-harness", "sarvam-voice-pipeline", [], []) as record:

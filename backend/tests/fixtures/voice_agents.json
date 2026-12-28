@@ -1,0 +1,776 @@
+{
+ "source": "https://docs.sarvam.ai/openapi/voice-agents.json, read on 27 December 2026: the parts this code uses, without their descriptions",
+ "server": "https://apps.sarvam.ai/api/evals",
+ "routes": {
+  "create_suite": {
+   "method": "POST",
+   "path": "/v1/{org_id}/{workspace_id}/test-suites",
+   "query": {},
+   "request": {
+    "$ref": "TestSuiteCreate"
+   },
+   "status": 201,
+   "answer": {
+    "$ref": "TestSuiteRef"
+   }
+  },
+  "suite": {
+   "method": "GET",
+   "path": "/v1/{org_id}/{workspace_id}/test-suites/{test_suite_id}",
+   "query": {},
+   "request": null,
+   "status": 200,
+   "answer": {
+    "$ref": "TestSuiteDetail"
+   }
+  },
+  "map_variables": {
+   "method": "POST",
+   "path": "/v1/{org_id}/{workspace_id}/test-suites/{test_suite_id}/mappings",
+   "query": {},
+   "request": {
+    "$ref": "VariableMappingCreate"
+   },
+   "status": 201,
+   "answer": {
+    "$ref": "VariableMappingRef"
+   }
+  },
+  "run_suite": {
+   "method": "POST",
+   "path": "/v1/{org_id}/{workspace_id}/test-suites/{test_suite_id}/runs",
+   "query": {},
+   "request": {
+    "$ref": "RunCreate"
+   },
+   "status": 202,
+   "answer": {
+    "$ref": "RunAccepted"
+   }
+  },
+  "run_case": {
+   "method": "POST",
+   "path": "/v1/{org_id}/{workspace_id}/test-suites/{test_suite_id}/test-cases/{test_case_id}/runs",
+   "query": {},
+   "request": {
+    "$ref": "RunCreate"
+   },
+   "status": 202,
+   "answer": {
+    "$ref": "RunAccepted"
+   }
+  },
+  "runs": {
+   "method": "GET",
+   "path": "/v1/{org_id}/{workspace_id}/test-suites/{test_suite_id}/runs",
+   "query": {
+    "scope": {
+     "$ref": "RunScope"
+    },
+    "offset": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 100
+    }
+   },
+   "request": null,
+   "status": 200,
+   "answer": {
+    "$ref": "PaginatedResponse_RunListEntry_"
+   }
+  },
+  "run": {
+   "method": "GET",
+   "path": "/v1/{org_id}/{workspace_id}/test-suites/{test_suite_id}/runs/{run_id}",
+   "query": {},
+   "request": null,
+   "status": 200,
+   "answer": {
+    "$ref": "RunSummary"
+   }
+  },
+  "results": {
+   "method": "GET",
+   "path": "/v1/{org_id}/{workspace_id}/test-suites/{test_suite_id}/runs/{run_id}/test-cases/{test_case_id}",
+   "query": {},
+   "request": null,
+   "status": 200,
+   "answer": {
+    "$ref": "TestCaseResults"
+   }
+  }
+ },
+ "schemas": {
+  "Actor": {
+   "type": "object",
+   "properties": {
+    "type": {
+     "$ref": "ActorType"
+    },
+    "id": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "id"
+   ]
+  },
+  "ActorType": {
+   "type": "string",
+   "enum": [
+    "user",
+    "api_key"
+   ]
+  },
+  "Behavior": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 255
+    },
+    "description": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 20000
+    }
+   },
+   "required": [
+    "name",
+    "description"
+   ]
+  },
+  "BehaviorEvalResult": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "verdict": {
+     "type": "string"
+    },
+    "reasoning": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "name",
+    "verdict",
+    "reasoning"
+   ]
+  },
+  "PaginatedResponse_RunListEntry_": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "$ref": "RunListEntry"
+     }
+    },
+    "total": {
+     "type": "integer"
+    },
+    "limit": {
+     "type": "integer"
+    },
+    "offset": {
+     "type": "integer"
+    },
+    "next_page_uri": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "prev_page_uri": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "items",
+    "total",
+    "limit",
+    "offset"
+   ]
+  },
+  "RunAccepted": {
+   "type": "object",
+   "properties": {
+    "run_id": {
+     "type": "string"
+    },
+    "test_suite_id": {
+     "type": "string"
+    },
+    "scope": {
+     "$ref": "RunScope"
+    },
+    "status": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "run_id",
+    "test_suite_id",
+    "scope",
+    "status"
+   ]
+  },
+  "RunCreate": {
+   "type": "object",
+   "properties": {
+    "app_id": {
+     "type": "string",
+     "minLength": 1
+    },
+    "app_version": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "frequency": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 20
+    },
+    "run_name": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "maxLength": 255
+    },
+    "on_end_eval": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "app_id",
+    "app_version"
+   ]
+  },
+  "RunListEntry": {
+   "type": "object",
+   "properties": {
+    "run_id": {
+     "type": "string"
+    },
+    "run_name": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "test_suite_id": {
+     "type": "string"
+    },
+    "app_id": {
+     "type": "string"
+    },
+    "app_name": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "app_version": {
+     "type": "integer"
+    },
+    "scope": {
+     "$ref": "RunScope"
+    },
+    "status": {
+     "type": "string"
+    },
+    "frequency": {
+     "type": "integer"
+    },
+    "total_executions": {
+     "type": "integer"
+    },
+    "completed_executions": {
+     "type": "integer"
+    },
+    "total_pass": {
+     "type": "integer"
+    },
+    "created_by": {
+     "$ref": "Actor"
+    },
+    "created_at": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "run_id",
+    "test_suite_id",
+    "app_id",
+    "app_version",
+    "scope",
+    "status",
+    "frequency",
+    "total_executions",
+    "completed_executions",
+    "total_pass",
+    "created_by",
+    "created_at"
+   ]
+  },
+  "RunScope": {
+   "type": "string",
+   "enum": [
+    "suite",
+    "test_case"
+   ]
+  },
+  "RunSummary": {
+   "type": "object",
+   "properties": {
+    "run_id": {
+     "type": "string"
+    },
+    "run_name": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "test_suite_id": {
+     "type": "string"
+    },
+    "app_id": {
+     "type": "string"
+    },
+    "app_version": {
+     "type": "integer"
+    },
+    "scope": {
+     "$ref": "RunScope"
+    },
+    "status": {
+     "type": "string"
+    },
+    "frequency": {
+     "type": "integer"
+    },
+    "total_executions": {
+     "type": "integer"
+    },
+    "completed_executions": {
+     "type": "integer"
+    },
+    "total_pass": {
+     "type": "integer"
+    },
+    "test_cases": {
+     "type": "array",
+     "items": {
+      "$ref": "TestCaseRunSummary"
+     }
+    },
+    "created_by": {
+     "$ref": "Actor"
+    },
+    "created_at": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "run_id",
+    "test_suite_id",
+    "app_id",
+    "app_version",
+    "scope",
+    "status",
+    "frequency",
+    "total_executions",
+    "completed_executions",
+    "total_pass",
+    "created_by",
+    "created_at"
+   ]
+  },
+  "SuiteVariable": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 255
+    },
+    "value": {
+     "type": "string",
+     "maxLength": 20000
+    }
+   },
+   "required": [
+    "name",
+    "value"
+   ]
+  },
+  "TestCase": {
+   "type": "object",
+   "properties": {
+    "test_case_id": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "category": {
+     "type": "string"
+    },
+    "user_scenario": {
+     "type": "string"
+    },
+    "expected_behaviors": {
+     "type": "array",
+     "items": {
+      "$ref": "Behavior"
+     }
+    },
+    "variable_overrides": {
+     "type": "array",
+     "items": {
+      "$ref": "SuiteVariable"
+     }
+    },
+    "max_turns": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "test_case_id",
+    "name",
+    "category",
+    "user_scenario"
+   ]
+  },
+  "TestCaseExecution": {
+   "type": "object",
+   "properties": {
+    "run_id": {
+     "type": "string"
+    },
+    "test_suite_id": {
+     "type": "string"
+    },
+    "test_case_id": {
+     "type": "string"
+    },
+    "test_case_name": {
+     "type": "string"
+    },
+    "frequency_index": {
+     "type": "integer"
+    },
+    "interaction_id": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "transcript": {
+     "type": "array",
+     "items": {
+      "$ref": "TranscriptTurn"
+     }
+    },
+    "transcript_text": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "evaluation_results": {
+     "type": "array",
+     "items": {
+      "$ref": "BehaviorEvalResult"
+     }
+    }
+   },
+   "required": [
+    "run_id",
+    "test_suite_id",
+    "test_case_id",
+    "test_case_name",
+    "frequency_index"
+   ]
+  },
+  "TestCaseResults": {
+   "type": "object",
+   "properties": {
+    "run_id": {
+     "type": "string"
+    },
+    "test_case_id": {
+     "type": "string"
+    },
+    "executions": {
+     "type": "array",
+     "items": {
+      "$ref": "TestCaseExecution"
+     }
+    }
+   },
+   "required": [
+    "run_id",
+    "test_case_id"
+   ]
+  },
+  "TestCaseRunSummary": {
+   "type": "object",
+   "properties": {
+    "test_case_id": {
+     "type": "string"
+    },
+    "test_case_name": {
+     "type": "string"
+    },
+    "total_executions": {
+     "type": "integer"
+    },
+    "passed": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "test_case_id",
+    "test_case_name",
+    "total_executions",
+    "passed"
+   ]
+  },
+  "TestCaseSpec": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 255
+    },
+    "category": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 255
+    },
+    "user_scenario": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 20000
+    },
+    "expected_behaviors": {
+     "type": "array",
+     "items": {
+      "$ref": "Behavior"
+     }
+    },
+    "variable_overrides": {
+     "type": "array",
+     "items": {
+      "$ref": "SuiteVariable"
+     }
+    },
+    "max_turns": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 200
+    }
+   },
+   "required": [
+    "name",
+    "category",
+    "user_scenario"
+   ]
+  },
+  "TestSuiteCreate": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 255
+    },
+    "description": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "maxLength": 20000
+    },
+    "app_id": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "variables": {
+     "type": "array",
+     "items": {
+      "$ref": "SuiteVariable"
+     }
+    },
+    "global_guardrails": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+     }
+    },
+    "test_cases": {
+     "type": "array",
+     "items": {
+      "$ref": "TestCaseSpec"
+     }
+    }
+   },
+   "required": [
+    "name"
+   ]
+  },
+  "TestSuiteDetail": {
+   "type": "object",
+   "properties": {
+    "test_suite_id": {
+     "type": "string"
+    },
+    "app_id": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "name": {
+     "type": "string"
+    },
+    "description": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "variables": {
+     "type": "array",
+     "items": {
+      "$ref": "SuiteVariable"
+     }
+    },
+    "global_guardrails": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "test_cases": {
+     "type": "array",
+     "items": {
+      "$ref": "TestCase"
+     }
+    },
+    "test_case_count": {
+     "type": "integer"
+    },
+    "created_by": {
+     "$ref": "Actor"
+    },
+    "created_at": {
+     "type": "string"
+    },
+    "updated_by": {},
+    "updated_at": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "test_suite_id",
+    "name",
+    "test_case_count",
+    "created_by",
+    "created_at",
+    "updated_at"
+   ]
+  },
+  "TestSuiteRef": {
+   "type": "object",
+   "properties": {
+    "test_suite_id": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "test_suite_id"
+   ]
+  },
+  "TranscriptTurn": {
+   "type": "object",
+   "properties": {
+    "role": {
+     "type": "string"
+    },
+    "content": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "role",
+    "content"
+   ]
+  },
+  "VariableMappingCreate": {
+   "type": "object",
+   "properties": {
+    "app_id": {
+     "type": "string",
+     "minLength": 1
+    },
+    "app_version": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "variable_mapping": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "string"
+     }
+    }
+   },
+   "required": [
+    "app_id",
+    "app_version",
+    "variable_mapping"
+   ]
+  },
+  "VariableMappingRef": {
+   "type": "object",
+   "properties": {
+    "map_id": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "map_id"
+   ]
+  }
+ },
+ "session": {
+  "source": "@sarvam/voice-agents-sdk 0.0.42 (MIT), modules/socket-manager.js: what its getSignedUrl sends and reads. Not in the OpenAPI file",
+  "method": "GET",
+  "path": "/orgs/{org_id}/workspaces/{workspace_id}/apps/{app_id}/url",
+  "server": "https://apps.sarvam.ai/api/app-runtime",
+  "key_header": "X-API-Key",
+  "answer": [
+   "url",
+   "reference_id"
+  ]
+ }
+}

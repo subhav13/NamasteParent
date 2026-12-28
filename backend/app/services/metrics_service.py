@@ -10,7 +10,7 @@ from app.services.call_plan import MEALS, not_yet_due, takes_medicines
 from app.utils.scheduling import metrics_date, to_local, utc_now
 
 _MEALS = tuple(meal.name for meal in MEALS)
-_HIGH_RISK = ("fall", "dizziness", "breathing", "chest", "severe", "missed critical medicine")
+_HIGH_RISK = ("urgent follow-up", "low blood sugar", "fall", "dizziness", "breathing", "chest", "severe", "missed critical medicine")
 _MERGED_LISTS = (
     "breakfast_items",
     "lunch_items",
@@ -79,6 +79,8 @@ def build_coverage(
         result["red_flags"].append("Missed critical medicine")
     elif status == "pending":
         result["pending"].append("Medicine pending")
+    elif any(a.answer == doses.NOT_VERIFIED for a in report.medicine_answers):
+        result["pending"].append("Medicines asked, not verified")
     elif takes_medications or report.medicines_taken or report.medicines_pending:
         absent("medicines")
 
@@ -103,19 +105,20 @@ def assess(coverage: dict, score: int | None = None) -> dict:
         score = round(covered / due * 100) if due else 0
     red_flags = coverage.get("red_flags", [])
 
+    unverified = "Medicines asked, not verified" in coverage.get("pending", [])
     if score < 30:
         coverage_label, state = "Low coverage", "insufficient"
     else:
-        coverage_label = "Partial update" if coverage.get("missing") else "Complete for now"
+        coverage_label = "Partial update" if unverified or coverage.get("missing") else "Complete for now"
         complete = not any(coverage.get(k) for k in ("missing", "not_due", "pending"))
         state = "final" if complete else "partial"
 
     if any(word in flag.lower() for flag in red_flags for word in _HIGH_RISK):
         risk, label = "high", "Needs follow-up"
-    elif score < 30 or (len(coverage.get("missing", [])) >= 3 and not red_flags):
-        risk, label = "unknown", "Not enough information yet"
     elif red_flags:
         risk, label = "medium", "Some concerns noted"
+    elif score < 30 or len(coverage.get("missing", [])) >= 3:
+        risk, label = "unknown", "Not enough information yet"
     else:
         risk, label = "low", "No red flags mentioned"
 

@@ -1,4 +1,4 @@
-import { AudioLines, Brain, Clapperboard, Ear, FileText, Languages, Mic, PhoneCall, Quote, ScanEye, type LucideIcon } from "lucide-react";
+import { AudioLines, Brain, Clapperboard, Drama, Ear, FileText, Languages, Mic, PhoneCall, Quote, ScanEye, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { Brand } from "@/components/BrandLogo";
 import { Moment } from "@/components/demo/Moment";
@@ -27,6 +27,7 @@ const ICONS: Record<string, LucideIcon> = {
   Dictate: Mic,
   "Token Factory": ScanEye,
   "Content Studio": Clapperboard,
+  "Voice Agents": Drama,
 };
 
 const STACK = [

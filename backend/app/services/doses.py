@@ -12,8 +12,8 @@ A dose a call leaves open is asked about once more, on the next day, and then le
 """
 
 import re
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Collection, Iterable
+from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 
 from app.schemas import HealthReport
@@ -27,13 +27,14 @@ LOOK_BACK = timedelta(hours=24)
 CARRY = 2 * LOOK_BACK
 MAX_MEDICINES = 8  # more would turn a chat into a checklist
 ANY_MEAL = "not said"
+NOT_VERIFIED = "not verified"
 NO_ANSWER = "no answer"
 DUE_LATER = "due later"
 LATER = "will take it later"
 # What says nothing yet of what happened. A real answer outweighs both, and "no answer" the other.
-_RANK = {DUE_LATER: 0, NO_ANSWER: 1}
+_RANK = {DUE_LATER: 0, NO_ANSWER: 1, NOT_VERIFIED: 2}
 # An answer that closes the matter. "Will take it later" does not: the next call asks again.
-SETTLED = frozenset({"took it", "forgot it", "refused it"})
+SETTLED = frozenset({NOT_VERIFIED, "took it", "forgot it", "refused it"})
 # The parent did not take it and is not about to: forgetting is as much a miss as refusing.
 _MISSED = frozenset({"forgot it", "refused it"})
 _NOT_YET = frozenset({"forgot it", LATER})
@@ -357,8 +358,17 @@ def dated(
     return {**answer, "name": name, "dose": meal, "answer": said, "day": day.isoformat()}
 
 
+@dataclass
+class _Reading:
+    """Only a complete sequence identifies the days of repeated questions."""
+
+    positions: dict[Dose, str] = field(default_factory=dict)
+    unresolved: bool = False
+
+
 def _dated_together(
-    answers: list[dict], called_at: datetime, asked: Due, reminders: list[dict]
+    answers: list[dict], called_at: datetime, asked: Due, reminders: list[dict],
+    *, reading: _Reading | None = None,
 ) -> list[dict]:
     """One call's answers, dated.
 
@@ -391,8 +401,16 @@ def _dated_together(
             or not any(_same_dose(one, dose.answer(NO_ANSWER)) for one in found.values())
         ]
         fits = _fitting(free, name, meal)
+        # Historical imports retain their original dating rules. A live reader
+        # supplies no day, so a partial sequence cannot be aligned to either end.
+        if reading is not None and len({d.day for d in fits}) > 1:
+            if len(given) != len(fits):
+                reading.unresolved |= any(a["answer"] != NO_ANSWER for a in given)
+                continue
+            reading.positions.update((d, a["answer"]) for d, a in zip(fits, reversed(given)))
         # Else two answers about one dose are one: the last counts.
-        pairs = zip(reversed(given), fits) if min(len(given), len(fits)) > 1 else [(given[-1], None)]
+        last = next((a for a in reversed(given) if a["answer"] != NO_ANSWER), given[-1])
+        pairs = zip(reversed(given), fits) if min(len(given), len(fits)) > 1 else [(last, None)]
         for answer, dose in pairs:
             one = dated(answer, called_at, [dose] if dose else free, reminders)
             if one is None:
@@ -421,18 +439,18 @@ def newer_wins(older: list[dict], newer: list[dict]) -> list[dict]:
     """
 
     def rank(answer: dict) -> int:
-        return _RANK.get(answer["answer"], 2)
+        return _RANK.get(answer["answer"], 3)
 
     kept = [
         old
         for old in older
         if not any(
-            _same_dose(old, new) and (rank(new) == 2 or rank(new) > rank(old)) for new in newer
+            _same_dose(old, new) and (rank(new) == 3 or rank(new) > rank(old)) for new in newer
         )
     ]
-    heard = [new for new in newer if rank(new) == 2]
+    heard = [new for new in newer if rank(new) == 3]
     silent = [
-        new for new in newer if rank(new) < 2 and not any(_same_dose(old, new) for old in kept)
+        new for new in newer if rank(new) < 3 and not any(_same_dose(old, new) for old in kept)
     ]
     return kept + heard + silent
 
@@ -513,24 +531,57 @@ def settle(
     reminders: list[dict],
     earlier: list[dict],
     heard_out: bool = True,
+    responded: Collection[Dose] = (),
 ) -> HealthReport:
     """Give each answer of a call its day, and count the doses it did not answer.
 
     `called_at` is on the parent's clock and `earlier` is what `asked_before` gave before the
     call. A call that broke off (`heard_out` false) asked nothing that can be held to be
-    unanswered.
+    unanswered. Only the live agenda can close a question without a negative report.
     """
     _, asked = to_call(reminders, called_at, earlier)
-    answers = [answer.model_dump() for answer in report.medicine_answers]
-    given = _dated_together(answers, called_at, asked, reminders)
-    if not asked and not given:  # nothing is known by dose: the report stands as it is
-        return report
+    answers = [a.model_dump() | {"answer": NO_ANSWER} if a.answer == "took it" else a.model_dump()
+               for a in report.medicine_answers]
+    first, second = _Reading(), _Reading()
+    dated_answers = _dated_together(answers, called_at, asked, reminders, reading=first)
+    if report._retry_answers:
+        retry = [a.model_dump() for a in report._retry_answers]
+        dated_retry = _dated_together(retry, called_at, asked, reminders, reading=second)
+        dated_answers = newer_wins(dated_retry, dated_answers)
+
+    # Two readings of the same utterance are not successive updates. Keep
+    # agreements and independently identified answers, never union disagreements.
+    disputed = {dose for dose in first.positions.keys() & second.positions.keys()
+                if first.positions[dose] != second.positions[dose]}
+    if disputed or first.unresolved or second.unresolved:
+        from app.services.call_notes import FOLLOW_UP
+
+        dated_answers = [a for a in dated_answers
+                         if not any(_same_dose(a, d.answer(NO_ANSWER)) for d in disputed)]
+        # The aggregate status also came from undated evidence. Recompute it
+        # from surviving occurrences so it cannot charge today's score.
+        report = report.model_copy(update={
+            "medicine_status": "unknown",
+            "concerns": list(dict.fromkeys([*report.concerns, FOLLOW_UP])),
+        })
+    given = [a for a in dated_answers
+             if a["answer"] in _MISSED or a["answer"] in (LATER, DUE_LATER)]
+    for dose in responded:
+        if dose in asked and not any(_same_dose(a, dose.answer(NO_ANSWER)) for a in given):
+            given.append(dose.answer(NOT_VERIFIED))
+    if not asked and not given:  # nothing is known by dose: the report stands, but for "taken"
+        # Its own answers go too: an unproven "took it" left among them would be drawn as taken.
+        report = report.model_copy(update={"medicine_answers": []})
+        if report.medicine_status != "taken" and not report.medicines_taken:
+            return report
+        status = "unknown" if report.medicine_status == "taken" else report.medicine_status
+        return report.model_copy(update={"medicine_status": status, "medicines_taken": []})
     silent = [
         dose.answer(NO_ANSWER)
         for dose in asked
         if heard_out and not any(_same_dose(a, dose.answer(NO_ANSWER)) for a in given)
     ]
-    heard = None if any(a["answer"] != DUE_LATER for a in given) else report.medicine_status
+    heard = None if any(a["answer"] not in _RANK for a in given) else report.medicine_status
     return _with_medicines(report, given + silent, heard)
 
 

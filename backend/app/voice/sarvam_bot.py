@@ -37,7 +37,7 @@ from app.voice.sarvam_services import (
     SaarasRealtimeSTTService,
     SarvamLLMService,
 )
-from app.voice.session import BotSpeechTap, CallSession, UserTranscriptTap
+from app.voice.session import OUTPUT_BLOCKS, BotSpeechTap, CallSession, UserTranscriptTap
 from app.voice.second_opinion import second_opinion
 from app.voice.spoken_guard import SpokenGuard
 from app.voice.tools import TOOLS, register_tools
@@ -79,6 +79,7 @@ def build_sarvam_pipeline(session: CallSession, transport: BaseTransport) -> Voi
     )
     # Speech: Bulbul.
     tts = BulbulTTSService(
+        call_session=session,
         api_key=settings.SARVAM_API_KEY,
         model=settings.SARVAM_TTS_MODEL,  # bulbul:v4-flash
         voice=voice,
@@ -87,7 +88,7 @@ def build_sarvam_pipeline(session: CallSession, transport: BaseTransport) -> Voi
 
     register_tools(llm, session)
     context = LLMContext(
-        [{"role": "system", "content": build_system_prompt(session.parent_context)}],
+        [{"role": "system", "content": build_system_prompt(session.parent_context, bounded=True)}],
         tools=TOOLS,
     )
     aggregators = LLMContextAggregatorPair(
@@ -143,5 +144,6 @@ def transport_params(provider: str = "sarvam") -> TelecmiParams:
         audio_out_enabled=True,
         audio_in_sample_rate=SAMPLE_RATE_IN,
         audio_out_sample_rate=SAMPLE_RATE_OUT,
+        audio_out_10ms_chunks=OUTPUT_BLOCKS,
         vad_analyzer=SileroVADAnalyzer(params=vad),
     )

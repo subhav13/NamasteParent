@@ -69,3 +69,11 @@ def test_content_studio_is_marked_tried_exactly_when_the_demo_has_a_dub():
     tried = next(product["tried"] for product in PRODUCTS if product["name"] == "Content Studio")
     assert (tried is not None) == bool(saved["dubs"])
     assert tried is None or re.fullmatch(r"\d{4}-\d\d-\d\d", tried)
+
+
+def test_voice_agents_is_marked_tried_exactly_when_the_demo_has_marks():
+    """Marks can only have come from a real run of the twelve calls, and the script says to date it."""
+    saved = json.loads((REPOSITORY / "frontend/public/demo/rehearsal.json").read_text(encoding="utf-8"))
+    tried = next(product["tried"] for product in PRODUCTS if product["name"] == "Voice Agents")
+    assert (tried is not None) == bool(saved["results"])
+    assert tried is None or re.fullmatch(r"\d{4}-\d\d-\d\d", tried)

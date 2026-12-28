@@ -4,6 +4,7 @@ The prompt, the trends and the reading of the transcript all take the time of da
 so they cannot disagree about whether it was time for lunch.
 """
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime, time
 
@@ -45,7 +46,8 @@ def not_yet_due(local: datetime) -> set[str]:
 
 
 def settle(
-    report: HealthReport, called_at: datetime, parent: dict | None = None, heard_out: bool = True
+    report: HealthReport, called_at: datetime, parent: dict | None = None, heard_out: bool = True,
+    responded: Collection[doses.Dose] = (),
 ) -> HealthReport:
     """What the clock and the confirmed medicines allow the note of a call to say.
 
@@ -69,6 +71,7 @@ def settle(
         parent.get("reminders") or [],
         parent.get("doses_asked") or [],
         heard_out,
+        responded,
     )
 
 

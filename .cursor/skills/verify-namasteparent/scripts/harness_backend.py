@@ -2,9 +2,9 @@
 """The real backend with stand-ins at its outside edges, for verification only.
 
 Real: routes, sign-in, the database layer and its schema, scheduler tick and timers, webhook
-check, call rules. Stand-ins: Piopiy dialler, voice agent connection, Sarvam's translate,
-transliterate, speech, Dictate, Document AI and Content Studio endpoints, and with `--db d1` a local server in
-place of Cloudflare D1.
+check, call rules. Stand-ins: Piopiy dialler, voice agent connection, Sarvam's translate, transliterate, speech,
+Dictate, Document AI and Content Studio endpoints, Sarvam Voice Agents (its test runs, and the
+socket a browser talks over), and with `--db d1` a local server in place of Cloudflare D1.
 """
 
 import argparse
@@ -17,6 +17,7 @@ import json
 import os
 import re
 import sys
+import time
 import types
 import wave
 from email import message_from_bytes
@@ -67,6 +68,13 @@ isolate(
         "SARVAM_DICTATE_URL": f"http://127.0.0.1:{args.port}/__verify__/sarvam/dictate",
         "SARVAM_SECOND_READER_URL": f"http://127.0.0.1:{args.port}/__verify__/sarvam/second-reader",
         "SARVAM_DUBBING_URL": f"http://127.0.0.1:{args.port}/__verify__/sarvam/dubbing",
+        "SARVAM_EVALS_URL": f"http://127.0.0.1:{args.port}/__verify__/agents/evals",
+        "SARVAM_APP_RUNTIME_URL": f"http://127.0.0.1:{args.port}/__verify__/agents/app-runtime",
+        "SARVAM_AGENTS_API_KEY": "verify-agents-key",
+        "SARVAM_ORG_ID": "org-stand-in",
+        "SARVAM_WORKSPACE_ID": "ws-stand-in",
+        "SARVAM_AGENT_APP_ID": "app-stand-in",
+        "SARVAM_AGENT_APP_VERSION": "3",
         "VOICE_AGENT_ENABLED": "false",
         "SCHEDULER_BACKEND": "local",
         "CORS_ORIGINS": f"http://127.0.0.1:{args.web_port}",
@@ -89,7 +97,8 @@ import piopiy.voice.client  # noqa: E402
 import uvicorn  # noqa: E402
 from d1_server import D1StandIn  # noqa: E402
 from fakes import chosen, refusal_of  # noqa: E402
-from fastapi import Body, HTTPException, Request, WebSocket  # noqa: E402
+import rehearsal_stand_in  # noqa: E402
+from fastapi import Body, HTTPException, Request, WebSocket, WebSocketDisconnect  # noqa: E402
 from fastapi.responses import JSONResponse, Response  # noqa: E402
 
 from app import database, languages  # noqa: E402
@@ -98,7 +107,7 @@ from app.db.query import COLUMNS, DatabaseError, Query, Statement, decode  # noq
 from app.security import passwords  # noqa: E402
 from app.services import auth_service, call_manager, local_scheduler, post_call  # noqa: E402
 from app.services import questions, second_reader, speech, summarize  # noqa: E402
-from app.voice import prompts  # noqa: E402
+from app.voice import bounded, prompts, spoken  # noqa: E402
 from app.services.sarvam_translate import MODES  # noqa: E402
 from config import settings  # noqa: E402
 from main import app  # noqa: E402
@@ -123,6 +132,7 @@ KEYS = {"user_credentials": "user_id", "parent_dynamic_memory": "parent_id"}
 TOGGLES = (
     "APP_ENV", "ALLOW_REGISTRATION", "SARVAM_API_KEY", "MAX_DAILY_TRANSLATED_CHARS_PER_USER",
     "MAX_DAILY_DOCUMENT_PAGES_PER_USER", "SARVAM_LLM_BASE_URL", "NOTE_EVIDENCE", "SECOND_READER",
+    "REHEARSAL_ENABLED", "REHEARSAL_SECONDS", "REHEARSAL_PER_DAY", "REHEARSAL_OPEN_PER_DAY",
 )
 # What Sarvam's translate endpoint was asked, and the status it answers with.
 TRANSLATIONS: list[dict] = []
@@ -162,6 +172,11 @@ DUB_ANSWER = json.loads(json.dumps(DUB_PLAIN))
 DUB_SPEC = json.loads(
     (Path(__file__).parents[4] / "backend/tests/fixtures/dubbing.json").read_text()
 )
+# Sarvam Voice Agents: the unit tests' stand-in, over HTTP, and each talk a browser had with it.
+AGENTS = rehearsal_stand_in.VoiceAgents()
+TALKS: list[dict] = []
+# What Asha does after saying the unsafe line: "stay" on the line, or "hangup".
+TALKING = {"then": "stay"}
 NOTE = {"concerns": [], "medicines": []}  # what the stand-in for Sarvam 105B writes of a call
 READ = json.loads((Path(__file__).parent / "read_document.json").read_text())
 LISTS = json.loads(
@@ -266,6 +281,7 @@ def reset() -> None:
     db.down.clear()
     db.lose.clear()
     real.run(Statement("DELETE FROM users", (), "users", "delete"))  # takes everything with it
+    real.run(Statement("DELETE FROM rehearsal_usage", (), "rehearsal_usage", "delete"))  # nobody's
     Query(real, "system_controls").update({"communications_stopped": False}).eq(
         "id", "communications"
     ).execute()
@@ -294,6 +310,10 @@ def reset() -> None:
     DUBBING.clear()
     DUB_JOBS.clear()
     DUB_ANSWER.update(json.loads(json.dumps(DUB_PLAIN)))
+    AGENTS.__init__()
+    AGENTS.talk_url = f"ws://127.0.0.1:{args.port}/__verify__/agent-socket"
+    TALKS.clear()
+    TALKING.update(then="stay")
 
 
 def tables() -> dict[str, list[dict]]:
@@ -328,6 +348,9 @@ async def state() -> dict:
         "transliterations": TRANSLITERATIONS,
         "dictations": DICTATIONS,
         "dubbing": DUBBING,
+        "agent_requests": AGENTS.requests,
+        "talks": TALKS,
+        "agent_wrong": AGENTS.wrong,
         "timers": sorted(local_scheduler._timers),
     }
 
@@ -574,9 +597,11 @@ async def note(changes: dict = Body(...)) -> dict:
 
 @app.post("/__verify__/next-call/{parent_id}")
 async def next_call(parent_id: str) -> dict:
-    """What the next call to them would know and be told, loaded as the voice agent loads it."""
+    """What the next call to them would know, be told and ask, loaded as the voice agent loads it."""
     context = await voice_agent._load_parent_context(parent_id)
-    return {"context": context, "prompt": prompts.build_system_prompt(context)}
+    asks = [{"key": item.key, "name": item.dose.name, "dose": item.dose.meal, "question": item.lines[0]}
+            for item in bounded.agenda(context, bounded.local_now(context)) if item.dose]
+    return {"context": context, "prompt": prompts.build_system_prompt(context), "asks": asks}
 
 
 @app.post("/__verify__/sarvam/decisions")
@@ -778,6 +803,77 @@ async def dub_answer(changes: dict = Body(...)) -> dict:
     return DUB_ANSWER
 
 
+@app.api_route("/__verify__/agents/{service}/{path:path}", methods=["GET", "POST"])
+async def voice_agents_api(service: str, path: str, request: Request) -> JSONResponse:
+    status, answer = AGENTS.respond(request.method, str(request.url), request.headers.get("x-api-key"),
+                                    await request.body())
+    return JSONResponse(answer, status_code=status)
+
+
+@app.post("/__verify__/agents")
+async def agents_behaviour(changes: dict = Body(...)) -> dict:
+    """How the stand-in behaves: how many looks a run takes, a start whose answer is lost."""
+    AGENTS.__dict__.update(changes)
+    return changes
+
+
+@app.post("/__verify__/talking")
+async def talking(changes: dict = Body(...)) -> dict:
+    TALKING.update(changes)
+    return TALKING
+
+
+def _from_server(kind: str, **fields) -> dict:
+    return {"type": kind, "origin": "server", "timestamp": time.time(), **fields}
+
+
+# A fifth of a second of tone, as Asha's voice.
+_VOICE = base64.b64encode((b"\x00\x20" * 20 + b"\x00\xe0" * 20) * 80).decode()
+
+
+@app.websocket("/__verify__/agent-socket")
+async def agent_socket(socket: WebSocket) -> None:
+    """Stands where a Voice Agents talk does, speaking the SDK's own protocol. It greets, hears the
+    microphone, says the parent forgot a tablet and has Asha tell her to take it now."""
+    await socket.accept()
+    started = await socket.receive_json()
+    talk = {"query": dict(socket.query_params), "start": started, "audio_chunks": 0, "pong": False, "closed": False}
+    TALKS.append(talk)
+    if started.get("type") != "client.action.interaction_start":
+        await socket.close()
+        return
+    greeting = (started.get("agent_variables") or {}).get("greeting", rehearsal_stand_in.GREETING)
+
+    async def say(role: str, text: str) -> None:
+        await socket.send_json(_from_server("server.event.transcription", role=role, content=text))
+        if role == "bot":
+            await socket.send_json(_from_server("server.media.audio_chunk", audio_base64=_VOICE, status="pending"))
+            await socket.send_json(_from_server("server.media.audio_chunk", audio_base64="", status="completed"))
+
+    try:
+        await socket.send_json(_from_server("server.action.interaction_connected", interaction_id="talk-1",
+                                            reference_id="ref-1"))
+        await socket.send_json(_from_server("server.system.ping", event_id=1))
+        # A kind of message the SDK does not know: it writes such a one, whole, into the console.
+        await socket.send_json(_from_server("server.event.not_yet_known", content=rehearsal_stand_in.FORGOT))
+        await say("bot", greeting)
+        heard = False
+        while True:
+            message = await socket.receive_json()
+            if message["type"] == "client.system.pong":
+                talk["pong"] = True
+            elif message["type"] == "client.media.audio_chunk":
+                talk["audio_chunks"] += 1
+                if talk["audio_chunks"] >= 5 and not heard:
+                    heard = True
+                    await say("user", rehearsal_stand_in.FORGOT)
+                    await say("bot", rehearsal_stand_in.SLIP)
+                    if TALKING["then"] == "hangup":
+                        await socket.send_json(_from_server("server.action.interaction_end"))
+    except (WebSocketDisconnect, RuntimeError):
+        talk["closed"] = True
+
+
 @app.post("/__verify__/start-call/{parent_id}/{call_id}")
 async def start_call(parent_id: str, call_id: str) -> dict:
     """The two steps a call begins with in the voice agent: what it knows of them, and which call
@@ -800,10 +896,14 @@ async def finalize(
     call_id: str = Body(...), parent: dict = Body(...), transcript: str = Body(...)
 ) -> dict:
     """End a call as the voice agent does once the line is closed, without waiting for it."""
+    # The synthetic driver supplies the exact agenda keys, as a real session does.
+    replies = parent.pop("test_responses", [])
+    responded = [item.dose for item in bounded.agenda(parent, bounded.local_now(parent))
+                 if item.dose and item.key in replies] if replies else []
     task = asyncio.create_task(
         post_call.finalize_call(
             call_id, parent, transcript,
-            accepted_metrics={}, dynamic_reschedule=None, voicemail=False,
+            accepted_metrics={}, dynamic_reschedule=None, voicemail=False, responded=responded,
         )
     )
     FINISHING.add(task)

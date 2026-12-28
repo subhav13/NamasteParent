@@ -111,6 +111,7 @@ async def check_connection() -> None:
         await execute(table("document_usage").select("day").limit(1))
         await execute(table("family_questions").select("unreached").limit(1))
         await execute(table("prescriptions").select("second_reading").limit(1))
+        await execute(table("rehearsal_usage").select("day").limit(1))
         logger.info(f"[Database] {settings.DB_BACKEND} database is ready.")
     except Exception as e:
         logger.error(
@@ -273,6 +274,43 @@ async def return_document_allowance(user_id: str, pages: int) -> None:
         "WHERE user_id = ? AND day = ?",
         str(pages),
         user_id,
+        utc_now().date().isoformat(),
+    )
+
+
+async def take_rehearsal(who: str, limit: int) -> bool:
+    """Count one talk against today (UTC). False, and nothing counted, if the day's are used up.
+    One statement, so talks asked for at once cannot both slip under the limit."""
+    most = str(limit)
+    rows = await _sql(
+        "rehearsal_usage",
+        "rpc",
+        "INSERT INTO rehearsal_usage (who, day, sessions) "
+        "SELECT ?, ?, 1 WHERE 1 <= CAST(? AS INTEGER) "
+        "ON CONFLICT (who, day) DO UPDATE SET sessions = sessions + 1 "
+        "WHERE sessions < CAST(? AS INTEGER) RETURNING sessions",
+        who,
+        utc_now().date().isoformat(),
+        most,
+        most,
+    )
+    return bool(rows)
+
+
+async def rehearsals_today(who: str) -> int:
+    """How many talks have been counted against today (UTC). Counts nothing."""
+    response = await execute(table("rehearsal_usage").select("sessions").eq("who", who)
+                             .eq("day", utc_now().date().isoformat()).maybe_single())
+    return int(response.data["sessions"]) if response and response.data else 0
+
+
+async def return_rehearsal(who: str) -> None:
+    """For a talk that was counted and then could not start."""
+    await _sql(
+        "rehearsal_usage",
+        "rpc",
+        "UPDATE rehearsal_usage SET sessions = max(0, sessions - 1) WHERE who = ? AND day = ?",
+        who,
         utc_now().date().isoformat(),
     )
 

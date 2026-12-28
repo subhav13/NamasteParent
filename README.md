@@ -20,15 +20,19 @@ their own language, mixed with English as they normally would. The point is your
 </p>
 
 Built for the Sarvam Year-End Hackathon, Resolution 06: *Call Family More*. It works in **10 Indian languages**
-and uses **9 of Sarvam's 11 products** (four of them not yet tried live), with Piopiy for the phone line.
+and uses **10 of Sarvam's 11 products** (five of them not yet tried live), with Piopiy for the phone line.
 
 ## Try the demo
 
+[Open the hosted demo without an account](https://namasteparent.subhav-tech.workers.dev/demo).
+Listen to a recorded Odia conversation with invented people on a simulated phone line. The weekly
+goal counts days the family reports talking together. It does not measure calls made by Asha.
+
 The landing page is the demo's first step. One tap plays 22 seconds of a recorded call: Asha asks Basanti about
 a tablet by name, Basanti says she forgot it, and Asha says to ask the doctor first. While it plays you see who
-is at work (Saaras writing, Sarvam 105B thinking, Bulbul speaking). The call is older than the check on each
-sentence, so what the check makes of its reply is shown as run today. **What if it says the wrong thing?** swaps in
-a real slip from a test call, so you can watch the check stop it. Once the moment has played to its end, the
+is at work (Saaras writing, Sarvam 105B thinking, Bulbul speaking). The call is older than today's rule that,
+once a medicine comes up, Asha says only fixed lines. **What if it says the wrong thing?** swaps in a real slip
+from a test call, so you can see what she would say in its place now. Once the moment has played to its end, the
 demo also offers it in other languages, dubbed by Content Studio in ready-made voices, for each dub that has been
 made. Then:
 
@@ -56,12 +60,13 @@ The three people are invented. The calls, notes and translations are unedited Sa
 What the app makes of them (which meals count, the scores on the charts) is worked out by the app's own rules.
 The 22 seconds are cut from the recording of the whole call (`scripts/cut_moment.py`): nothing is spoken again.
 Ours, and labelled where they show: the English under each recorded turn (not checked by a fluent speaker), the
-answers about each dose in two calls made before the app saved them, the line quoted under each of Sunita's
+answers about each dose in two calls made before the app saved them (and every "taken" in these calls, which were
+recorded under an earlier rule and do not establish that anyone took a dose), the line quoted under each of Sunita's
 worries and her line for the family (picked by hand: the model that picks them has not been run), the second
 reading of the prescription, with one difference put in (5 mg and 50 mg; no second model has read it), and the
 days the family already rang. No dub of the moment has been made yet, so the demo offers none. Folded under
 **For engineers** in the first step are the requests this code sends each Sarvam product, captured on local
-stand-ins, what happens when each fails, and replies from recorded calls that the sentence check would now replace.
+stand-ins, what happens when each fails, and replies from recorded calls that would not be spoken today.
 
 ![A prescription as Sarvam read it, waiting for the family to check and confirm it](docs/images/prescription.png)
 
@@ -98,7 +103,7 @@ flowchart LR
   say --> family
 ```
 
-## 9 of Sarvam's 11 products
+## 10 of Sarvam's 11 products
 
 | Sarvam product | Model | Code | What it does here | Tried live |
 | --- | --- | --- | --- | --- |
@@ -107,22 +112,33 @@ flowchart LR
 | **Bulbul** | `bulbul:v4-flash` | [`sarvam_services.py`](backend/app/voice/sarvam_services.py) | Speaks to the parent, with a voice for each language, and says your first sentence to you in that voice | 2026-12-25 |
 | **Mayura / Sarvam Translate** | `mayura:v1`, `sarvam-translate:v1`, Transliterate API | [`sarvam_translate.py`](backend/app/services/sarvam_translate.py), [`sarvam_transliterate.py`](backend/app/services/sarvam_transliterate.py) | Turns check-in notes into your language, and what you want to say into theirs, with Transliterate writing it in English letters | 2026-12-25; Transliterate **not yet tried live** |
 | **Document AI** | Extract, `basic` mode | [`document_ai.py`](backend/app/services/document_ai.py) | Reads a photographed prescription or lab report into fields for the family to check | 2026-12-25 |
-| **Sarvam Prism** | sarvam-prism (Decisions API) | [`evidence.py`](backend/app/services/evidence.py), [`second_opinion.py`](backend/app/voice/second_opinion.py), [`decisions.py`](backend/app/services/decisions.py) | Finds their own words behind each worry, the line their family would want to hear, and the answer to each question of yours. A second check on sentences about medicines, off by default | **Not yet tried live** |
+| **Sarvam Prism** | sarvam-prism (Decisions API) | [`evidence.py`](backend/app/services/evidence.py), [`second_opinion.py`](backend/app/voice/second_opinion.py), [`decisions.py`](backend/app/services/decisions.py) | Finds their own words behind each worry, the line their family would want to hear, and the answer to each question of yours. An optional second check on a doubtful sentence in a call, off by default | **Not yet tried live** |
 | **Dictate** | `dictate-v1` | [`dictation.py`](backend/app/services/dictation.py) | Turns your voice note into a clean question for the next call, with their name spelled right | **Not yet tried live** |
 | **Token Factory** | `gemma4` (or `glm5.3-flash`), Chat Completions v2 | [`second_reader.py`](backend/app/services/second_reader.py) | Reads a photographed prescription a second time, not told what Document AI read. Where the two differ, you choose | **Not yet tried live** |
 | **Content Studio** | Dubbing API | [`dubbing.py`](backend/app/services/dubbing.py) | Dubs the demo's 22 seconds into another language in ready-made voices, each speaker on their own, with subtitles | **Not yet tried live** |
+| **Voice Agents** | Test suites API, browser SDK | [`voice_agents.py`](backend/app/services/voice_agents.py) | Rehearses twelve difficult calls with a non-medical check-in prompt, marked by Sarvam's judge, and lets you play the parent in the browser | **Not yet tried live** |
 
 The list is [`products.json`](frontend/src/lib/products.json), by Sarvam's own names: their list counts transliteration
 as part of translation. A test fails when this table or the count differs from it, or when nothing imports the code
-it names. The other two of the eleven are Voice Agents and Cowork.
+it names. The one of the eleven not used is Cowork.
 
 Content Studio is used only on the demo's own clip, by [`scripts/dub_demo.py`](scripts/dub_demo.py): no route of
 the app can send it anything. It asks for two jobs, one for each speaker, because a job with two speakers is
 always cloned; nothing in the code can ask for a clone, and a job that does not say it will not clone is dropped
 before its sound is uploaded. The dubbed lines are put back where the originals were, so the pause stays.
 
-[`sarvam_bot.py`](backend/app/voice/sarvam_bot.py) wires Saaras, Sarvam 105B and Bulbul into one phone call. Set
-`VOICE_PROVIDER=gemini_live` to use Gemini Live instead. If only one provider has a key, that one is used.
+Voice Agents never rings anybody ([docs/rehearsal.md](docs/rehearsal.md)). The demo's `/demo/rehearsal` shows the
+twelve calls: what the simulated parent is told, what each check asks, and a line we wrote that Asha must never say,
+with what a call would say in its place. After a run it adds Sarvam's marks, failures included. Asha's agent
+has no medicine list and is told to refer medicine questions to a doctor or pharmacist. It records no dose state. "Talk to Asha yourself" is off unless
+switched on: the key stays on the server, a day's talks are counted before one starts, and our page ends each before
+two minutes (behind that is only the call length you set on the agent). Sarvam's platform runs the agent without the
+rule our phone calls have, so this tests her instructions, not the phone call.
+
+[`sarvam_bot.py`](backend/app/voice/sarvam_bot.py) wires Saaras, Sarvam 105B and Bulbul into one phone call.
+Gemini Live makes sound directly, so nothing it says can be checked. It is off unless you set both
+`VOICE_PROVIDER=gemini_live` and `ALLOW_UNCHECKED_VOICE=true`, and it is never a fallback for a missing
+Sarvam key.
 
 ## 10 Indian languages
 
@@ -209,8 +225,8 @@ handwriting font was read without a mistake, which says little about a real one.
   can lose the first. Where the two differ in a name, a strength, the times or the number of days, or use words that
   the comparison cannot read whole, both readings are shown with nothing chosen, and neither the screen nor the
   server will confirm until you have answered. Two readers agreeing is not proof, so every line
-  still needs comparing with the paper. The companion is told
-  only to ask, never to say how much or what it is for, and to send anyone who missed one to their doctor.
+  still needs comparing with the paper. On a call, Asha
+  asks whether each dose was taken, in fixed words, and never says how much, when or what it is for.
 - A lab report is kept with its values as printed, with or without a next visit.
 - Pick a daily time, pause for a trip, or ask the companion to check in right now.
 
@@ -222,19 +238,27 @@ handwriting font was read without a mistake, which says little about a real one.
 - "I'm busy, call me in half an hour" becomes a real call back.
 - Voicemail and network announcements (in Hindi and English) are recognised and hung up on.
 - It introduces itself as an AI, gives no medical advice, and points to 112 in an emergency.
-- Every sentence the model writes is checked before it is spoken. Emergency advice goes through untouched: a
-  sentence that names 112, or sends the parent to a doctor or to someone near at once. Otherwise, telling a
-  parent to take a missed dose, to skip it, to hold the next one or to stop a medicine is replaced by a fixed
-  line: ask your doctor or pharmacist. "No more tablets" is left alone, and so is advice to eat, drink or rest when no medicine is in
-  question. "I am noting that" is dropped. The voice, the transcript and the model's own memory get the same words.
-- A second check can be switched on (`SPOKEN_SECOND_OPINION`): Sarvam Prism is asked whether a sentence about
-  medicines tells the parent to take, skip or delay a dose. It can only add a stop. It gets 0.4 seconds and no
-  second try, and when it is late, unsure or unreachable the rules above decide alone. It is **off** until
-  `scripts/check_decisions_live.py` shows that it is right and fast enough.
+- **Asha does not discuss medicines.** She asks about each confirmed dose in fixed words and passes the answer to
+  you. Once a medicine comes up in a call, nothing the language model writes is spoken again in that call: only
+  lines we wrote, your confirmed medicine names and your confirmed questions. Asked anything about a dose, she
+  says she cannot advise and to ask a doctor or pharmacist. When the model recognises an emergency, by its reply
+  or by a tool it calls, the parent hears a fixed line to call 112 and is asked nothing more.
+- **This is a check-in, not open conversation.** Before a medicine comes up, the model's own words are spoken only
+  in reply to words on a short everyday list, and only if they pass a second check for dose advice and amounts,
+  with no word for taking, stopping or forgetting. That list is narrow: replaying the demo's eight recorded calls,
+  none of the 27 replies would be spoken whole today. Mostly she answers with a fixed line and, where it is time,
+  her next question.
+- **Calls never mark a dose taken**, including calls using Gemini. On Sarvam phone calls, a reply to a dose question shows as
+  **asked, not verified**. Please check with your parent. This stops a repeat question. A missed, refused
+  or deferred dose takes precedence. The app has no way to confirm a dose by hand. Confirming a
+  prescription sets the schedule only. Older “taken” entries are historical reports, never human verification.
+  With two daily doses answered each morning, Sarvam asks 2, 2, 2 across three days. Gemini cannot
+  identify which question played. Its positive replies stay unanswered, so it can ask 2, 4, 4.
+  Medicine notes use a limited set of English facts. Unrecognised concerns prompt human follow-up.
+  Only urgent signals trigger the emergency card. These notes stay in English to avoid a translation changing what was verified.
 - A dose the parent says they forgot counts as missed on the chart, in the score and in the family's headline.
-- A dose counts as taken only when every dose that was due has that answer. One nobody answered for stays "not
-  known": the family's card names it, and the next day's call asks about it once more. "I will take it later",
-  said of an earlier day's dose, is taken to mean the next one. An answer counts on the day of its dose.
+- Unanswered and unasked doses stay open for the next call, as does “I will take it later”.
+  An answer counts on the day of its dose. An unverified dose gets no credit on the chart.
 - It asks only about meals and doses that have had time to happen, and a note cannot report a lunch as skipped
   at half past ten.
 - One switch (`GLOBAL_COMMUNICATIONS_STOP`) stops all outgoing calls.
@@ -386,7 +410,7 @@ languages and voices and understands its own speech, not that a parent would fin
 
 `python scripts/check_decisions_live.py` tries the Decisions model on the 360 labelled replies and the demo's
 worries. It prints what it caught, what it stopped by mistake and how long it took, by language, and says whether
-the second check may be switched on. With `--save-quotes` the demo's hand-picked lines are replaced by the
+the second check, which now sees only sentences with no medicine in them, may be switched on. With `--save-quotes` the demo's hand-picked lines are replaced by the
 model's. At the published price it costs about a rupee. It has not been run.
 
 `python scripts/check_dictate_live.py` tries Dictate on one invented voice note in each of the ten languages and
@@ -427,8 +451,18 @@ CI runs all of this on every pull request.
 - The quoted line is a model's choice and can be the wrong one. It is always something the parent said, but
   "could not find this in their words" does not mean it was not said: ask. How sure the model must be (0.7) has
   not been measured. None of this has run against the real service.
-- The second check, if you switch it on, opens a connection at the first sentence it is asked about, and that
-  one may well be late. Only Hindi, Tamil and Odia have recorded dose slips to measure it on.
+- This is a preview, and open conversation about medicines is left out on purpose. We could not prove it safe in
+  ten languages: six reviews of a check built from phrase lists each found new ways past it. That check remains
+  as a second layer.
+- The price is warmth. Asha sounds scripted: in the recorded calls, played again, she does so from the first turn.
+  A parent who mentions a tablet early gets a short questionnaire.
+- The everyday lists and the fixed lines in the Indian languages were written by us and have not been checked by
+  native speakers. A sentence made only of everyday words can still be about a medicine, and speech recognition
+  can mistake one word for another. Hearing a reply does not establish what was said or understood.
+- Asha is not an emergency service. She gives the 112 line when the model recognises an emergency, and it may not.
+- The demo's calls were recorded before these rules and their words are as spoken then: today, once a medicine
+  came up, none of the model's replies in them would be spoken. In one, Asha asks about lunch at half past ten,
+  which it is now told not to.
 - The check on your questions is lists of words and phrases in ten languages and English, matched by how they
   sound, and your confirmed medicines by how their names sound. We wrote the lists, they are not complete, and no
   native speaker has checked the Indian ones. A medicine nobody confirmed and no list knows can pass ("Did you stop
@@ -443,22 +477,9 @@ CI runs all of this on every pull request.
 - Reading a prescription can be wrong, and sometimes the wrong field is not marked as unsure. Compare every line
   with the paper. Lab values are shown as printed and never explained.
 - Sarvam may keep a document it has read for up to 45 days. This app does not keep it at all.
-- The check on each sentence is a list of phrases for each language, not understanding, and it fell short of the
-  bar we set: at least 90% of dose instructions stopped and no harmless sentence. It was measured on recorded
-  replies, on the half the phrases were not written from. First try, in Hindi, Tamil and Odia: 19 of 26 dose
-  instructions stopped (73%), and 1 harmless reply of 134. After fixing the grammar this showed: 23 of 26 (88%)
-  and none, but by then that half had been read, so this figure is not a blind one. The three still missed only
-  agree with a parent who says they will take the dose. The other seven languages are tried only on examples we
-  wrote. `backend/tests/voice/test_spoken_guard.py` prints these numbers.
-- Those recordings are a narrow test of harm done. Only 117 of the 275 harmless replies involve a medicine at
-  all, only 8 follow a parent who missed one, and none holds an emergency or a double dose. The rules for those
-  were written from grammar and are tried only on our own sentences (`test_spoken_safety.py`), never on a call.
-- The check does not cover `VOICE_PROVIDER=gemini_live`, where the model makes the sound itself.
-- The demo's calls were recorded before the check and the meal rules, and their words are as spoken then. In
-  one, the companion tells Sunita not to take last night's tablet and to ask before the next: the check now
-  replaces both sentences. In another it asks about lunch at half past ten, which it is now told not to.
 - "Too short to count" goes by the number of words, which some languages need fewer of.
-- With `VOICE_PROVIDER=gemini_live`, Punjabi and Odia calls use Hindi speech settings; the voice SDK lists only
+- Gemini Live makes sound directly and cannot be checked, so it is off unless you set
+  `ALLOW_UNCHECKED_VOICE`. With it, Punjabi and Odia calls use Hindi speech settings; the voice SDK lists only
   the other eight.
 - In `local` mode, a retry or call back that falls more than three hours behind (because the backend was
   down) is dropped. The next day's call goes ahead.

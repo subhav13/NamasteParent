@@ -191,8 +191,8 @@ def test_a_medicine_mentioned_twice_is_counted_once():
         {"name": "BP tablet", "answer": "took it"},
     ]
     report = to_report(ExtractedReport(summary=NOTE, medicines=medicines, **GRADES))
-    assert (report.medicines_taken, report.medicines_pending) == (["BP tablet"], [])
-    assert report.medicine_status == "taken"
+    assert (report.medicines_taken, report.medicines_pending) == ([], ["BP tablet"])
+    assert report.medicine_status == "pending"
 
 
 @pytest.mark.parametrize("name", ["", "   "])
@@ -201,7 +201,7 @@ def test_an_answer_about_no_named_medicine_is_left_out(name):
     medicines = [{"name": name, "answer": "forgot it"}, {"name": " Iron ", "answer": "took it"}]
     report = to_report(ExtractedReport(summary=NOTE, medicines=medicines, **GRADES))
     assert [answer.name for answer in report.medicine_answers] == ["Iron"]
-    assert (report.medicines_taken, report.medicines_pending) == (["Iron"], [])
+    assert (report.medicines_taken, report.medicines_pending) == ([], [])
 
 
 @pytest.mark.parametrize("order", [1, -1])
@@ -212,9 +212,9 @@ def test_a_forgotten_dose_is_not_hidden_by_a_taken_one(order):
     ][::order]
     report = to_report(ExtractedReport(summary=NOTE, medicines=medicines, **GRADES))
     assert (report.medicines_taken, report.medicines_pending) == ([], ["Metformin"])
-    assert report.medicine_status == "partial"
+    assert report.medicine_status == "missed"
     # On its own day it stays that way, and a later call that hears "took it" clears it.
-    assert merge_reports({"mood": "fine"}, report).medicine_status == "partial"
+    assert merge_reports({"mood": "fine"}, report).medicine_status == "missed"
     later = merge_reports(report.model_dump(), HealthReport(medicines_taken=["Metformin"]))
     assert (later.medicine_status, later.medicines_pending) == ("taken", [])
 
@@ -231,9 +231,9 @@ def test_the_newer_call_wins_about_a_medicine():
     "answers,status,taken,pending",
     [
         ([], "unknown", [], []),
-        (["took it", "took it"], "taken", ["m0", "m1"], []),
-        (["took it", "forgot it"], "partial", ["m0"], ["m1"]),
-        (["took it", "refused it"], "partial", ["m0"], []),
+        (["took it", "took it"], "unknown", [], []),
+        (["took it", "forgot it"], "missed", [], ["m1"]),
+        (["took it", "refused it"], "missed", [], []),
         (["forgot it", "will take it later"], "missed", [], ["m0", "m1"]),
         (["forgot it"], "missed", [], ["m0"]),
         (["will take it later"], "pending", [], ["m0"]),
@@ -289,7 +289,8 @@ def test_confirmed_answers_fill_only_unknowns():
     )
     assert report.breakfast_items == ["fine"] and report.lunch_items == []
     assert report.skipped_meals == ["lunch", "dinner"]
-    assert (report.medicine_status, report.mood, report.sleep) == ("taken", "Tired", "fine")
+    # The live tool's word cannot say a dose was taken: no new call can.
+    assert (report.medicine_status, report.mood, report.sleep) == ("unknown", "Tired", "fine")
     assert report.hydration_activity == "Unknown"
 
 

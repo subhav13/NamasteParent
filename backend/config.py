@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     # Voice
     VOICE_PROVIDER: Literal["sarvam", "gemini_live"] = "sarvam"
     VOICE_AGENT_ENABLED: bool = False
+    # Gemini Live makes sound directly, so its words cannot be checked. It runs only when this is set.
+    ALLOW_UNCHECKED_VOICE: bool = False
 
     SARVAM_API_KEY: Optional[str] = None
     SARVAM_STT_MODEL: str = "saaras:v4"
@@ -68,6 +70,22 @@ class Settings(BaseSettings):
     SARVAM_SECOND_READER_URL: str = "https://api.sarvam.ai/v2/chat/completions"
     # Content Studio dubbing, used only by scripts/dub_demo.py on the demo's own clip.
     SARVAM_DUBBING_URL: str = "https://api.sarvam.ai/dubbing"
+
+    # Sarvam Voice Agents, for rehearsing difficult calls (docs/rehearsal.md). It never rings anyone:
+    # Piopiy does. Built to Sarvam's documentation, not yet tried live.
+    SARVAM_AGENTS_API_KEY: Optional[str] = None  # the Voice Agents workspace's own key
+    SARVAM_ORG_ID: Optional[str] = None
+    SARVAM_WORKSPACE_ID: Optional[str] = None
+    SARVAM_AGENT_APP_ID: Optional[str] = None
+    SARVAM_AGENT_APP_VERSION: Optional[int] = None  # the committed version to rehearse
+    SARVAM_EVALS_URL: str = "https://apps.sarvam.ai/api/evals"
+    SARVAM_APP_RUNTIME_URL: str = "https://apps.sarvam.ai/api/app-runtime"
+    # "Talk to Asha yourself": a signed-in person plays the parent in the browser. Off unless set.
+    # ₹3.50 a minute, rounded up, so one talk of 110 seconds is at most ₹7.
+    REHEARSAL_ENABLED: bool = False
+    REHEARSAL_SECONDS: int = 110
+    REHEARSAL_PER_DAY: int = 5  # talks a day, all accounts together
+    REHEARSAL_OPEN_PER_DAY: int = 0  # talks a day for visitors without an account; 0 allows none
 
     GEMINI_API_KEY: Optional[str] = None
     GEMINI_VOICE_MODEL: str = "models/gemini-3.1-flash-live-preview"

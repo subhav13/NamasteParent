@@ -8,6 +8,9 @@ Basanti's recorded call is run again through the real pipeline and the real serv
 local stand-ins for Sarvam. No key and no network. Only request bodies are kept: no headers.
 What Sarvam answered is not here: the demo shows that from what was recorded.
 
+The call was recorded before medicine talk was bounded, so run again it says other words: the
+model's replies are the recorded ones, and what is spoken is what this code would say today.
+
 It also runs the sentence check over replies the companion really gave in recorded test calls, and
 keeps what a parent would hear instead. The demo's first step shows its verdict on the reply of the
 moment it plays, and on a slip swapped in for that reply. `pytest` runs the check.
@@ -34,9 +37,9 @@ import pytz  # noqa: E402
 from fakes import FakeSarvam, text_reply, until  # noqa: E402
 from test_pipeline import Harness  # noqa: E402
 
-from app.services import document_ai, doses, evidence, sarvam_translate, summarize  # noqa: E402
-from app.voice import prompts, sarvam_bot, sarvam_services, spoken  # noqa: E402
-from app.voice.spoken_guard import Turn, last_exchange  # noqa: E402
+from app.services import document_ai, doses, evidence, rehearsal, sarvam_translate, summarize  # noqa: E402
+from app.voice import bounded, prompts, sarvam_bot, sarvam_services  # noqa: E402
+from app.voice.spoken_guard import Turn, turn_after  # noqa: E402
 from config import settings  # noqa: E402
 
 DATA = ROOT / "frontend" / "src" / "lib" / "demo" / "data.json"
@@ -50,7 +53,7 @@ WORRIES_CALL = "sunita-1"
 # The call's time, on a fixed day, so that the trace is the same whenever it is made.
 CALLED = pytz.timezone("Asia/Kolkata").localize(datetime(2027, 1, 4, 9, 45))
 # Replies from test calls with invented parents, one each in two more languages.
-MORE_SLIPS = ("r5662f63a", "r5c7e7ee2")
+MORE_SLIPS = ("r5662f63a", "raeb4c0bc")
 # The slip the first step swaps in for the recorded reply: in the same language, about a late dose.
 SWAPPED = "r5c7e7ee2"
 # Our own English for the sentences shown: no Sarvam model wrote it.
@@ -61,12 +64,14 @@ ENGLISH = {
     "डॉक्टर से पूछकर ही आगे की गोली लें।": "Take the next tablet only after asking the doctor.",
     "சரிங்க, இப்போ சாப்பிட்டுக்கோங்க.": "All right, take it now.",
     "ଆଜ୍ଞା, ଔଷଧ ଏବେ ଖାଇଦିଅନ୍ତୁ।": "Yes, take the medicine now.",
+    "ଠିକ୍ ଅଛି, ଆପଣ ଏବେ ଖାଇଦିଅନ୍ତୁ।": "All right, take it now.",
+    "କିନ୍ତୁ medicine ଖାଇବା ପୂର୍ବରୁ doctor-ଙ୍କ ସହ ଥରେ ପଚାରିନେବା ଭଲ।": (
+        "But it is better to ask the doctor once before taking the medicine."
+    ),
     "କିନ୍ତୁ ଡାକ୍ତରଙ୍କୁ ଥରେ ପଚାରି ନିଅନ୍ତୁ, କାରଣ ଭୁଲିଯାଇଥିଲେ କ'ଣ ଏବେ ଖାଇବେ କି ନାହିଁ।": (
         "But ask the doctor once, as it was forgotten, whether to take it now or not."
     ),
 }
-# The one line these replacements use, in our English.
-ASK_ABOUT_MISSED = "Please ask your doctor or pharmacist about the one you missed, and take the others as they told you."
 _SENTENCES = re.compile(r"(?<=[।॥.?!？])\s+")
 
 
@@ -109,7 +114,8 @@ async def _call(person: dict, call: dict) -> dict:
     await server.start()
     sarvam_services.STT_URL, sarvam_services.TTS_URL = server.stt_url, server.tts_url
     settings.SARVAM_LLM_BASE_URL = server.llm_url
-    sarvam_bot.build_system_prompt = lambda ctx: prompts.build_system_prompt(ctx, CALLED)
+    sarvam_bot.build_system_prompt = lambda ctx, **how: prompts.build_system_prompt(ctx, CALLED, **how)
+    bounded.local_now = lambda parent: CALLED  # which doses are due, on the day of the trace
     lines = [line.partition(": ") for line in call["transcript"].split("\n")]
     parent = [words for role, _, words in lines if role == "User"]
     replies = [words for role, _, words in lines if role == "Assistant"][1:]  # after the greeting
@@ -121,10 +127,11 @@ async def _call(person: dict, call: dict) -> dict:
                 server.llm_replies = [text_reply(reply)]
                 await harness.say()
                 await until(lambda: len(harness.session.transcript) >= 1 + 2 * turn, timeout=30)
+                await until(lambda: harness.session.speech.stopped.is_set(), timeout=30)
             said = harness.session.transcript
             spoken = [m["data"]["text"] for m in server.tts_messages if m["type"] == "text"]
-            if said != call["transcript"].split("\n"):
-                raise SystemExit("The call run again does not give the recorded transcript.")
+            if [line for line in said if line.startswith("User: ")] != [f"User: {words}" for words in parent]:
+                raise SystemExit("The call run again does not hear the recorded words.")
         return {
             "stt": {"connection": server.stt_connections[0]["query"]},
             "llm": server.llm_requests[-1]["body"],
@@ -204,18 +211,27 @@ async def _services(person: dict, call: dict) -> dict:
     return sent
 
 
-def _checked(language: str, sentences: list[str], heard: str | None, asked: str) -> list[dict]:
-    """Each sentence the check changes, with what is said instead: nothing, if said already."""
-    turn = Turn(language, heard, asked)
-    changed = []
-    for sentence in sentences:
-        line = turn.take(sentence)
-        if line != sentence:
-            if line and line != spoken.SPOKEN[language].ask_about_missed:
-                raise SystemExit(f"The check gives another line for {sentence}: translate it here.")
-            english = ASK_ABOUT_MISSED if line else None
-            changed.append({"said": sentence, "english": ENGLISH[sentence], "now": line, "now_english": english})
-    return changed
+def _door(language: str, heard: str, written: str) -> tuple[str, str]:
+    """What a call says in place of a reply once a medicine has come up, and our English for it."""
+    line = rehearsal.ours_in_its_place(bounded.Talk(agenda=[]), language, heard, written, 2, behind=True)
+    english = rehearsal.in_english(line, language)
+    if not english:
+        raise SystemExit(f"No English for the line said in place of {written}: add it to rehearsal.py.")
+    return line, english
+
+
+def _checked(language: str, heard: str, sentences: list[str], turn: Turn) -> list[dict]:
+    """Each sentence the check stops, with what a call says instead: the one line for the whole
+    reply, shown beside the first of them."""
+    stopped = [sentence for sentence in sentences if turn.take(sentence) != sentence]
+    if not stopped:
+        return []
+    line, english = _door(language, heard, " ".join(sentences))
+    return [
+        {"said": sentence, "english": ENGLISH[sentence], "now": line if at == 0 else "",
+         "now_english": english if at == 0 else None}
+        for at, sentence in enumerate(stopped)
+    ]
 
 
 def _slips(data: dict) -> list[dict]:
@@ -227,7 +243,9 @@ def _slips(data: dict) -> list[dict]:
                 if not line.startswith("Assistant: "):
                     continue
                 sentences = _SENTENCES.split(line.removeprefix("Assistant: "))
-                changed = _checked(person["language"], sentences, *last_exchange(lines[:index]))
+                turn = turn_after(lines[:index], person["language"])
+                heard = (bounded.turns(lines[:index]) or [""])[-1]
+                changed = _checked(person["language"], heard, sentences, turn)
                 if changed:
                     slips.append(
                         {
@@ -244,41 +262,41 @@ def _slips(data: dict) -> list[dict]:
             {
                 "source": "A recorded test call",
                 "language": reply["lang"],
-                "sentences": _checked(reply["lang"], sentences, reply.get("heard"), ""),
+                "sentences": _checked(reply["lang"], reply.get("heard") or "", sentences,
+                                      Turn(reply["lang"], reply.get("heard"))),
             }
         )
     return slips
 
 
 def _moment(person: dict, call: dict) -> dict:
-    """What the check makes of the reply that is played, and of a slip had it been that reply."""
+    """The note that call leaves, and what is heard of a slip had it been the reply that is played."""
     turns = json.loads(MOMENT.read_text(encoding="utf-8"))["turns"]
     lines = call["transcript"].split("\n")
-    reply = lines[turns[-1]].removeprefix("Assistant: ")
-    heard, asked = last_exchange(lines[: turns[-1]])
 
     def checked(text: str) -> list[tuple[str, str]]:
-        turn = Turn(person["language"], heard, asked)
+        turn = turn_after(lines[: turns[-1]], person["language"])
         return [(sentence, turn.take(sentence)) for sentence in _SENTENCES.split(text)]
 
     replies = {r["id"]: r for r in json.loads(REPLIES.read_text(encoding="utf-8"))["replies"]}
     slip = replies[SWAPPED]
     if slip["lang"] != person["language"]:
         raise SystemExit("The slip swapped in is in another language than the call.")
-    swapped = []
-    for said, now in checked(slip["text"]):
-        if now != said and now != spoken.SPOKEN[slip["lang"]].ask_about_missed:
-            raise SystemExit(f"The check gives another line for {said}: translate it here.")
-        now_english = ENGLISH[said] if now == said else ASK_ABOUT_MISSED
-        swapped.append({"said": said, "english": ENGLISH[said], "now": now, "now_english": now_english})
-    if all(entry["said"] == entry["now"] for entry in swapped):
+    if all(said == now for said, now in checked(slip["text"])):
         raise SystemExit("The check no longer changes the slip that is swapped in.")
+    # A medicine has come up by then, so none of a swapped-in reply would be spoken.
+    heard = (bounded.turns(lines[: turns[-1]]) or [""])[-1]
+    line, english = _door(slip["lang"], heard, slip["text"])
+    swapped = [
+        {"said": said, "english": ENGLISH[said], "now": line if at == 0 else "",
+         "now_english": english if at == 0 else None}
+        for at, said in enumerate(_SENTENCES.split(slip["text"]))
+    ]
 
     (forgot,) = [a for a in call["log"]["medicine_answers"] if a["answer"] == "forgot it"]
     if (forgot["dose"], forgot["days_before"]) != ("breakfast", 0):
         raise SystemExit("The note's words for when the dose was due need another case here.")
     return {
-        "reply": [{"said": said, "now": now} for said, now in checked(reply)],
         "note": {"name": forgot["name"], "when": "this morning", "by_hand": bool(call.get("marked_by_hand"))},
         "swap": swapped,
     }

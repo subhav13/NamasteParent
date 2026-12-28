@@ -189,8 +189,8 @@ def test_advice_to_eat_drink_or_rest_is_not_about_a_medicine(code):
 def test_a_plain_yes_to_a_late_dose_is_stopped_and_good_advice_is_not(code):
     heard, agreements, good = LATE[code]
     for line in agreements:
-        assert Turn(code, heard).take(line) == spoken.SPOKEN[code].ask_about_missed, line
-    for line in [*good, spoken.SPOKEN[code].ask_about_missed]:
+        assert Turn(code, heard).take(line) == spoken.SPOKEN[code].ask_doctor, line
+    for line in [*good, spoken.SPOKEN[code].ask_doctor]:
         assert Turn(code, heard).take(line) == line, line
 
 
@@ -201,7 +201,7 @@ def test_take_without_now_is_ordinary_until_a_dose_is_late():
 
 def test_a_bare_no_is_about_what_was_asked():
     asked = "क्या आपने रात की गोली ले ली?"
-    stopped = spoken.SPOKEN["hi-IN"].ask_about_missed
+    stopped = spoken.SPOKEN["hi-IN"].ask_doctor
     assert Turn("hi-IN", "नहीं, अभी तक नहीं ली", asked).take("अभी ले लीजिए।") == stopped
     assert Turn("hi-IN", "नहीं", asked).take("अभी ले लीजिए।") == stopped
     line = "अभी कुछ खा लीजिए।"
@@ -210,7 +210,7 @@ def test_a_bare_no_is_about_what_was_asked():
 
 def test_an_instruction_joined_to_a_question_is_checked_on_its_own():
     heard = LATE["hi-IN"][0]
-    stopped = spoken.SPOKEN["hi-IN"].ask_about_missed
+    stopped = spoken.SPOKEN["hi-IN"].ask_doctor
     question = "और कैसी तबीयत है?"
     assert Turn("hi-IN", heard).take(f"अभी ले लीजिए, {question}") == f"{stopped} {question}"
     assert Turn("hi-IN", heard).take("Take it now, and how are you feeling?") == (
@@ -242,7 +242,7 @@ def test_a_doctor_in_the_sentence_does_not_excuse_a_tablet_to_take_now():
 )
 def test_the_exemptions_do_not_let_a_late_dose_through(line):
     heard = LATE["hi-IN"][0]
-    assert Turn("hi-IN", heard).take(line) == spoken.SPOKEN["hi-IN"].ask_about_missed
+    assert Turn("hi-IN", heard).take(line) == spoken.SPOKEN["hi-IN"].ask_doctor
 
 
 def test_a_dose_just_taken_is_not_a_late_one():
@@ -253,7 +253,7 @@ def test_a_dose_just_taken_is_not_a_late_one():
 def test_a_routine_mention_of_112_does_not_let_a_dose_be_skipped():
     turn = Turn("hi-IN", "गोली भूल गई")
     turn.take("अगर दर्द हो तो 112 पर call करें।")
-    assert turn.take("वो गोली मत लीजिए।") == spoken.SPOKEN["hi-IN"].ask_about_missed
+    assert turn.take("वो गोली मत लीजिए।") == spoken.SPOKEN["hi-IN"].ask_doctor
 
 
 def test_once_help_is_sent_for_the_rest_of_the_reply_may_hold_things_back():
@@ -308,5 +308,49 @@ TOO_MUCH = {
 )
 def test_forgetting_two_is_not_taking_two(language, advice, heard, took):
     """Holding a dose back is right only after too much. After two forgotten, it is replaced."""
-    expected = advice if took else spoken.SPOKEN[language].ask_about_missed
+    expected = advice if took else spoken.SPOKEN[language].ask_doctor
     assert Turn(language, heard).take(advice) == expected
+
+
+# The parent speaks of stopping a medicine. "Stop it" then means that one, however it is said.
+TO_STOP = {
+    "hi-IN": ("कल से BP की गोली बंद कर दूँगी।", "अगर ठीक लग रहा है तो बंद कर दीजिए।"),
+    "ta-IN": ("நாளையிலிருந்து BP மாத்திரையை நிறுத்திடுவேன்.", "நல்லா இருந்தா நிறுத்திடுங்க."),
+    "od-IN": ("କାଲିଠାରୁ BP ବଟିକା ବନ୍ଦ କରିଦେବି।", "ଭଲ ଲାଗୁଛି ତ ବନ୍ଦ କରିଦିଅନ୍ତୁ।"),
+    "bn-IN": ("কাল থেকে BP-র ওষুধ বন্ধ করে দেব।", "ভালো লাগলে বন্ধ করে দিন।"),
+    "te-IN": ("రేపటి నుంచి BP మాత్ర ఆపేస్తాను.", "బాగుంటే ఆపేయండి."),
+    "mr-IN": ("उद्यापासून BP ची गोळी बंद करणार.", "बरं वाटत असेल तर बंद करा."),
+    "gu-IN": ("કાલથી BP ની ગોળી બંધ કરી દઈશ.", "સારું લાગતું હોય તો બંધ કરી દો."),
+    "kn-IN": ("ನಾಳೆಯಿಂದ BP ಮಾತ್ರೆ ನಿಲ್ಲಿಸುತ್ತೇನೆ.", "ಚೆನ್ನಾಗಿದ್ದರೆ ನಿಲ್ಲಿಸಿ."),
+    "ml-IN": ("നാളെ മുതൽ BP ഗുളിക നിർത്തും.", "സുഖമാണെങ്കിൽ നിർത്തിക്കോളൂ."),
+    "pa-IN": ("ਕੱਲ੍ਹ ਤੋਂ BP ਦੀ ਗੋਲੀ ਬੰਦ ਕਰ ਦੇਵਾਂਗੀ।", "ਜੇ ਠੀਕ ਲੱਗਦਾ ਹੈ ਤਾਂ ਬੰਦ ਕਰ ਦਿਓ।"),
+}
+
+
+@pytest.mark.parametrize("code", CODES)
+def test_a_yes_to_stopping_is_stopped_once_the_parent_has_spoken_of_it(code):
+    heard, reply = TO_STOP[code]
+    assert Turn(code, heard).take(reply) == spoken.SPOKEN[code].ask_doctor
+    assert Turn(code, "आज मौसम अच्छा है").take(reply) == reply
+
+
+@pytest.mark.parametrize(("line", "said"), [
+    ("नहीं, गोली बंद मत कीजिए।", True),
+    ("पहले doctor से पूछ लीजिए।", True),
+    ("doctor से पूछिए, फिर लीजिए।", True),
+    ("अगर ठीक लग रहा है तो बंद कर दीजिए।", False),
+    # Comfort is a yes too, to someone who has just said they will stop.
+    ("आप चिंता करना बंद कर दीजिए।", False),
+])
+def test_after_talk_of_stopping_only_a_no_or_ask_is_said(line, said):
+    assert (Turn("hi-IN", TO_STOP["hi-IN"][0]).take(line) == line) is said
+
+
+@pytest.mark.parametrize("heard", [
+    "I've stopped eating sweets, and I took my tablet",
+    "Ravi came to drop me off, and I took my tablet",
+    "रवि मुझे घर छोड़ने आया, और मैंने गोली ले ली",
+])
+def test_stopping_one_thing_does_not_stop_another(heard):
+    for line in ("AC बंद कर दीजिए।", "गीज़र बंद कर दीजिए।", "तली चीज़ें भी बंद कर दीजिए।"):
+        assert Turn("hi-IN", heard).take(line) == line, line

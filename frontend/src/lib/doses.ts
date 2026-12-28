@@ -18,7 +18,7 @@ const BAD_NEWS = new Set(["missed", "partial", "pending"]);
 export const ANY_MEAL = "not said";
 export const NO_ANSWER = "no answer";
 // What says nothing yet of what happened. A real answer outweighs both, and "no answer" the other.
-const RANK: Partial<Record<MedicineAnswer["answer"], number>> = { [DUE_LATER]: 0, [NO_ANSWER]: 1 };
+const RANK: Partial<Record<MedicineAnswer["answer"], number>> = { [DUE_LATER]: 0, [NO_ANSWER]: 1, "not verified": 2 };
 /** A call before this hour belongs to the day before. */
 export const DAY_STARTS_HOUR = 4;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -58,15 +58,15 @@ function sameDose(one: MedicineAnswer, other: MedicineAnswer): boolean {
   );
 }
 
-const rank = ({ answer }: MedicineAnswer) => RANK[answer] ?? 2;
+const rank = ({ answer }: MedicineAnswer) => RANK[answer] ?? 3;
 
 /** A newer answer replaces an older one about the same dose. Hearing nothing of a dose replaces nothing that was heard of it. */
 export function newerWins<T extends MedicineAnswer>(older: T[], newer: T[]): T[] {
   const kept = older.filter(
-    (old) => !newer.some((one) => sameDose(old, one) && (rank(one) === 2 || rank(one) > rank(old))),
+    (old) => !newer.some((one) => sameDose(old, one) && (rank(one) === 3 || rank(one) > rank(old))),
   );
-  const heard = newer.filter((one) => rank(one) === 2);
-  const silent = newer.filter((one) => rank(one) < 2 && !kept.some((old) => sameDose(old, one)));
+  const heard = newer.filter((one) => rank(one) === 3);
+  const silent = newer.filter((one) => rank(one) < 3 && !kept.some((old) => sameDose(old, one)));
   return [...kept, ...heard, ...silent];
 }
 
@@ -91,7 +91,7 @@ export function answersOf(log: Said) {
 /** Bad news in a report that says of no dose what happened to it. */
 export function unexplained(log: Said & Pick<CallLog, "medicine_status">): string | null {
   const status = log.medicine_status ?? "";
-  return answersOf(log).some((one) => rank(one) === 2) || !BAD_NEWS.has(status) ? null : status;
+  return answersOf(log).some((one) => rank(one) === 3) || !BAD_NEWS.has(status) ? null : status;
 }
 
 // --- each dose on its own day ---------------------------------------------------
@@ -166,7 +166,7 @@ export function addToDay(older: MedicineDay | undefined, part: Part, saidOn: str
 }
 
 const saysSomething = (part: Part) =>
-  part.medicine_answers.some((one) => rank(one) === 2) || (part.medicine_status || "unknown") !== "unknown";
+  part.medicine_answers.some((one) => rank(one) === 3) || (part.medicine_status || "unknown") !== "unknown";
 
 /** Every day's medicines, from completed calls. */
 export function medicineDays(logs: CallLog[], timeZone: string): Map<string, MedicineDay> {

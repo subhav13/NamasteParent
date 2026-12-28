@@ -20,6 +20,7 @@ import httpx
 from app import database
 from app.logger import logger
 from app.services import decisions, questions
+from app.services.call_notes import EMERGENCY, FOLLOW_UP, PRECAUTION, UNVERIFIED, URGENT, medicine_text
 from app.utils.scheduling import parse_iso, utc_now
 from config import settings
 
@@ -209,9 +210,22 @@ async def find(
     question the call was given, the line that answers it and whether it was put at all."""
     chosen, family, theirs = await ask_about(transcript, worries(note), [q["text"] for q in asked])
     found: dict[str, Any] = {}
+    lines = transcript.split("\n")
+
+    def quote(answer: Answer) -> int | None:
+        line = shown(answer)
+        if line is None or not (note.get("summary") or "").endswith(UNVERIFIED):
+            return line
+        # Do not present an isolated yes to a dose question as a family message.
+        before = next((s for s in reversed(lines[:line]) if s.startswith(COMPANION)), "")
+        return None if medicine_text(lines[line]) or medicine_text(before) else line
+
     if chosen:
-        found["evidence"] = [{"concern": w, "line": shown(a)} for w, a in chosen.items()]
-    if (line := shown(family)) is not None:
+        notices = {EMERGENCY, FOLLOW_UP, PRECAUTION, URGENT}
+        found["evidence"] = [
+            {"concern": w, "line": None if w in notices else quote(a)} for w, a in chosen.items()
+        ]
+    if (line := quote(family)) is not None:
         found[FAMILY_LINE] = {"line": line}
     return found, {
         question["id"]: questions.Looked(shown(a.answer), shown(a.put) is not None)

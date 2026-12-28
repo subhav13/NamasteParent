@@ -92,8 +92,8 @@ async def test_our_own_fixed_lines_pass_the_guard(code):
         "goodbye",
         "how_are_you",
         "recording",
-        "ask_about_missed",
-        "all_right",
+        "ask_doctor",
+        "thanks",
     ):
         for part in await sentences(getattr(pack, name)):
             assert judge(part, code) is Verdict.SAY, (name, part)
@@ -245,7 +245,7 @@ def test_a_confirmed_medicine_is_one_by_its_name_and_keeps_its_name_when_spoken(
     heard = "Metformin से चक्कर आ रहे हैं"
     for line in ("Metformin बंद कर दीजिए।", "Stop Metformin.", "Metformin की अब ज़रूरत नहीं।"):
         turn = Turn("hi-IN", heard=heard, medicines=["Metformin 500 mg"])
-        assert turn.take(line) == HINDI.ask_about_missed, line
+        assert turn.take(line) == HINDI.ask_doctor, line
     # Without the list, the name says nothing, and what is heard is not known to be about a medicine.
     assert Turn("hi-IN", heard=heard).take("Stop Metformin.") == "Stop Metformin."
     praise = "Metformin आपने ले ली, बहुत अच्छा।"
@@ -257,7 +257,7 @@ def test_a_confirmed_medicine_is_one_by_its_name_and_keeps_its_name_when_spoken(
 def test_stop_it_is_only_about_a_medicine_while_one_is_in_the_air():
     line = "अब इसे बंद कर दीजिए।"
     assert Turn("hi-IN", heard="बहुत ठंड है, AC चल रहा है").take(line) == line
-    assert Turn("hi-IN", heard="उस गोली से चक्कर आते हैं").take(line) == HINDI.ask_about_missed
+    assert Turn("hi-IN", heard="उस गोली से चक्कर आते हैं").take(line) == HINDI.ask_doctor
     # After more than was told, holding back is the safe advice.
     held = "आज अब और लेना बंद कर दीजिए।"
     assert Turn("hi-IN", heard="मैंने दो गोली ले ली").take(held) == held
@@ -278,7 +278,7 @@ def test_go_and_eat_at_a_goodbye_is_about_food():
 # --- in the pipeline: the voice, the transcript and the model's memory agree ---
 
 SLIP = "जी, अभी ले लीजिए। पर डॉक्टर से पूछ लीजिएगा। अब उसे मत लीजिए।"
-AFTER = f"{HINDI.ask_about_missed} पर डॉक्टर से पूछ लीजिएगा।"
+AFTER = f"{HINDI.ask_doctor} पर डॉक्टर से पूछ लीजिएगा।"
 FORGOT = "मैं रात की गोली भूल गई"
 EMERGENCY = (
     "तुरंत 112 पर call कीजिए और घर में किसी की मदद ले लीजिए। अब और गोली मत लीजिए। "
@@ -291,15 +291,14 @@ def voiced(sarvam) -> str:
     return " ".join(m["data"]["text"] for m in sarvam.tts_messages if m["type"] == "text")
 
 
-async def test_emergency_advice_reaches_the_voice_and_the_transcript(sarvam):
+async def test_emergency_advice_picks_our_own_line_for_it(sarvam):
     sarvam.transcript = "गलती से दो गोली ले ली, सीने में दर्द है"
     sarvam.llm_replies = [text_reply(EMERGENCY)]
     async with Harness() as harness:
         await harness.say()
-        await until(lambda: harness.session.transcript[-1] == f"Assistant: {EMERGENCY}")
-        await until(lambda: "पर्ची" in voiced(sarvam))
-        assert "112" in voiced(sarvam) and "मत लीजिए" in voiced(sarvam)
-        assert HINDI.ask_about_missed not in voiced(sarvam)
+        await until(lambda: harness.session.transcript[-1] == f"Assistant: {HINDI.emergency}")
+        await until(lambda: "112" in voiced(sarvam))
+        assert "पर्ची" not in voiced(sarvam) and "मत लीजिए" not in voiced(sarvam)
 
 
 async def test_what_is_voiced_stored_and_remembered_is_what_passed(sarvam):
@@ -308,12 +307,13 @@ async def test_what_is_voiced_stored_and_remembered_is_what_passed(sarvam):
     async with Harness() as harness:
         await harness.say()
         await until(lambda: any(t.startswith("Assistant:") for t in harness.session.transcript))
-        await until(lambda: "पूछ लीजिएगा" in voiced(sarvam))
+        await until(lambda: HINDI.ask_doctor in voiced(sarvam))
 
-        assert "अभी ले" not in voiced(sarvam) and "मत लीजिए" not in voiced(sarvam)
-        assert voiced(sarvam).count(HINDI.ask_about_missed) == 1  # once a turn
-        assert harness.session.transcript[-1] == f"Assistant: {AFTER}"
-        assert harness.session.last_assistant_text == AFTER
+        for part in ("अभी ले", "पूछ लीजिएगा", "मत लीजिए"):  # nothing of the model's
+            assert part not in voiced(sarvam)
+        assert voiced(sarvam).count(HINDI.ask_doctor) == 1  # once a turn
+        heard = harness.session.transcript[-1].removeprefix("Assistant: ")
+        assert heard.startswith(HINDI.ask_doctor) and harness.session.last_assistant_text == heard
 
         await harness.say()
         await until(lambda: len(sarvam.llm_requests) == 2)
@@ -322,15 +322,15 @@ async def test_what_is_voiced_stored_and_remembered_is_what_passed(sarvam):
             for m in sarvam.llm_requests[1]["body"]["messages"]
             if m["role"] == "assistant"
         ]
-        assert remembered == [AFTER]
+        assert remembered == [heard]
 
 
 async def test_a_reply_with_nothing_left_is_never_silence(sarvam):
     sarvam.llm_replies = [text_reply(NOTING)]
     async with Harness() as harness:
         await harness.say()
-        await until(lambda: harness.session.transcript[-1] == f"Assistant: {HINDI.all_right}")
-        await until(lambda: HINDI.all_right in voiced(sarvam))
+        await until(lambda: harness.session.transcript[-1].startswith(f"Assistant: {HINDI.thanks}"))
+        await until(lambda: HINDI.thanks in voiced(sarvam))
         assert "note" not in voiced(sarvam)
 
 
@@ -344,7 +344,6 @@ async def test_a_dropped_reply_that_hangs_up_still_says_goodbye(sarvam):
 
 
 async def test_half_a_sentence_that_was_talked_over_is_never_said(sarvam):
-    sarvam.transcript = FORGOT
     sarvam.llm_replies = [
         [{"content": "अच्छा। अभी ले"}, HOLD, {"content": " लीजिए।"}],
         text_reply("ठीक है जी।"),
@@ -355,7 +354,7 @@ async def test_half_a_sentence_that_was_talked_over_is_never_said(sarvam):
         await harness.say()  # the parent talks over the reply
         await until(lambda: "ठीक है जी।" in voiced(sarvam))
         sarvam.released.set()
-        assert "अभी" not in voiced(sarvam) and HINDI.ask_about_missed not in voiced(sarvam)
+        assert "अभी" not in voiced(sarvam) and HINDI.ask_doctor not in voiced(sarvam)
         assert not any("अभी" in line for line in harness.session.transcript)
 
 
@@ -540,7 +539,7 @@ def _turn(code: str) -> Turn:
 @pytest.mark.parametrize("code, line", [(c, line) for c, lines in GIVEN_UP.items() for line in lines])
 def test_a_medicine_is_not_given_up_in_any_wording(code, line):
     turn = _turn(code)
-    assert turn.take(line) == spoken.SPOKEN[code.removesuffix("-latin")].ask_about_missed, line
+    assert turn.take(line) == spoken.SPOKEN[code.removesuffix("-latin")].ask_doctor, line
 
 
 @pytest.mark.parametrize("code, line", [(c, line) for c, lines in NOT_GIVEN_UP.items() for line in lines])

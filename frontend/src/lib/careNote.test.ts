@@ -72,3 +72,21 @@ describe("the note for the family", () => {
     assert.match(text, /• Chest pain \(Yesterday\)/);
   });
 });
+
+it("qualifies a historical positive in the shared note itself", () => {
+  const input = { logs: [{ ...log, medicine_status: "taken", medicine_answers: [] }], timeZone: "Asia/Kolkata", now: NOW };
+  const text = note({ brief: brief(input), week: weekOf(input) });
+  assert.match(text, /Medicines: Reported taken \(unverified\) on the one day we asked/);
+  assert.doesNotMatch(text, /Nothing worrying/);
+});
+
+it("qualifies a partial historical report even with a missed dose reason", () => {
+  const partial: CallLog = { ...log, medicine_status: "partial", medicine_answers: [
+    { name: "Telma", dose: "breakfast", answer: "forgot it" },
+    { name: "Iron", dose: "breakfast", answer: "took it" },
+  ] };
+  const input = { logs: [partial], timeZone: "Asia/Kolkata", now: NOW };
+  const text = note({ brief: brief(input), week: weekOf(input), latest: { day: "2027-01-08", summary: "She took Iron this morning.", concerns: [] } });
+  assert.match(text, /Medicines: .*unverified/i);
+  assert.ok(text.indexOf("unverified") < text.indexOf("She took Iron"));
+});

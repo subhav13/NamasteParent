@@ -18,8 +18,8 @@ export function DemoBanner({ inStory = false }: { inStory?: boolean }) {
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 px-4 py-1 text-sm text-slate-800">
         <p className="py-2 font-semibold">
           {inStory
-            ? "Demo: Basanti and her family are invented."
-            : "Demo: these people are invented. Play a call, read its note in another language, or open Basanti's medicines."}
+            ? "People are invented. Older dose reports are unverified."
+            : "Demo: these people are invented. Older dose reports are unverified. New calls never mark doses taken."}
         </p>
         <div className="flex flex-wrap gap-1">
           {!inStory && (
@@ -56,7 +56,12 @@ export function DemoBanner({ inStory = false }: { inStory?: boolean }) {
               code with stand-ins for Sarvam.
             </p>
             <p>
-              This page runs in your browser. It has no account, calls nobody and sends nothing to our server.
+              The calls are older than today&apos;s medicine rule. Now, once a medicine comes up, Asha says only fixed
+              lines. New calls never mark a dose taken. “Taken” here is a historical report, never proof.
+              A reply today would show as asked, not verified. Please check with your parent.
+            </p>
+            <p>
+              This page runs in your browser. It has no account, calls nobody and sends nothing to our server, unless this copy lets visitors talk to Asha and you choose to.
               Changes last until you reload.
             </p>
           </div>

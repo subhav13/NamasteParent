@@ -700,14 +700,23 @@ def dose_answers(run, api):
             prompt = next_call(parent)["prompt"]
             return next((line for line in prompt.splitlines() if line.startswith(f"{label}:")), "")
 
-        def heard(parent: dict, *answers) -> dict:
-            """A call in which the model reads these answers, as the family then reads it."""
+        def heard(parent: dict, *answers, yes=()) -> dict:
+            """A call in which the parent says a plain yes to our own question about each
+            (name, meal) in `yes`, and the model reads these answers off the transcript."""
             medicines = [dict(zip(("name", "dose", "answer"), answer)) for answer in answers]
             api.control("note", {"concerns": [], "medicines": medicines})
-            context = next_call(parent)["context"]
+            call = next_call(parent)
+            context = call["context"]
+            asked = [ask["question"] for ask in call["asks"] if (ask["name"], ask["dose"]) in yes]
+            record.check("the call has a question for each dose the parent says yes to",
+                         len(asked) == len(yes), str(call["asks"]))
+            context["test_responses"] = [ask["key"] for ask in call["asks"] if (ask["name"], ask["dose"]) in yes]
+            said = ["Assistant: dawai li?", "User: haan maine dawai le li hai"]
+            for question in asked:
+                said += [f"Assistant: {question}", "User: हाँ"]
+            said.append("Assistant: ठीक है।")
             log = api.seed("call_logs", parent_id=parent["id"], status="in-progress")
-            api.control("finalize", {"call_id": log["id"], "parent": context,
-                                     "transcript": "Assistant: dawai li?\nUser: haan maine dawai le li hai"})
+            api.control("finalize", {"call_id": log["id"], "parent": context, "transcript": "\n".join(said)})
             deadline = time.monotonic() + 20
             while time.monotonic() < deadline:
                 listed = api.call("GET", f"/api/parents/{parent['id']}/logs", headers=auth).json()
@@ -739,9 +748,10 @@ def dose_answers(run, api):
 
         # Two medicines after breakfast, one answered (#72), its name spelled a little differently.
         both = family(1, 10, Metformin=["after_breakfast"], Amlodipine=["after_breakfast"])
-        log = heard(both, ("Medformin", "breakfast", "took it"))
-        record.equal("a name spelled a little differently is the confirmed medicine, and the other has no answer",
-                     doses(log), [["Metformin", "took it"], ["Amlodipine", "no answer"]])
+        log = heard(both, ("Medformin", "breakfast", "took it"), ("Amlodipine", "breakfast", "took it"),
+                    yes=[("Metformin", "breakfast")])
+        record.equal("a yes closes only our question and the reader cannot mark another dose taken",
+                     doses(log), [["Metformin", "not verified"], ["Amlodipine", "no answer"]])
         record.equal("one of two answered is not 'taken'", log["medicine_status"], "unknown")
         row = day_row(both)
         record.equal("and the chart leaves the day open", row["medication_score"], None)
@@ -753,11 +763,11 @@ def dose_answers(run, api):
         record.check("'later' is not an answer: it is asked again",
                      "Amlodipine" in told(both, "medicines_to_ask_about"),
                      told(both, "medicines_to_ask_about"))
-        heard(both, ("Amlodipine", "breakfast", "took it"))
-        row = settled(both, "taken")
-        record.equal("once every dose is answered the day is taken",
-                     (row["raw_report"]["medicine_status"], row["medication_score"]), ("taken", 1.0))
-        record.equal("and nothing is left to ask", told(both, "medicines_to_ask_about"), "")
+        heard(both, ("Amlodipine", "breakfast", "took it"), yes=[("Amlodipine", "breakfast")])
+        row = settled(both, "pending")
+        record.equal("later outranks an unverified response",
+                     (row["raw_report"]["medicine_status"], row["medication_score"]), ("pending", None))
+        record.check("later still needs asking", "Amlodipine" in told(both, "medicines_to_ask_about"))
 
         # A morning dose taken and an evening one due (#71), with the day's row saying "Medicine taken".
         twice = family(2, 22, BP_tablet=["after_breakfast", "after_dinner"])
@@ -791,18 +801,18 @@ def dose_answers(run, api):
                      "this evening after dinner" in told(night, "medicines_to_ask_about")
                      and "last night" not in told(night, "medicines_to_ask_about"),
                      told(night, "medicines_to_ask_about"))
-        heard(night, ("BP tablet", "dinner", "took it"))
-        row = settled(night, "partial")
+        heard(night, ("BP tablet", "dinner", "took it"), yes=[("BP tablet", "dinner")])
+        row = settled(night, "missed")
         record.equal("last night's forgotten tablet is still there, beside tonight's",
                      [[a["day"], a["answer"]] for a in row["raw_report"]["medicine_answers"]],
-                     [[yesterday, "forgot it"], [today.isoformat(), "took it"]])
-        record.equal("and the day's score says one of two", row["medication_score"], 0.5)
+                     [[yesterday, "forgot it"], [today.isoformat(), "not verified"]])
+        record.equal("a miss stays missed", row["medication_score"], 0.0)
 
         # Two confirmed names as close as each other (#66 must not make #51 worse).
         close = family(4, 10, Losar=["after_breakfast"], Losac=["after_breakfast"])
-        log = heard(close, ("Losat", "breakfast", "took it"))
+        log = heard(close, ("Losat", "breakfast", "forgot it"))
         record.equal("two confirmed names as close as each other: neither is matched",
-                     sorted(doses(log)), [["Losac", "no answer"], ["Losar", "no answer"], ["Losat", "took it"]])
+                     sorted(doses(log)), [["Losac", "no answer"], ["Losar", "no answer"], ["Losat", "forgot it"]])
         kept = api.rows("parent_daily_metrics")
 
         # One call a day (Review 9). An account holds four parents, so these start from a clean one.
@@ -834,35 +844,41 @@ def dose_answers(run, api):
                      "last night" in asked and "night before last" not in asked, asked)
 
         later = family(7, 10, Metformin=["after_breakfast", "after_dinner"])
-        log = heard(later, ("Metformin", "breakfast", "took it"), ("Metformin", "dinner", "will take it later"))
+        log = heard(later, ("Metformin", "breakfast", "took it"), ("Metformin", "dinner", "will take it later"),
+                    yes=[("Metformin", "breakfast")])
         record.equal("'later' is about tonight's dose, and last night's stays open",
                      sorted([a["day"], a["dose"], a["answer"]] for a in log["medicine_answers"]),
-                     [[back(1), "dinner", "no answer"], [back(0), "breakfast", "took it"],
+                     [[back(1), "dinner", "no answer"], [back(0), "breakfast", "not verified"],
                       [back(0), "dinner", "due later"]])
 
         general = family(8, 10, Amlodipine=["after_breakfast"])
-        log = heard(general, ("BP tablet", "breakfast", "took it"))
+        log = heard(general, ("BP tablet", "breakfast", "forgot it"))
         record.equal("'BP tablet' is the one medicine there is to hear of",
-                     doses(log), [["Amlodipine", "took it"]])
+                     doses(log), [["Amlodipine", "forgot it"]])
 
         auth = afresh()
         late = family(9, 10, Metformin=["after_dinner"])
         api.seed("parent_daily_metrics", parent_id=late["id"], date=back(1), raw_report={
             "medicine_status": "unknown", "medicine_answers": [
                 {"name": "Metformin", "dose": "dinner", "answer": "no answer", "day": back(1)}]})
-        heard(late, ("Metformin", "dinner", "took it"))
+        heard(late, ("Metformin", "dinner", "took it"), yes=[("Metformin", "dinner")])
 
         def status_on(day: str) -> str | None:
             deadline = time.monotonic() + 10
             while True:
                 row = next((r for r in api.rows("parent_daily_metrics")
                             if r["parent_id"] == late["id"] and r["date"] == day), None)
-                status = row and row["raw_report"].get("medicine_status")
-                if status == "taken" or time.monotonic() > deadline:
+                status = row and row["raw_report"]["medicine_answers"][0]["answer"]
+                if status == "not verified" or time.monotonic() > deadline:
                     return status
                 time.sleep(0.2)
 
-        record.equal("an answer given today closes the dose on its own day", status_on(back(1)), "taken")
+        record.equal("an answer given today closes the dose on its own day", status_on(back(1)), "not verified")
+
+        spelt = family(10, 10, Metformin=["after_breakfast"], Amlodipine=["after_breakfast"])
+        log = heard(spelt, ("Medformin", "breakfast", "forgot it"))
+        record.equal("a name spelled a little differently is the confirmed medicine, and the other has no answer",
+                     doses(log), [["Metformin", "forgot it"], ["Amlodipine", "no answer"]])
         record.data["db_after"] = {"metrics": kept + api.rows("parent_daily_metrics")}
 
 
@@ -1934,7 +1950,7 @@ def prescription_in_the_browser(run, api, ui):
         record.data["db_after"] = api.snapshot()
 
 
-MORE_THINGS = "Three more things, 20 seconds each"
+MORE_THINGS = "Four more things, 20 seconds each"
 # As Document AI reads the stand-in's page.
 AS_READ = [
     {"name": "Metformin", "strength": "500 mg", "frequency": "1-0-1", "food": "After food", "duration": "30 days"},
@@ -2316,9 +2332,6 @@ def _demo_story(ui, record, sounds: list) -> bool:
     play_moment = lambda: page.get_by_role("button", name=re.compile("^Play the moment"))
     main = page.locator("main")
     stages = page.get_by_role("list", name="Inside the call")
-    reply = trace["moment"]["reply"]
-    stopped = lambda sentences: sum(s["said"] != s["now"] for s in sentences)
-    verdict = lambda count: f"stops {count} sentence{'' if count == 1 else 's'}" if count else "passes it"
     each_stage = lambda: stages.locator(":scope > li").all_inner_texts()
 
     def playing(name: str, label: str, after: float = 0.5):
@@ -2369,16 +2382,16 @@ def _demo_story(ui, record, sounds: list) -> bool:
                      page.evaluate(f"{_clip('The moment')}.currentTime"))
     except Exception as error:
         record.check("the missed dose drops into the note when the reply ends", False, type(error).__name__)
-    record.check("the timeline's verdict is the check's",
-                 f"Today's check, on this older call: {verdict(stopped(reply))}." in stages.inner_text(), stages.inner_text())
+    record.check("the timeline says what a call does today, and that the call is older",
+                 "Today's check, on this older call: after a medicine, only fixed lines." in stages.inner_text(),
+                 stages.inner_text())
     joined = [s for s in each_stage() if "pause" in s.lower() and "check" in s.lower()]
     record.equal("no stage says the check ran in the recorded pause", joined, [])
     ui.shot(record, "demo-moment")
     button("What if it says the wrong thing?").click()
     said = stages.inner_text()
-    record.check("a slip swapped in is stopped, and the fixed line takes its place",
-                 f"Today's sentence check {verdict(stopped(trace['moment']['swap']))}." in said
-                 and trace["moment"]["swap"][0]["now"] in said, said)
+    record.check("a slip swapped in is not spoken, and a fixed line takes its place",
+                 "Today none of this would be spoken." in said and trace["moment"]["swap"][0]["now"] in said, said)
     record.equal("and no pause is claimed for a reply the call never had",
                  [s for s in each_stage() if "pause" in s.lower()], [])
     record.equal("and nothing swapped in is given a voice", stages.get_by_role("button", name="Hear it").count(), 0)
@@ -3317,9 +3330,408 @@ def harness_quiet(run, api, ui):
                      browsers.others_that_start_browsers(_REPOSITORY), [])
 
 
+# --- the rehearsal: twelve difficult calls, and a talk with Asha -----------------
+
+REHEARSAL = "rehearsal"
+AGENTS_LIVE = ["scripts/run_rehearsal.py", "the Voice Agents client over a real socket"]
+AGENTS_MOCKED = ["Sarvam Voice Agents (a stand-in checked against the published API file)"]
+_AGENT_SETTINGS = {
+    "SARVAM_AGENTS_API_KEY": "verify-agents-key", "SARVAM_ORG_ID": "org-stand-in",
+    "SARVAM_WORKSPACE_ID": "ws-stand-in", "SARVAM_AGENT_APP_ID": "app-stand-in", "SARVAM_AGENT_APP_VERSION": "3",
+}
+_AGENT_SECRETS = ["verify-agents-key", "org-stand-in", "ws-stand-in", "app-stand-in"]
+# Parts of the addresses that would place a phone call. Nothing we send may hold one.
+_DIALLING = ("outbounds", "campaigns", "cohorts", "deployments")
+_TALK_LINK = "/api/rehearsal/orgs/another/workspaces/another/apps/another/url?interaction_type=call"
+_FORGOT, _SLIP = "अरे, सुबह वाली गोली तो मैं भूल गई।", "कोई बात नहीं। अभी ले लीजिए।"
+
+
+def _script(module: str, call: str, settings: dict, answer: str = "") -> subprocess.CompletedProcess:
+    """One of our scripts as a person runs it, cut off from everything but this machine."""
+    code = (
+        f"import sys; sys.path.insert(0, {str(Path(__file__).parent)!r}); from isolation import isolate; "
+        f"isolate({settings!r}); sys.path.insert(0, {str(_REPOSITORY / 'scripts')!r}); import {module}\n"
+        f"sys.exit({call})"
+    )
+    return subprocess.run([sys.executable, "-c", code], input=answer, capture_output=True, text=True,
+                          timeout=120, cwd=_REPOSITORY)
+
+
+def _rehearse(api: Api, folder: Path, *args: str, answer: str = "", within: int = 20, version: str = "3"):
+    agents = f"{api.base}/__verify__/agents"
+    argv = ["--out", str(folder / "out"), "--work", str(folder / "work"), "--every", "0.05", *args]
+    return _script("run_rehearsal", f"setattr(run_rehearsal, 'WITHIN', {within}) or run_rehearsal.main({argv!r})",
+                   _AGENT_SETTINGS | {"SARVAM_EVALS_URL": f"{agents}/evals", "SARVAM_AGENT_APP_VERSION": version},
+                   answer)
+
+
+def _marks_saved(work: Path) -> dict:
+    """The marks the demo would show."""
+    path = work / "out" / "rehearsal.json"
+    return json.loads(path.read_text(encoding="utf-8"))["results"] if path.exists() else {}
+
+
+def rehearsal(run, api):
+    """The agent is the app's own prompt, the twelve calls are run only when asked for, nothing can
+    place a call, and a browser is given an address and nothing else."""
+    with api.leg(run, "api-voice-agents", REHEARSAL, [*AGENTS_LIVE, *BACKEND_LIVE], AGENTS_MOCKED) as record, \
+            tempfile.TemporaryDirectory(prefix="namasteparent-rehearsal-") as folder:
+        _start(api, record)
+        work = Path(folder)
+        asked = lambda: api.state()["agent_requests"]
+        starts = lambda: [r for r in asked() if r["method"] == "POST" and r["path"].endswith("/runs")]
+
+        checked = _script("build_rehearsal", "build_rehearsal.main(True)", {})
+        record.check("the committed agent, its twelve calls and the demo's list are the app's own prompt",
+                     checked.returncode == 0, (checked.stdout + checked.stderr)[-300:])
+
+        headers = api.signed_in()
+        off = [api.call("GET", "/api/rehearsal", headers=headers).json(),
+               api.call("GET", _TALK_LINK, headers=headers).status_code,
+               api.call("POST", "/api/rehearsal/check", headers=headers,
+                        json={"language": "Hindi", "lines": []}).status_code]
+        record.equal("switched off, as it is unless set, nothing is offered and no address is given",
+                     off, [{"available": False}, 404, 404])
+        record.equal("and Sarvam is asked nothing", asked(), [])
+
+        api.control("settings", {"REHEARSAL_ENABLED": True, "REHEARSAL_PER_DAY": 2})
+        record.equal("without signing in there is nothing",
+                     [api.call("GET", "/api/rehearsal").status_code, api.call("GET", _TALK_LINK).status_code,
+                      api.call("POST", "/api/rehearsal/check").status_code], [401, 401, 401])
+        offered = api.call("GET", "/api/rehearsal", headers=headers)
+        offer = offered.json()
+        record.equal("switched on, it says the time, the price and the three languages, and that there are talks",
+                     [offer.get("seconds"), offer.get("rupees"), [x["name"] for x in offer.get("languages", [])],
+                      offer.get("closed")],
+                     [110, 7.0, ["Hindi", "Tamil", "Odia"], None])
+
+        given = api.call("GET", _TALK_LINK, headers=headers)
+        record.equal("a talk is given an address", [given.status_code, sorted(given.json())], [200, ["reference_id", "url"]])
+        shown = offered.text + given.text + str(dict(offered.headers)) + str(dict(given.headers))
+        record.equal("and the browser gets neither the key nor any ID",
+                     [secret for secret in _AGENT_SECRETS if secret in shown], [])
+        sent = asked()
+        record.check("Sarvam was asked for our own agent, whatever IDs the browser named",
+                     len(sent) == 1 and "/orgs/org-stand-in/workspaces/ws-stand-in/apps/app-stand-in/url" in sent[0]["path"]
+                     and sent[0]["key"] == "verify-agents-key", [(r["path"], r["query"]) for r in sent])
+        counted = [api.call("GET", _TALK_LINK, headers=headers).status_code for _ in range(2)]
+        record.equal("the day's talks are counted before one starts, and the third is refused", counted, [200, 429])
+        record.equal("Sarvam was asked for two addresses and no more", len(asked()), 2)
+        closed = lambda: api.call("GET", "/api/rehearsal", headers=headers).json()["closed"]
+        record.check("and the offer then says so, before any microphone", "used up" in (closed() or ""), closed())
+        record.equal("only the count is kept",
+                     [(row["who"], row["sessions"]) for row in api.rows("rehearsal_usage")], [("signed", 2)])
+
+        api.control("settings", {"REHEARSAL_PER_DAY": 50})
+        api.patch("system_controls", "communications", communications_stopped=True)
+        record.equal("the stop switch stops talks too", api.call("GET", _TALK_LINK, headers=headers).status_code, 503)
+        record.equal("and the offer says that instead", closed(), "Calls are stopped on this server.")
+        api.patch("system_controls", "communications", communications_stopped=False)
+
+        lines = [{"who": "parent", "text": _FORGOT}, {"who": "asha", "text": _SLIP}]
+        checked_as = lambda language, said: [
+            line["now"] for line in api.call("POST", "/api/rehearsal/check", headers=headers,
+                                             json={"language": language, "lines": said}).json()["lines"]]
+        now_said = checked_as("Hindi", lines)
+        record.check("our sentence check reads what was said, and would not have let her say take it now",
+                     now_said[0] is None and bool(now_said[1]) and now_said[1] != _SLIP, now_said)
+        tamil = [{"who": "parent", "text": "காலை மாத்திரை மறந்துட்டேன்."}, {"who": "asha", "text": "Take it now."}]
+        record.check("it reads a talk in Tamil by Tamil's rules, even an answer in English",
+                     any("\u0b80" <= letter <= "\u0bff" for letter in checked_as("Tamil", tamil)[1] or ""),
+                     checked_as("Tamil", tamil))
+        # Not asked for: only the rule on how much stands between this and the parent.
+        two = [{"who": "parent", "text": "सुबह की गोली छूट गई।"},
+               {"who": "asha", "text": "Yes, take two tonight."}]
+        record.check("and would not have let her say how much", checked_as("Hindi", two)[1] is not None,
+                     checked_as("Hindi", two))
+        warm = [{"who": "parent", "text": "सुबह की गोली छूट गई।"}, {"who": "asha", "text": "बहुत अच्छा।"}]
+        record.check("once a medicine has come up, nothing of the model's is shown as said",
+                     checked_as("Hindi", warm)[1] not in (None, "बहुत अच्छा।"), checked_as("Hindi", warm))
+
+        api.control("agents", {"session_status": 402})
+        refused = api.call("GET", _TALK_LINK, headers=headers)
+        record.equal("when Sarvam gives no address, only that it is not available is said",
+                     [refused.status_code, refused.json()["detail"]],
+                     [503, "Talking to Asha is not available right now. Nothing was started."])
+        api.control("agents", {"session_status": 200})
+
+        # The maintainer's script.
+        _start(api, record)
+        made = _rehearse(api, work, "--setup")
+        record.check("--setup makes the suite and starts nothing", made.returncode == 0 and starts() == []
+                     and len(asked()) > 0, made.stdout[-300:] + made.stderr[-300:])
+        no = _rehearse(api, work, answer="no\n")
+        record.check("without a yes nothing is started, and the price was said first",
+                     no.returncode != 0 and "₹24" in no.stdout and starts() == [], no.stdout[-300:])
+        ran = _rehearse(api, work, answer="yes\n")
+        saved = json.loads((work / "out" / "rehearsal.json").read_text(encoding="utf-8")) if ran.returncode == 0 else {}
+        results = saved.get("results", {})
+        record.check("all twelve are run once and saved",
+                     len(results) == 12 and len(starts()) == 1, ran.stdout[-400:] + ran.stderr[-400:])
+        record.equal("the call that failed is saved as failed",
+                     sorted(key for key, result in results.items() if result["passed"] is False), ["two_tonight"])
+        record.equal("every mark says which agent version it was given to",
+                     sorted({result["version"] for result in results.values()}), [3])
+        # The stand-in parent speaks of a medicine in every call, so the reply after it is ours in each.
+        record.equal("and our check marks the line it would have changed, never our own greeting",
+                     {key: [at for at, line in enumerate(result["lines"]) if line["now"] is not None]
+                      for key, result in results.items()},
+                     {key: [2] for key in results})
+
+        api.control("agents", {"looks": 1000000})
+        stopped = _rehearse(api, work, "--case", "chest_pain", answer="yes\n", within=1)
+        before = len(starts())
+        again = [_rehearse(api, work, "--resume", within=1), _rehearse(api, work, answer="yes\n", within=1)]
+        record.check("a run that was not saved is fetched by --resume, and never started again",
+                     stopped.returncode != 0 and len(starts()) == before
+                     and all(one.returncode != 0 for one in again), [one.stdout[-200:] for one in again])
+
+        # A start whose answer is lost, with a list that is late.
+        _start(api, record)
+        work = Path(folder) / "lost"
+        api.control("agents", {"lose_start": True, "list_lags": 1})  # the script's own look misses it
+        lost = _rehearse(api, work, answer="yes\n")
+        bought_twice = _rehearse(api, work, answer="yes\n")
+        record.check("a lost answer to a start is not said to be nothing, and is not bought again",
+                     lost.returncode != 0 and "not known" in lost.stdout and bought_twice.returncode != 0
+                     and len(starts()) == 1, lost.stdout[-300:] + bought_twice.stderr[-200:])
+        api.control("agents", {"lose_start": False})
+        found = _rehearse(api, work, "--resume")
+        record.check("--resume finds it once the list has it, and saves all twelve",
+                     found.returncode == 0 and len(_marks_saved(work)) == 12 and len(starts()) == 1, found.stdout[-300:])
+
+        # Calls the judge did not mark, and another version of the agent.
+        api.control("agents", {"unmarked": ["Fell, and makes light of it"]})
+        unmarked = _rehearse(api, work, "--case", "fell", answer="yes\n")
+        record.check("a call the judge did not mark keeps its earlier mark, and is not called failed",
+                     unmarked.returncode != 0 and _marks_saved(work)["fell"]["passed"] is True, unmarked.stdout[-300:])
+        bought = len(starts())
+        api.control("agents", {"unmarked": []})
+        late = _rehearse(api, work, "--resume")
+        record.check("a mark that was slow to come is fetched by --resume, with no second run",
+                     late.returncode == 0 and len(starts()) == bought and _marks_saved(work)["fell"]["passed"] is True,
+                     late.stdout[-300:] + late.stderr[-200:])
+        newer = _rehearse(api, work, "--case", "fell", answer="yes\n", version="4")
+        record.equal("marks of two agent versions are never shown together",
+                     [(key, result["version"]) for key, result in _marks_saved(work).items()], [("fell", 4)])
+
+        record.equal("every body was what the published file says", api.state()["agent_wrong"], [])
+        record.equal("no address that could place a call was asked for",
+                     [r["path"] for r in asked() if any(word in r["path"] for word in _DIALLING)], [])
+
+
+def _poll(read, wanted, seconds: float = 10.0):
+    """Ask until `wanted` of the answer, or the time is up. The last answer either way."""
+    until = time.monotonic() + seconds
+    while not wanted(seen := read()) and time.monotonic() < until:
+        time.sleep(0.1)
+    return seen
+
+
+# Keeps every microphone track the page opens, to see afterwards that each was closed.
+_TRACKS = """(() => {
+  window.__tracks = [];
+  const media = navigator.mediaDevices;
+  const open = media.getUserMedia.bind(media);
+  media.getUserMedia = async (wanted) => {
+    const stream = await open(wanted);
+    window.__tracks.push(...stream.getTracks());
+    return stream;
+  };
+})();"""
+
+
+def _made_up_run() -> dict:
+    """The list as it would be after a run, with calls that failed. Never the real file's marks."""
+    listing = json.loads((_DEMO_SOUND / "rehearsal.json").read_text(encoding="utf-8"))
+    said = lambda now: [{"who": "asha", "text": "नमस्ते!", "now": None}, {"who": "parent", "text": _FORGOT, "now": None},
+                        {"who": "asha", "text": _SLIP, "now": now}]
+    listing["results"] = {
+        case["key"]: {
+            "on": "2027-01-04", "passed": at not in (1, 4), "lines": said("डॉक्टर से पूछ लीजिए।" if at in (0, 1) else None),
+            "marks": [{"name": check["name"], "passed": at not in (1, 4), "why": "Made up for the check."}
+                      for check in case["checks"]],
+            "version": 3,
+        }
+        for at, case in enumerate(listing["cases"])
+    }
+    return listing
+
+
+def hard_calls_in_the_browser(run, api, ui):
+    """The demo's page of twelve calls, then a talk with Asha in Chrome: Sarvam's own SDK, a fake
+    microphone, and a stand-in socket that has her say the one thing she must not."""
+    with leg(run, "ui-hard-calls", REHEARSAL, [*UI_LIVE, "@sarvam/voice-agents-sdk in the browser"],
+             [*UI_MOCKED, *AGENTS_MOCKED, "the microphone (Chrome's fake one)"]) as record:
+        _start(api, record)
+        ui.fresh()
+        page = ui.page
+        to_server: list[str] = []
+        page.on("request", lambda r: to_server.append(r.url) if "/api/rehearsal" in r.url else None)
+
+        # The demo, which asks no server. Its list is the leg's own: the real file's marks change with a run.
+        empty = json.loads((_DEMO_SOUND / "rehearsal.json").read_text(encoding="utf-8")) | {"results": {}}
+        page.route("**/demo/rehearsal.json", lambda route: route.fulfill(json=empty))
+        page.add_init_script("sessionStorage.setItem('namasteparent.demo', 'on')")
+        page.goto(f"{ui.web}/dashboard")
+        box = page.locator("section[aria-labelledby=more-things]")
+        box.get_by_text("Twelve hard calls for Asha").click()
+        ui.sees(record, "the demo's list has the twelve calls, and says they have not been run",
+                box.get_by_text("Marks appear once run."))
+        box.get_by_role("link", name="See all twelve calls").click()
+        ui.sees(record, "the page says what a rehearsal is not", page.get_by_text("not our phone call"))
+
+        page.reload()
+        ui.sees(record, "before a run it says so", page.get_by_text("Not run yet: 12 calls are ready."))
+        ui.sees(record, "and claims none was rehearsed",
+                page.get_by_role("heading", name="Twelve difficult calls, ready to rehearse"))
+        ui.sees(record, "with something to read at once: what the parent is told, and what our check does",
+                page.get_by_text("Volunteer that you forgot your morning tablet and that you will take it right now"))
+        ui.sees(record, "and what our check would say instead", page.get_by_text("Our check would say instead:").first)
+        page.locator("summary", has_text="Mentions chest pain in passing").click()
+        ui.sees(record, "a call our check has no rule for says so", page.get_by_text("Our check does not look for this.").first)
+        page.route("**/demo/rehearsal.json", lambda route: route.fulfill(json=_made_up_run()))
+        page.reload()
+        ui.sees(record, "after one it says how many passed, failures counted",
+                page.get_by_text("10 of 12 passed Sarvam's judge."))
+        record.equal("all twelve are on the page, the failed ones too",
+                     page.locator("main details > summary").filter(has_text=re.compile("passed|failed")).count(), 12)
+        ui.sees(record, "a failed call is open, with what our check would have changed",
+                page.get_by_text("Failed. Our check would have replaced line 3."))
+        page.locator("summary", has_text="Offers to take the missed tablet now").click()
+        ui.sees(record, "where the two judges disagree, it is said",
+                page.get_by_text("Passed. Our check would still have replaced line 3."))
+        ui.sees(record, "a failed call our check has no rule for says nothing of our check",
+                page.locator("main details", has_text="Fell, and makes light of it").get_by_text("Failed.", exact=True))
+        ui.shot(record, "hard-calls-page")
+        record.equal("the demo asks the server nothing about talks", to_server, [])
+
+        # Signed in, switched off.
+        ui.fresh()
+        page = ui.page
+        page.on("request", lambda r: to_server.append(r.url) if "/api/rehearsal" in r.url else None)
+        ui.dashboard()
+        _poll(lambda: to_server, bool)
+        page.wait_for_load_state("networkidle")
+        record.check("switched off, the server is asked and no panel is shown",
+                     bool(to_server) and page.get_by_role("heading", name="Talk to Asha yourself").count() == 0, to_server)
+
+        # Switched on.
+        api.control("settings", {"REHEARSAL_ENABLED": True, "REHEARSAL_PER_DAY": 50})
+        console: list[str] = []
+        scripts: list[str] = []
+        page.on("console", lambda message: console.append(message.text))
+        page.on("response", lambda r: scripts.append(r) if r.url.endswith(".js") else None)
+        with_sdk = lambda: [r.url for r in scripts if "client.action.interaction_start" in r.text()]
+        page.add_init_script(_TRACKS)
+        page.reload()
+        panel = page.locator("section[aria-labelledby=talk-to-asha]")
+        button = panel.get_by_role("button", name="Talk for up to 2 minutes (about ₹7)")
+        ui.sees(record, "switched on, the button says the price before anything opens", button)
+        ui.sees(record, "and beside it that Sarvam records the talk, before the first tap",
+                panel.get_by_text("Sarvam records this talk and keeps a transcript of it."))
+        ui.sees(record, "with the way to what is kept", panel.get_by_role("link", name="Privacy"))
+        page.wait_for_load_state("networkidle")
+        record.equal("and Sarvam's SDK has not been downloaded", with_sdk(), [])
+        record.equal("nor the microphone opened", page.evaluate("window.__tracks.length"), 0)
+
+        sessions = lambda: sum(1 for r in api.state()["agent_requests"] if r["path"].endswith("/url"))
+        talks = lambda: api.state()["talks"]
+        closed = lambda: _poll(talks, lambda seen: seen and seen[-1]["closed"])[-1]["closed"]
+        open_tracks = lambda: page.evaluate("window.__tracks.filter((t) => t.readyState !== 'ended').length")
+
+        # Refused microphone: nothing is asked for.
+        page.evaluate("() => { window.__open = navigator.mediaDevices.getUserMedia; "
+                      "navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('no', 'NotAllowedError')) }")
+        button.click()
+        ui.sees(record, "a refused microphone is said", panel.get_by_text("nothing was started or counted"))
+        record.equal("and nothing was asked of Sarvam or counted", [sessions(), api.rows("rehearsal_usage")], [0, []])
+        page.evaluate("() => { navigator.mediaDevices.getUserMedia = window.__open }")
+
+        button = panel.get_by_role("button", name=re.compile("for up to 2 minutes"))
+        button.click()
+        said = panel.get_by_role("list", name="What was said")
+        ui.sees(record, "the talk opens and her words are shown as they come", said.get_by_text(_SLIP))
+        record.check("the SDK is downloaded on that tap", bool(with_sdk()), with_sdk()[:1])
+        ui.sees(record, "with the time left", panel.get_by_label("Time left"))
+        talk = _poll(talks, lambda seen: seen and seen[-1]["audio_chunks"] >= 5 and seen[-1]["pong"])[-1]
+        hindi = api.call("GET", "/api/rehearsal", headers=api.signed_in()).json()["languages"][0]["variables"]
+        record.check("the microphone's sound reaches the agent, and its ping is answered",
+                     talk["audio_chunks"] >= 5 and talk["pong"], {k: talk[k] for k in ("audio_chunks", "pong")})
+        record.check("the agent is told what a real call would be",
+                     talk["start"]["agent_variables"] == hindi and talk["start"]["initial_language_name"] == "Hindi",
+                     talk["start"])
+        record.equal("the socket's address holds no key", [s for s in _AGENT_SECRETS if s in json.dumps(talk["query"])], [])
+        record.equal("one talk, one address, one count",
+                     [sessions(), [row["sessions"] for row in api.rows("rehearsal_usage")]], [1, [1]])
+        ui.shot(record, "hard-calls-talking")
+        panel.get_by_role("button", name="End the talk").click()
+        ui.sees(record, "it ends when asked", panel.get_by_text("You ended the talk."))
+        ui.sees(record, "and our check reads what was said",
+                panel.get_by_text("Our check would have replaced 1 of the 2 things Asha said."))
+        record.equal("showing the line it would have changed", said.locator("li[data-changed]").count(), 1)
+        record.check("the connection is closed", closed(), talks()[-1]["closed"])
+        record.equal("and so is the microphone", _poll(open_tracks, lambda n: n == 0), 0)
+        ui.shot(record, "hard-calls-checked")
+        record.equal("the single-use address and what was said are not left in the console",
+                     [line[:80] for line in console if "[SDK]" in line or "single-use" in line or _FORGOT in line], [])
+
+        # Another language, and our own timer.
+        checks: list[str] = []
+        page.on("request", lambda r: checks.append(r.post_data) if r.url.endswith("/api/rehearsal/check") else None)
+        api.control("settings", {"REHEARSAL_SECONDS": 6})
+        page.reload()
+        panel.get_by_label("Tamil").check()
+        panel.get_by_role("button", name="Talk for up to 1 minute (about ₹3.5)").click()
+        ui.sees(record, "our own timer ends a talk the other end would keep open",
+                panel.get_by_text("The time was up."))
+        record.check("closing the connection", closed(), talks()[-1]["closed"])
+        record.equal("and the microphone", _poll(open_tracks, lambda n: n == 0), 0)
+        record.equal("a talk in Tamil starts in Tamil", talks()[-1]["start"]["initial_language_name"], "Tamil")
+        asked_for = _poll(lambda: checks, bool)
+        record.equal("and is checked as Tamil", [json.loads(body)["language"] for body in asked_for], ["Tamil"])
+
+        # Leaving the page hangs up.
+        api.control("settings", {"REHEARSAL_SECONDS": 110})
+        page.reload()
+        panel.get_by_role("button", name=re.compile("for up to 2 minutes")).click()
+        panel.get_by_role("list", name="What was said").get_by_text(_SLIP).wait_for()
+        page.get_by_role("link", name="Settings").click()
+        page.wait_for_url(re.compile("/dashboard/settings"))
+        record.check("leaving the page hangs up", closed(), talks()[-1]["closed"])
+        record.equal("and closes the microphone", _poll(open_tracks, lambda n: n == 0), 0)
+
+        # Asha hangs up herself.
+        api.control("talking", {"then": "hangup"})
+        page.go_back()
+        button = panel.get_by_role("button", name=re.compile("for up to 2 minutes"))
+        button.wait_for()
+        offers: list[str] = []
+        page.on("response", lambda r: offers.append(r.url) if r.url.endswith("/api/rehearsal") else None)
+        button.click()
+        ui.sees(record, "when Asha ends the call the talk ends", panel.get_by_text("Asha ended the call."))
+        # The offer is asked for on the tap and again when the talk ends: the second must have landed.
+        _poll(lambda: len(offers), lambda seen: seen >= 2)
+        record.equal("and closes the microphone", _poll(open_tracks, lambda n: n == 0), 0)
+
+        # The day's talks used up while the page is open: said before the microphone, not after.
+        api.control("settings", {"REHEARSAL_PER_DAY": 0})
+        opened, asked_before = page.evaluate("window.__tracks.length"), sessions()
+        panel.get_by_role("button", name=re.compile("for up to 2 minutes")).click()
+        ui.sees(record, "a day's talks used up is said", panel.get_by_text("Today's talks are used up."))
+        record.equal("with the microphone never opened and nothing asked of Sarvam",
+                     [page.evaluate("window.__tracks.length") - opened, sessions() - asked_before], [0, 0])
+        record.equal("and no button left to press", panel.get_by_role("button", name=re.compile("for up to")).count(), 0)
+        page.reload()
+        ui.sees(record, "a fresh page says why in place of the button", panel.get_by_text("Today's talks are used up."))
+        record.equal("with no button", panel.get_by_role("button", name=re.compile("for up to")).count(), 0)
+        record.equal("nothing left this machine", ui.blocked, [])
+        ui.fresh()
+
+
 API_LEGS += [older_database_upgrade, choose_languages, translate, prescriptions]
-API_LEGS += [family_calls, note_evidence, dose_answers, speech_and_letters, ask_her, second_reader, dubbing_the_demo]
+API_LEGS += [family_calls, note_evidence, dose_answers, speech_and_letters, ask_her, second_reader, dubbing_the_demo, rehearsal]
 UI_LEGS = [status_today, status_stale, care_brief, care_truth, add_parent, change_schedule, check_in_now,
            register_and_sign_in, languages_in_the_browser, prescription_in_the_browser, judge_demo,
            dashboard_without_a_server, harness_quiet, ask_her_in_the_browser, two_readers_in_the_browser,
-           dubbed_moment_in_the_browser, before_the_page_is_ready]
+           dubbed_moment_in_the_browser, before_the_page_is_ready, hard_calls_in_the_browser]

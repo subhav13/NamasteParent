@@ -41,6 +41,9 @@ export function checkInState(log: CallLog): CheckInState {
   if (/sad|unwell/i.test(log.mood ?? "")) {
     return { level: "watch", message: "They sounded sad or unwell." };
   }
+  if (log.medicine_answers?.some(({ answer }) => answer === "not verified")) {
+    return { level: "unknown", message: "Medicines were asked about but not verified. Please check with your parent." };
+  }
   if (score == null) {
     return { level: "unknown", message: "Not enough was said to tell how the day is going." };
   }

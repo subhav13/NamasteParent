@@ -24,6 +24,9 @@ The second readings of the sample prescription (`second_reading.json`: a model's
 recorded, and our own example) are compared with the first one here, by the rules the server
 compares with: what the dashboard shows as a difference is one.
 
+The historical reports predate the removal of automatic dose confirmation. Preserve their labels
+for comparison. The demo identifies them as historical and unverified.
+
 A recording made before the app kept the answer about each dose can have it added by hand:
 `medicine_answers` with `marked_by_hand` saying why. The dashboard labels such a call.
 """
@@ -91,7 +94,18 @@ def rebuild(call: dict, reminders: list[dict]) -> None:
     said |= {score: trend[score] or 0 for score in GRADES}
     report = HealthReport(**said, medicine_answers=call.get("medicine_answers", []))
     at = _clock(call, call["days_ago"])
-    report = call_plan.settle(report, at, {"reminders": reminders if call.get("needs") else []})
+    known = reminders if call.get("needs") else []
+    # Preserve the recorded historical values. Never feed them into new-call settlement.
+    settled = call_plan.settle(report, at, {"reminders": known})
+    if known:
+        answers = doses.with_days(call.get("medicine_answers", []), at.isoformat(), known, "UTC")
+        missing = [a.model_dump() for a in settled.medicine_answers if a.answer == doses.NO_ANSWER]
+        answers = doses.newer_wins(missing, answers)
+        status, taken, pending = doses.tally(answers)
+        report = HealthReport.model_validate(settled.model_dump() | dict(
+            medicine_answers=answers, medicine_status=status, medicines_taken=taken, medicines_pending=pending))
+    else:
+        report = settled.model_copy(update={key: getattr(report, key) for key in ("medicine_status", "medicines_taken")})
 
     # The grades go with the note, as the API sends them: the week is coloured by them.
     log.update({key: getattr(report, key) for key in (*SETTLED, *FROM_ANSWERS, *GRADES)})

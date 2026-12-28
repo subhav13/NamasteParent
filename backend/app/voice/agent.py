@@ -30,16 +30,25 @@ _finishing: set[asyncio.Task] = set()
 
 
 def resolve_provider() -> str:
-    """The configured provider, or the other one if only its key is present."""
-    keys = {"sarvam": settings.SARVAM_API_KEY, "gemini_live": settings.GEMINI_API_KEY}
-    preferred = settings.VOICE_PROVIDER
-    if keys[preferred]:
-        return preferred
-    for provider, key in keys.items():
-        if key:
-            logger.warning(f"[Voice] {preferred} has no API key. Falling back to {provider}.")
-            return provider
-    raise RuntimeError("No voice provider key: set SARVAM_API_KEY or GEMINI_API_KEY.")
+    """Sarvam, whose every sentence can be checked, unless the owner chooses otherwise.
+
+    Gemini Live makes sound itself, so nothing it says can be checked or kept off medicines. It is
+    never chosen because a key is missing, and choosing it needs ALLOW_UNCHECKED_VOICE."""
+    if settings.VOICE_PROVIDER == "gemini_live":
+        if not settings.ALLOW_UNCHECKED_VOICE:
+            raise RuntimeError(
+                "Gemini Live's speech cannot be checked. Set VOICE_PROVIDER=sarvam, "
+                "or ALLOW_UNCHECKED_VOICE=true to use it all the same."
+            )
+        if settings.GEMINI_API_KEY:
+            return "gemini_live"
+        if settings.SARVAM_API_KEY:
+            logger.warning("[Voice] gemini_live has no API key. Using sarvam.")
+            return "sarvam"
+        raise RuntimeError("No voice provider key: set GEMINI_API_KEY or SARVAM_API_KEY.")
+    if settings.SARVAM_API_KEY:
+        return "sarvam"
+    raise RuntimeError("No voice provider key: set SARVAM_API_KEY.")
 
 
 def validate_voice_config() -> None:
@@ -94,15 +103,18 @@ class _Call:
 
     async def _converse(self) -> None:
         log = await database.with_retries(lambda: database.get_call_log(self.log_id))
-        if log and log.get("status") not in OPEN_STATUSES:
-            logger.warning(f"[Voice] Call {self.log_id} is already closed; not talking.")
+        if not log or log.get("parent_id") != self.parent_id or log.get("status") not in OPEN_STATUSES:
+            logger.warning(f"[Voice] Call {self.log_id} is unavailable for this parent; not talking.")
+            self.already_finished = True
+            return
+        # Without the parent's details there is no conversation to have: this raises.
+        context = await _load_parent_context(self.parent_id)
+        if context.get("id") != self.parent_id:
             self.already_finished = True
             return
         await database.with_retries(
             lambda: database.update_call_log(self.log_id, {"status": "in-progress"})
         )
-        # Without the parent's details there is no conversation to have: this raises.
-        context = await _load_parent_context(self.parent_id)
         await questions.mark_asked(context.get("questions") or [], self.log_id)
         session = CallSession(
             call_id=self.hangup.call_id,
@@ -159,13 +171,18 @@ class _Call:
             post_call = importlib.import_module("app.services.post_call")
             session = self.session
             heard = session and any(line.startswith("User:") for line in session.transcript)
-            if session is None or (self.failed and not heard):
+            if session is None or (self.failed and not heard and not session.talk.emergency):
                 await post_call.abort_call(self.log_id, self.parent_id, "voice_session_failed")
                 return
+            talk = session.talk
             await post_call.finalize_call(
                 self.log_id,
                 session.parent_context,
                 "\n".join(session.transcript),
+                responded=talk.responded,
+                medicine_context=talk.medicine_metric,
+                emergency=talk.reported_emergency,
+                precaution=talk.emergency and not talk.reported_emergency,
                 accepted_metrics=session.accepted_metrics,
                 dynamic_reschedule=session.dynamic_reschedule,
                 voicemail=session.voicemail,

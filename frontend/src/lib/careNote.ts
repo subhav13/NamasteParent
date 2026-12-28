@@ -41,6 +41,8 @@ export function careNote({ name, today, brief, week, visit, rang, latest }: Care
         kind === "urgent" ? `• ${title} (${dayName(days.at(-1)!, today)})` : `• ${title}`,
       ),
     );
+  } else if (week.some(({ medicines }) => medicines.text.includes("unverified"))) {
+    lines.push("Medicine reports are unverified. Please check with your parent.");
   } else {
     lines.push(brief.level === "clear" ? "Nothing worrying was mentioned." : "No clear picture from the latest calls.");
   }

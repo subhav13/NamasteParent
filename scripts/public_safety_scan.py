@@ -62,6 +62,8 @@ PATH_RULES: list[tuple[str, re.Pattern[str]]] = [
 ]
 
 INDIAN_PHONE = re.compile(r"(?<![\d.])(?:\+?91[\s-]?)?([6-9]\d{4})[\s-]?(\d{5})(?![\d.])")
+# Ten digits turn up inside a SHA-256 by chance, and the demo's list of rehearsals is stamped with them.
+SHA256 = re.compile(r"\b[0-9a-f]{64}\b")
 # Package lockfiles hold integrity hashes and long digit runs, not contacts.
 LOCKFILES = ("package-lock.json",)
 
@@ -96,7 +98,7 @@ def scan_text(label: str, text: str, terms: list[re.Pattern[str]], phones: bool 
         found += [f"{where}: {name}" for name, rule in CONTENT_RULES if rule.search(line)]
         found += [f"{where}: private term #{i}" for i, t in enumerate(terms, 1) if t.search(line)]
         if phones:
-            for match in INDIAN_PHONE.finditer(line):
+            for match in INDIAN_PHONE.finditer(SHA256.sub("", line)):
                 if not looks_fictional("".join(match.groups())):
                     found.append(f"{where}: real-looking phone number")
     return found

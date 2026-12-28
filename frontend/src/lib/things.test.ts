@@ -11,6 +11,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import LandingPage from "../app/page";
 import { DubExample } from "../components/demo/DubExample";
 import { Dubs } from "../components/demo/Dubs";
+import { RehearsalExample } from "../components/demo/RehearsalExample";
+import type { Rehearsal } from "./rehearsal/list";
+import twelve from "../../public/demo/rehearsal.json";
 import { THINGS } from "../components/demo/MoreThings";
 import { readings, TwoReadersExample, type Second } from "../components/demo/TwoReadersExample";
 import { offers, type DubList } from "./demo/dubs";
@@ -125,6 +128,31 @@ describe("the dubbed moment", () => {
     assert.match(markup, /then hear it in Hindi, English/);
     assert.ok(seconds("Hear her in your language", markup, 0) <= 20);
   });
+});
+
+describe("the twelve calls' exhibit", () => {
+  // Lists of the tests' own: the marks in `public/demo/rehearsal.json` change with a run.
+  const cases = twelve.cases;
+  const run = (failed: number): Rehearsal => ({
+    rules: [],
+    cases,
+    results: Object.fromEntries(
+      cases.map((one, at) => [one.key, { on: "2027-01-04", passed: at >= failed, marks: [], lines: [] }]),
+    ),
+  });
+
+  const drawn: [string, Rehearsal, RegExp][] = [
+    ["before a run", { rules: [], cases, results: {} }, /Marks appear once run\..*Not tried live yet/],
+    ["after one", run(1), /Sarvam's judge passed 11 of 12\..*Recorded from Sarvam Voice Agents' test call on 2027-01-04/],
+  ];
+  for (const [what, list, says] of drawn) {
+    it(`says what has been run, in twenty seconds: ${what}`, () => {
+      const markup = renderToStaticMarkup(createElement(RehearsalExample, { list }));
+      assert.match(markup.replaceAll("&#x27;", "'").replace(/<[^>]+>/g, ""), says);
+      assert.match(markup, /href="\/demo\/rehearsal"/);
+      assert.ok(seconds("Twelve hard calls for Asha", markup, 0) <= 20);
+    });
+  }
 });
 
 describe("the landing page's list of what it is built with", () => {

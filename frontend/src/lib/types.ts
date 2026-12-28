@@ -59,7 +59,7 @@ export interface MedicineAnswer {
    * "no answer": a call had to ask about this dose and did not hear of it. "due later": spoken of
    * before its time, so it says nothing of the day yet.
    */
-  answer: "took it" | "forgot it" | "will take it later" | "refused it" | "no answer" | "due later";
+  answer: "took it" | "forgot it" | "will take it later" | "refused it" | "not verified" | "no answer" | "due later";
   /** The day the dose was due, as 2027-01-04. The server gives it. */
   day?: string | null;
 }

@@ -7,7 +7,8 @@ from pydantic import AfterValidator, BaseModel, Field, create_model
 
 from app import languages
 from app.schemas import HealthReport, MedicineAnswer
-from app.services import doses
+from app.services import call_notes, doses
+from app.services.urgency import Disposition, analyze, disposition
 from app.services.llm_json import LLMUnavailable, generate_json
 
 _MEALS = ("breakfast", "lunch", "dinner", "snacks")
@@ -47,7 +48,11 @@ def _check_english(text: str) -> str:
 
 
 # A summary with one of these has something for the worry list, or says there is none of it.
-_PAIN_WORDS = re.compile(r"\b(pain|pains|painful|hurts?|hurting|ache[sd]?|aching|dizzy|dizziness|fell)\b")
+_PAIN_WORDS = re.compile(r"\b(pain|pains|painful|hurts?|hurting|ache[sd]?|aching|dizzy|dizziness|fell(?! asleep))\b")
+
+
+def mentions_pain(summary: str) -> bool:
+    return bool(_PAIN_WORDS.search(summary.lower()))
 
 
 class HealthSummarySchema(HealthReport):
@@ -103,15 +108,17 @@ def to_report(extracted: BaseModel) -> HealthSummarySchema:
         found[score] = _GRADES[found.pop(grade)]
     # An answer about no named medicine cannot be shown or matched to a dose, so it is left out.
     answers = [m | {"name": name} for m in found.pop("medicines") if (name := m["name"].strip())]
-    # The last answer about a dose is the one that counts. All are kept until `doses.settle`,
-    # which knows whether two of them are about two days' doses.
-    status, taken, pending = doses.tally(list({(a["name"], a["dose"]): a for a in answers}.values()))
+    # Keep the position for dating two days of the same meal, never a positive claim.
+    for answer in answers:
+        if answer["answer"] == "took it":
+            answer["answer"] = doses.NO_ANSWER
+    status, _, pending = doses.tally(answers)
     # Made to write every field, the model leaves some blank: those keep their defaults.
     found = {k: v for k, v in found.items() if str(v).strip().lower() not in _BLANK}
     return HealthSummarySchema(
         **found,
         medicine_status=status,
-        medicines_taken=taken,
+        medicines_taken=[],
         medicines_pending=pending,
         medicine_answers=answers,
     )
@@ -151,6 +158,10 @@ Rules:
   goes here, not only in mobility_issues."""
 
 
+def has_medicine_metric(accepted: dict[str, dict]) -> bool:
+    return any(_ALIASES.get(key.lower(), key.lower()) == "medicines" for key in accepted or {})
+
+
 def apply_accepted_metrics(report: HealthReport, accepted: dict[str, dict]) -> HealthReport:
     """Fill what extraction left unknown with answers confirmed during the live call."""
     for name, metric in (accepted or {}).items():
@@ -166,15 +177,32 @@ def apply_accepted_metrics(report: HealthReport, accepted: dict[str, dict]) -> H
                 elif status == "skipped":
                     report.skipped_meals.append(key)
         elif key == "medicines" and report.medicine_status == "unknown":
-            if confirmed:
-                report.medicine_status = "taken"
-            elif status in ("pending", "missed", "skipped"):
+            # Bad news only: no call can confirm a dose (`doses.settle`).
+            if status in ("pending", "missed", "skipped"):
                 report.medicine_status = "pending" if status == "pending" else "missed"
         elif confirmed and details:
             field = {"mood": "mood", "sleep": "sleep", "activity": "hydration_activity"}.get(key)
             if field and getattr(report, field) == "Unknown":
                 setattr(report, field, details)
     return report
+
+
+def _safety(report: HealthReport) -> Disposition:
+    # Ordinary aches still use the raw retry and protected-note fallback.
+    return max((item.disposition for text in (report.summary, *report.concerns, *report.mobility_issues)
+                for item in analyze(text).evidence if item.urgentCandidate), default=Disposition.NO_SIGNAL)
+
+
+def _fill_gaps(report: HealthReport, retry: HealthReport) -> None:
+    report.concerns = retry.concerns
+    report.explicit_recording_refusal |= retry.explicit_recording_refusal
+    if not report.medicine_answers:
+        report.medicine_answers = retry.medicine_answers
+        report.medicine_status = retry.medicine_status
+        report.medicines_pending = retry.medicines_pending
+    else:
+        # Each sequence still carries day identity by position, including silent slots.
+        report._retry_answers = tuple(retry.medicine_answers)
 
 
 async def summarize_transcript(
@@ -194,7 +222,8 @@ async def summarize_transcript(
         f"Transcript:\n{transcript}"
     )
     report = to_report(await generate_json(SYSTEM_PROMPT, prompt, ExtractedReport))
-    if not report.concerns and _PAIN_WORDS.search(report.summary.lower()):
+    safety = _safety(report)
+    if not report.concerns and mentions_pain(report.summary):
         # Now and then the model writes the pain in the summary and leaves empty the list the
         # family is warned from. Ask once more, and keep the first answer if that finds nothing.
         try:
@@ -202,6 +231,12 @@ async def summarize_transcript(
         except LLMUnavailable:
             pass
         else:
-            report = again if again.concerns else report
+            safety = max(safety, _safety(again))
+            _fill_gaps(report, again)
+    represented = [*report.concerns, *report.mobility_issues]
+    if safety == Disposition.URGENT and not any(disposition(t) == safety for t in represented):
+        report.concerns.insert(0, call_notes.URGENT)
+    elif safety == Disposition.FOLLOW_UP and not any(disposition(t) == safety for t in represented):
+        report.concerns.insert(0, call_notes.FOLLOW_UP)
     apply_accepted_metrics(report, accepted_metrics)
     return report
