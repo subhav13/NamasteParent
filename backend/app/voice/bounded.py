@@ -385,8 +385,14 @@ def takes_leave(reply: str, lines: spoken.Spoken) -> bool:
     if not clauses:
         return False
     # A greeting alone is ambiguous. Require a full sign-off or explicit parting.
-    explicit_exit = len(clauses) > 1 and tokens(reply)[-len(tokens(lines.goodbye)):] == tokens(lines.goodbye)
-    return explicit_exit or _closes(clauses[-1], (*lines.bye, "bye", "goodbye"), _BEFORE_PARTING)
+    partings = (*lines.bye, "bye", "goodbye")
+    farewell = tokens(lines.goodbye)
+    explicit_exit = len(clauses) > 1 and (
+        tokens(reply)[-len(farewell):] == farewell
+        or (_closes(clauses[-1], lines.greeting, _ADDRESS)
+            and _closes(clauses[-2], partings, _BEFORE_PARTING))
+    )
+    return explicit_exit or _closes(clauses[-1], partings, _BEFORE_PARTING)
 
 
 def said_goodbye(

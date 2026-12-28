@@ -4079,4 +4079,6 @@ Review 23 requested changes. The previous revision passed six CI checks, 4,182 t
 | R23-11 | 1 × 4 = 4 | Filed as #158. Family-question evidence matching is unchanged. |
 | R23-12 | 2 × 2 = 4 | Filed as #159. Browser retention wording is unchanged. |
 
+The first correction at `a1df027` failed the recorded Odia trace by asking another question after an explicit parting followed by a greeting (likelihood 3 × severity 3 = 9). Its mutation run was interrupted. Check the preceding clause for an explicit parting in that case. The recorded trace stays unchanged.
+
 Verification is offline. No live Voice Agents or telephone result is claimed. The 630 unsafe rows and 194 strict expected failures remain in scope.

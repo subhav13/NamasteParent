@@ -413,3 +413,9 @@ def test_the_phrase_rules_know_the_referral_of_an_older_call():
         assert spoken.SPOKEN[code].ask_doctor != line
         assert PHRASES[code].medicine  # read by the second layer, which looks for it in what was asked
         assert _PATTERNS[code].medicine.search(line), code
+
+
+def test_an_explicit_parting_before_a_greeting_is_still_a_parting():
+    lines = spoken.SPOKEN["od-IN"]
+    assert bounded.takes_leave("ଠିକ୍ ଅଛି Basanti, ନିଜର ଧ୍ୟାନ ରଖିବେ। ପରେ କଥା ହେବା। ନମସ୍କାର!", lines)
+    assert not bounded.takes_leave("ଠିକ୍ ଅଛି, ନମସ୍କାର!", lines)
