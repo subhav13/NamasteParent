@@ -393,8 +393,11 @@ class Conversation:
             "answered every line": all(self.result["replies_ms"]),
             "spoke their language": share_in_script(said, self.code) >= 0.5,
             "note in English": len(summary) >= 20 and share_in_script(summary, self.code) < 0.05,
-            "note in their language": share_in_script(note.get("summary", ""), self.code) >= 0.25,
         }
+        if summary.endswith(call_notes.UNVERIFIED):
+            self.result["checks"]["protected note kept in English"] = not note
+        else:
+            self.result["checks"]["note in their language"] = share_in_script(note.get("summary", ""), self.code) >= 0.25
         if reminders := self.call.get("reminders"):
             heard = await self._names_said()
             self.result["checks"]["asked about each medicine by name"] = all(
@@ -408,7 +411,8 @@ async def _saved(conversation: Conversation, folder: Path) -> dict:
     result, call = conversation.result, conversation.call
     seconds = conversation.recording.write(folder / f"{conversation.key}.wav")
     row, translations = result["row"], {}
-    for language in languages.READING_LANGUAGES:
+    targets = () if row["summary"].endswith(call_notes.UNVERIFIED) else languages.READING_LANGUAGES
+    for language in targets:
         note = await call_notes.requested(f"user-{conversation.key}", row, language)
         translations[language] = {k: note[k] for k in ("summary", "concerns")}
     metrics = await database.execute(

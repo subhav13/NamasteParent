@@ -404,8 +404,13 @@ def said_goodbye(
     something else first and that the model, too, took for a goodbye."""
     clauses = _clauses(turn)
     last = clauses[-1] if clauses else []
-    if _closes(last, (*lines.bye, "bye", "goodbye"), _BEFORE_PARTING):
+    partings = (*lines.bye, "bye", "goodbye")
+    if _closes(last, partings, _BEFORE_PARTING):
         return True
+    # A trailing greeting does not cancel an explicit departure by the parent.
+    if len(clauses) > 1 and _closes(last, lines.greeting, _ADDRESS):
+        if _closes(clauses[-2], partings, _BEFORE_PARTING):
+            return True
     if taken_as_one and turn_number > 2 and len(clauses) > 1 and _closes(last, lines.greeting, _ADDRESS):
         return True
     return done and turn_number > 1 and _made_of(tokens(turn), lines.greeting)

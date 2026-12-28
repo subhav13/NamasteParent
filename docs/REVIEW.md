@@ -4081,4 +4081,6 @@ Review 23 requested changes. The previous revision passed six CI checks, 4,182 t
 
 The first correction at `a1df027` failed the recorded Odia trace by asking another question after an explicit parting followed by a greeting (likelihood 3 × severity 3 = 9). Its mutation run was interrupted. Check the preceding clause for an explicit parting in that case. The recorded trace stays unchanged.
 
+The wider replay on `ba2155d` also requires the parent’s own explicit departure before a closing greeting to end the call in Hindi and Tamil (3 × 3 = 9). The offline export must not mark an English fallback as a translated note (5 × 3 = 15). Its test now checks for the protected English note, retained knee pain and an empty translation map. Ordinary translations remain covered by the translation suite. The superseded mutation run was stopped.
+
 Verification is offline. No live Voice Agents or telephone result is claimed. The 630 unsafe rows and 194 strict expected failures remain in scope.

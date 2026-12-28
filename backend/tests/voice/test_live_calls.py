@@ -89,8 +89,10 @@ async def test_a_call_is_held_measured_and_saved(service, tmp_path, capsys):
     assert "knee pain" in call["log"]["summary"] and "not verified" in call["log"]["summary"]
     # "Took it" in the note is not enough: no closed yes to our own question showed it.
     assert not call["log"].get("medicines_taken") and call["trend"]["concerns_count"] == 1
-    assert set(call["translations"]) == set(languages.READING_LANGUAGES)
-    assert call["translations"]["ta-IN"]["concerns"] == ["[ta-IN] knee pain"]
+    # Never label a protected English note as a successful translation.
+    assert call["translations"] == {}
+    assert call["log"]["concerns"] == ["knee pain"]
+    assert result["checks"]["protected note kept in English"]
     with wave.open(str(tmp_path / "sunita-1.wav")) as audio:
         assert audio.getframerate() == 24000
         assert abs(audio.getnframes() / 24000 - call["seconds"]) <= 1
