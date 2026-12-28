@@ -526,7 +526,14 @@ def settle(
     _, asked = to_call(reminders, called_at, earlier)
     answers = [a.model_dump() | {"answer": NO_ANSWER} if a.answer == "took it" else a.model_dump()
                for a in report.medicine_answers]
-    given = [a for a in _dated_together(answers, called_at, asked, reminders)
+    dated_answers = _dated_together(answers, called_at, asked, reminders)
+    if report._retry_answers:
+        # Both readers saw the same agenda. Resolve positions independently before
+        # applying precedence, with the first reading winning substantive ties.
+        retry = [a.model_dump() for a in report._retry_answers]
+        dated_retry = _dated_together(retry, called_at, asked, reminders)
+        dated_answers = newer_wins(dated_retry, dated_answers)
+    given = [a for a in dated_answers
              if a["answer"] in _MISSED or a["answer"] in (LATER, DUE_LATER)]
     for dose in responded:
         if dose in asked and not any(_same_dose(a, dose.answer(NO_ANSWER)) for a in given):

@@ -5,7 +5,7 @@ from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
 import pytz
-from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, field_validator
+from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, PrivateAttr, field_validator
 
 from app import languages
 from app.security import passwords
@@ -237,6 +237,8 @@ class HealthReport(BaseModel):
     medicines_taken: list[str] = Field(default_factory=list)
     medicines_pending: list[str] = Field(default_factory=list)
     medicine_answers: list[DoseAnswer] = Field(default_factory=list)  # one per dose asked about
+    # A second reading of the same call, never a persisted or model-supplied field.
+    _retry_answers: tuple[DoseAnswer, ...] = PrivateAttr(default=())
     breakfast_items: list[str] = Field(default_factory=list)
     lunch_items: list[str] = Field(default_factory=list)
     dinner_items: list[str] = Field(default_factory=list)

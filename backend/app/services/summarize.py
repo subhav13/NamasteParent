@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, Field, create_model
 
 from app import languages
-from app.schemas import DoseAnswer, HealthReport, MedicineAnswer
+from app.schemas import HealthReport, MedicineAnswer
 from app.services import call_notes, doses
 from app.services.urgency import Disposition, disposition
 from app.services.llm_json import LLMUnavailable, generate_json
@@ -194,14 +194,13 @@ def _safety(report: HealthReport) -> Disposition:
 def _fill_gaps(report: HealthReport, retry: HealthReport) -> None:
     report.concerns = retry.concerns
     report.explicit_recording_refusal |= retry.explicit_recording_refusal
-    if retry.medicine_answers:
-        # Equal evidence belongs to the first reading. Silence cannot erase a negative.
-        answers = doses.newer_wins(
-            [a.model_dump() for a in retry.medicine_answers],
-            [a.model_dump() for a in report.medicine_answers],
-        )
-        report.medicine_answers = [DoseAnswer.model_validate(a) for a in answers]
-        report.medicine_status, _, report.medicines_pending = doses.tally(answers)
+    if not report.medicine_answers:
+        report.medicine_answers = retry.medicine_answers
+        report.medicine_status = retry.medicine_status
+        report.medicines_pending = retry.medicines_pending
+    else:
+        # Each sequence still carries day identity by position, including silent slots.
+        report._retry_answers = tuple(retry.medicine_answers)
 
 
 async def summarize_transcript(

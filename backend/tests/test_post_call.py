@@ -758,3 +758,92 @@ async def test_r26_no_plan_retry_protects_every_copy(backend, llm, add_parent, a
     memory = backend.db.rows("parent_dynamic_memory")[0]["rolling_short_term_context"]
     for text in (log["summary"], memory, call_notes._translated(log, ["She took it.", "knee pain"])[0]):
         assert "knee pain" in text and "calcium" not in text.lower() and text.endswith(call_notes.UNVERIFIED)
+
+
+@pytest.mark.parametrize("missed", [0, 1])
+@pytest.mark.parametrize("retry", [False, True])
+async def test_r27_dated_readings(backend, add_parent, add_log, llm, monkeypatch, missed, retry):
+    from app.services.metrics_service import process_call_report
+
+    parent = add_parent(takes_medications=True, timezone="UTC")
+    days = ["2027-01-04", "2027-01-05"]
+    occurrences = [doses.Dose("Amlodipine", "breakfast", datetime.fromisoformat(day).date()) for day in days]
+    unanswered = occurrences[0].answer(doses.NO_ANSWER)
+    await process_call_report(parent, HealthReport(medicine_answers=[unanswered]),
+                              datetime.fromisoformat(days[0] + "T12:00:00+00:00"))
+    context = {**parent, "reminders": [{**MORNING_PARENT["reminders"][0], "title": "Amlodipine"}],
+               "doses_asked": [{**unanswered, "asked_on": days[:1]}]}
+    log = add_log(parent, status="in-progress", created_at=days[1] + "T12:00:00+00:00")
+    reads = []
+
+    async def reader(*args):
+        reads.append(1)
+        return ExtractedReport(summary="She has knee pain this morning.",
+                               concerns=[] if retry and len(reads) == 1 else ["knee pain"],
+                               medicines=[{"name": d.name, "dose": d.meal,
+                                           "answer": "forgot it" if i == missed else "took it"}
+                                          for i, d in enumerate(occurrences)])
+
+    monkeypatch.setattr(summarize, "generate_json", reader)
+    await finalize(context, log, responded=occurrences)
+    assert len(reads) == 1 + retry
+    note = log["extracted_data"]
+    expected = {day: "forgot it" if i == missed else doses.NOT_VERIFIED for i, day in enumerate(days)}
+    assert {a["day"]: a["answer"] for a in note["medicine_answers"]} == expected
+    assert not note["medicines_taken"] and "knee pain" in log["summary"]
+    rows = sorted(backend.db.rows("parent_daily_metrics"), key=lambda row: row["date"])
+    assert [r["date"] for r in rows] == days
+    assert [r["medication_score"] for r in rows] == ([0, None] if missed == 0 else [None, 0])
+    assert [r["vitality_score"] for r in rows] == ([70, 95] if missed == 0 else [100, 65])
+    for row in rows:
+        assert row["raw_report"]["medicine_answers"][0]["answer"] == expected[row["date"]]
+
+
+@pytest.mark.parametrize("sentence, urgent", [
+    ("She reports no chest pain, dizziness or shortness of breath.", False),
+    ("She reports no chest pain, dizziness, or shortness of breath.", False),
+    ("She denies fever or chest pain.", False),
+    ("She has no fever or trouble breathing.", False),
+    ("She denies dizziness, fever and chest pain.", False),
+    ("She denied chest pain, but reported shortness of breath.", True),
+    ("She denied fever and collapsed.", True),
+    ("She denied fever, then reported chest pain.", True),
+])
+async def test_r27_saved_urgency(backend, add_parent, add_log, llm, sentence, urgent):
+    parent = add_parent(takes_medications=False)
+    log = add_log(parent, status="in-progress")
+    llm.summary = sentence
+    await finalize(parent, log)
+    row, = backend.db.rows("parent_daily_metrics")
+    assert (call_notes.URGENT in log["extracted_data"]["concerns"]) is urgent
+    assert (row["coverage_report"]["risk_level"] == "high") is urgent
+    assert row["vitality_score"] == (95 if urgent else 100)
+
+
+@pytest.mark.parametrize("emergency", [True, False])
+async def test_r27_retry_during_allowance(backend, queue, llm, add_parent, add_log, monkeypatch, emergency):
+    from app.schemas import RetryCallRequest
+    from app.services import call_manager
+
+    parent = add_parent()
+    log = add_log(parent, status="failed")
+    count = call_manager.calls_in_last_day
+    checked = []
+
+    async def interleave(user_id):
+        allowance = await count(user_id)
+        checked.append(allowance)
+        if emergency:
+            await finalize(parent, log, emergency=True)
+            assert not backend.dialer.calls and log["status"] == "completed"
+        return allowance
+
+    monkeypatch.setattr(call_manager, "calls_in_last_day", interleave)
+    request = RetryCallRequest(parent_id=parent["id"], attempt_number=2, failed_call_id=log["id"])
+    result = await call_workers.execute_retry(request)
+    assert checked and result["status"] == ("cancelled" if emergency else "success")
+    if emergency:
+        assert (await call_workers.execute_retry(request))["status"] == "cancelled"
+        assert call_notes.EMERGENCY in log["summary"]
+        assert sorted(r["status"] for r in backend.db.rows("call_logs")) == ["completed", "failed"]
+    assert len(backend.dialer.calls) == len(queue) == (0 if emergency else 1)

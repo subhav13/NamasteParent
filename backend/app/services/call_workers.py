@@ -30,6 +30,7 @@ from app.services.communications_guard import (
     ensure_communications_allowed,
 )
 from app.services.parent_service import owned_parent
+from app.services.piopiy_calls import RetrySuperseded
 from app.services.post_call import had_conversation
 from app.utils.scheduling import (
     local_day_start,
@@ -194,15 +195,17 @@ async def _run_retry(payload: RetryCallRequest) -> dict:
     response = await _insert_automated_log(log_id, payload.parent_id, payload.attempt_number, False)
     if response:
         return response
-    # Emergency finalization can win while we reserve this attempt.
-    if await _superseded(payload):
+    try:
+        if await _superseded(payload):
+            raise RetrySuperseded
+        await dial(parent, log_id, is_ad_hoc=False, attempt_count=payload.attempt_number,
+                   retry_origin=payload.failed_call_id)
+    except RetrySuperseded:
         await fail_call_once(
             log_id, {"summary": "Retry cancelled before dialing."}, ("pending",),
             reason=CALL_DROPPED, follow_up=False,
         )
         return _acknowledged("The originating failure no longer applies.", "cancelled")
-    try:
-        await dial(parent, log_id, is_ad_hoc=False, attempt_count=payload.attempt_number)
     except Exception as e:
         logger.error(f"[Calls] Retry dial failed ({type(e).__name__}).")
         # A transient failure uses up an attempt and the chain carries on with a new task.

@@ -189,7 +189,10 @@ async def schedule_timeout_monitor(
     )
 
 
-async def dial(parent: dict[str, Any], log_id: str, *, is_ad_hoc: bool, attempt_count: int) -> None:
+async def dial(
+    parent: dict[str, Any], log_id: str, *, is_ad_hoc: bool, attempt_count: int,
+    retry_origin: str | None = None,
+) -> None:
     """Place a call whose pending log exists, then watch for an unanswered ring.
 
     Every outgoing call goes through here, so this is where the guards are.
@@ -199,7 +202,8 @@ async def dial(parent: dict[str, Any], log_id: str, *, is_ad_hoc: bool, attempt_
     # The pending log is already counted, hence "more than".
     if await calls_in_last_day(parent["user_id"]) > settings.MAX_DAILY_CALLS_PER_USER:
         raise CallNotAllowed("The daily call limit is used up.")
-    await place_parent_call(parent, log_id, is_ad_hoc=is_ad_hoc, attempt_count=attempt_count)
+    await place_parent_call(parent, log_id, is_ad_hoc=is_ad_hoc, attempt_count=attempt_count,
+                            retry_origin=retry_origin)
     await schedule_timeout_monitor(log_id)
 
 

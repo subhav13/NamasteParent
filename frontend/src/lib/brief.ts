@@ -426,24 +426,30 @@ const URGENT = new RegExp(
 const DENIED = /(?:\b(?:no|not|never|without|den(?:y|ies|ied))|n't)(?: (?:any|a|more|further|new|recent|history of|signs? of|complaints? of))* $/i;
 
 // The backend image ships these same expressions. The two builds are checked together.
-const LIST_DENIAL = /\b(?:no|without|den(?:y|ies|ied))\s+(?:[\w-]+(?:\s+[\w-]+){0,3},\s*(?:(?:and|or|nor)\s+)?){1,6}$/i;
-const CONTINUED = /^\s+(?:or|nor|and)\s+$/i;
+const LIST_START = /\b(?:no|without|den(?:y|ies|ied))\s+/i;
+const JOIN = /(?:,\s*(?:(?:and|or|nor)\s+)?|\s+(?:or|nor|and)\s+)/i;
+const NOUN = /^(?!(?:appetite|relief)\b)(?:(?!(?:but|yet|then|however|reported|reports|developed|had|has|and|or|nor)\b)[\w-]+(?:\s+|$)){1,4}$/i;
 const EVENT = /^(?:collapsed|fell|fainted|slipped|passed out|blacked out)\b/i;
 const UNCERTAIN = /\b(?:unsure|uncertain|unclear|possible|possibly|maybe|might)(?:\s+(?!(?:but|then|and|yet)\b)[\w-]+){0,5}\s+$/i;
 export const urgencyRules = {
-  urgent: URGENT.source, denied: DENIED.source, listDenial: LIST_DENIAL.source,
-  continued: CONTINUED.source, event: EVENT.source, uncertain: UNCERTAIN.source,
+  urgent: URGENT.source, denied: DENIED.source, listStart: LIST_START.source,
+  coordination: JOIN.source, nounGroup: NOUN.source, event: EVENT.source, uncertain: UNCERTAIN.source,
 };
 
+function inDeniedList(before: string): boolean {
+  const tail = before.slice(-256).split(LIST_START);
+  if (tail.length < 2) return false;
+  const groups = tail[tail.length - 1].split(JOIN);
+  return groups.length >= 2 && groups.length <= 7 && !groups[groups.length - 1]
+    && groups.slice(0, -1).every(group => NOUN.test(group) && !EVENT.test(group));
+}
+
 export function isUrgent(worry: string): boolean {
-  let deniedUntil = -1;
   for (const found of worry.matchAll(URGENT)) {
     const before = worry.slice(0, found.index);
     if (UNCERTAIN.test(before)) continue;
-    const continued = deniedUntil >= 0 && CONTINUED.test(before.slice(deniedUntil));
-    const listed = continued || LIST_DENIAL.test(before);
+    const listed = inDeniedList(before);
     if (!DENIED.test(before) && (!listed || EVENT.test(worry.slice(found.index)))) return true;
-    deniedUntil = found.index + found[0].length;
   }
   return false;
 }

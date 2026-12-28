@@ -622,3 +622,19 @@ it("leaves uncertain reports for follow-up without asserting an emergency", () =
   assert.equal(isUrgent("She was unsure whether she had chest pain."), false);
   assert.equal(isUrgent("She was unsure whether she had chest pain but then collapsed."), true);
 });
+
+it("R27 scopes denials across symptom lists before offering emergency guidance", () => {
+  for (const [sentence, urgent] of [
+    ["She reports no chest pain, dizziness or shortness of breath.", false],
+    ["She reports no chest pain, dizziness, or shortness of breath.", false],
+    ["She denies fever or chest pain.", false],
+    ["She has no fever or trouble breathing.", false],
+    ["She denies dizziness, fever and chest pain.", false],
+    ["She denied chest pain, but reported shortness of breath.", true],
+    ["She denied fever and collapsed.", true],
+    ["She denied fever, then reported chest pain.", true],
+  ] as const) {
+    const card = brief(input([call(0, { concerns: [sentence] })]));
+    assert.equal(card.reasons.some(reason => reason.kind === "urgent"), urgent, sentence);
+  }
+});

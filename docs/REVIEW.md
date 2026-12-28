@@ -4140,3 +4140,16 @@ At `365ee6c` the parallel controls returned 229/234 including the D1 refusal. Th
 | 225 | 10 × 2 = 20 | Record a premature goodbye as soon as it occurs. Attempting another turn on the closed line previously timed out before the assertion. |
 
 All three mutations must fail their named assertions. An unrelated timeout is insufficient. The complete replacement run is recorded separately on PR #121.
+
+## Review 27 corrections
+
+The unchanged product at `2f47de3` failed six of fourteen new backend cases on each supported store and one dashboard test. The same fixtures passed after correction. All probes use invented records and a local provider stand-in.
+
+| Finding | Likelihood × severity | Resolution |
+|---|---:|---|
+| R27-1 | 1 × 7 = 7 | Keep each reader’s sequence separate until settlement assigns medicine, meal and day. Compare both orders of a missed and unverified pair with and without a concern retry. Check the saved note, daily answers, medication scores and vitality on January 4 and 5. |
+| R27-2 | 2 × 5 = 10 | Split coordinated noun groups independently of urgency. Bound the denial scope and retain independent positive events. Test the persisted coverage and the dashboard’s urgent reason with both comma styles. English heuristics remain fallible. |
+| R27-3 | 1 × 5 = 5 | Carry the retry origin to the submission thread. After allowance and communications checks, reject a superseded failure before calling the provider. Test emergency during lookup, redelivery, and a legitimate submission. An external submission cannot be atomic with the database read. |
+| R27-4 | 1 × 3 = 3 | Filed as #166. Context loading and call reopening are unchanged. |
+
+The verification plan retains 233 serial mutations and the offline D1 refusal. Four additional sensitivity checks restore the old reader merge, backend denial rules, frontend denial rules and retry dispatch separately in disposable copies and require the new assertions to fail. SQLite and the D1 stand-in are the repository’s two test paths. A non-SQLite selector does not establish PostgreSQL coverage.
