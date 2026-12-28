@@ -4,14 +4,32 @@ Notes are written in English. A translation is made once, saved beside the call 
 the database after that.
 """
 
+import re
 from typing import Any
 
 from app import database
 from app.logger import logger
 from app.services import sarvam_translate, translation
+from app.voice.bounded import signal
 from config import settings
 
 SOURCE = "en-IN"
+UNVERIFIED = "Medicines not verified. Please check with your parent."
+
+
+def medicine_text(text: str, names=()) -> bool:
+    """Notes are in English. Check unnamed claims as well as medicine names."""
+    return signal(text, names) or bool(re.search(
+        r"\b(?:took (?:it|them|everything|all)|taken|has had it|had them all|dose done)\b", text, re.I))
+
+
+def _translated(log: dict, texts: list[str]) -> list[str]:
+    # Keep the warning outside the translation model. It must not reverse a negation.
+    if not log["summary"].endswith(UNVERIFIED):
+        return texts
+    if any(medicine_text(text) for text in texts):
+        return [log["summary"], *(log.get("extracted_data") or {}).get("concerns", [])]
+    return [f"{texts[0]} {UNVERIFIED}", *texts[1:]]
 
 
 def _note(log: dict[str, Any]) -> list[str]:
@@ -48,7 +66,9 @@ async def requested(user_id: str, log: dict[str, Any], language: str) -> dict[st
     )
     if found.data:
         return found.data[0]
-    return await _save(log["id"], language, await translation.on_request(user_id, note, SOURCE, language))
+    note[0] = note[0].removesuffix(UNVERIFIED).strip()
+    texts = await translation.on_request(user_id, note, SOURCE, language)
+    return await _save(log["id"], language, _translated(log, texts))
 
 
 async def after_call(user_id: str, log: dict[str, Any]) -> None:
@@ -58,7 +78,9 @@ async def after_call(user_id: str, log: dict[str, Any]) -> None:
         language = await database.get_reading_language(user_id)
         if language == SOURCE or not sarvam_translate.is_set_up():
             return
-        texts = await translation.translate_all(_note(log), SOURCE, language)
-        await _save(log["id"], language, texts)
+        note = _note(log)
+        note[0] = note[0].removesuffix(UNVERIFIED).strip()
+        texts = await translation.translate_all(note, SOURCE, language)
+        await _save(log["id"], language, _translated(log, texts))
     except Exception as e:
         logger.warning(f"[Translate] A check-in note was not translated ({type(e).__name__}).")

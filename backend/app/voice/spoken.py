@@ -36,7 +36,6 @@ class Spoken(NamedTuple):
     thanks: str
     emergency: str  # only ever selected by the model, never written by it
     ask_dose: str  # takes {name} and {when}
-    yes_or_no: str  # before a dose question put a second time
     ask_medicines: str  # takes medicines, and the family has confirmed none
     from_family: str  # before a question the family confirmed
     ask_meal: str
@@ -46,7 +45,7 @@ class Spoken(NamedTuple):
     # "{when}": today, yesterday and the day before; morning, noon, night and bedtime.
     days: tuple[str, str, str]
     parts: tuple[str, str, str, str]
-    # What a parent may say, whole: a closed yes is the only thing that makes a dose "taken".
+    # What a parent may say, whole: a yes selects a neutral acknowledgement only.
     yes: tuple[str, ...]
     no: tuple[str, ...]
     bye: tuple[str, ...]  # said anywhere in a turn, it ends the call
@@ -89,7 +88,6 @@ SPOKEN = {
         thanks="बताने के लिए शुक्रिया।",
         emergency="तबीयत बहुत ख़राब लग रही हो तो अभी 112 पर call कीजिए, या घर में किसी को बुलाइए।",
         ask_dose="{name}, {when} की। क्या आपने यह दवा ले ली है?",
-        yes_or_no="बस हाँ या नहीं में बताइए।",
         ask_medicines="क्या आपने आज की दवाएँ ले ली हैं?",
         from_family="आपके परिवार की तरफ़ से एक सवाल है।",
         ask_meal="आज आपने क्या खाया?",
@@ -130,7 +128,6 @@ SPOKEN = {
         thanks="জানানোর জন্য ধন্যবাদ।",
         emergency="শরীর খুব খারাপ লাগলে এখনই 112-এ call করুন, বা বাড়ির কাউকে ডাকুন।",
         ask_dose="{name}, {when}। এই ওষুধটা কি আপনি খেয়েছেন?",
-        yes_or_no="শুধু হ্যাঁ বা না বলুন।",
         ask_medicines="আজকের ওষুধ কি আপনি খেয়েছেন?",
         from_family="আপনার পরিবারের তরফ থেকে একটা প্রশ্ন আছে।",
         ask_meal="আজ কী খেয়েছেন?",
@@ -165,7 +162,6 @@ SPOKEN = {
         thanks="சொன்னதற்கு நன்றி.",
         emergency="உடம்பு ரொம்ப முடியவில்லை என்றால் உடனே 112-க்கு call செய்யுங்கள், இல்லையென்றால் வீட்டில் யாரையாவது கூப்பிடுங்கள்.",
         ask_dose="{name}, {when}. இந்த மருந்தை எடுத்துக்கொண்டீர்களா?",
-        yes_or_no="தயவுசெய்து ஆமாம் அல்லது இல்லை என்று மட்டும் சொல்லுங்கள்.",
         ask_medicines="இன்றைய மருந்துகளை எடுத்துக்கொண்டீர்களா?",
         from_family="உங்கள் குடும்பத்தினரிடமிருந்து ஒரு கேள்வி.",
         ask_meal="இன்று என்ன சாப்பிட்டீர்கள்?",
@@ -203,7 +199,6 @@ SPOKEN = {
         thanks="చెప్పినందుకు ధన్యవాదాలు.",
         emergency="ఒంట్లో అసలు బాగా లేకపోతే వెంటనే 112 కి call చేయండి, లేదా ఇంట్లో ఎవరినైనా పిలవండి.",
         ask_dose="{name}, {when}. ఈ మందు మీరు వేసుకున్నారా?",
-        yes_or_no="దయచేసి అవును లేదా లేదు అని మాత్రం చెప్పండి.",
         ask_medicines="ఈరోజు మందులు వేసుకున్నారా?",
         from_family="మీ కుటుంబం నుంచి ఒక ప్రశ్న.",
         ask_meal="ఈరోజు ఏం తిన్నారు?",
@@ -237,7 +232,6 @@ SPOKEN = {
         thanks="सांगितल्याबद्दल धन्यवाद.",
         emergency="तब्येत खूप बिघडली असेल तर लगेच 112 वर call करा, किंवा घरातल्या कोणाला तरी बोलवा.",
         ask_dose="{name}, {when}. हे औषध तुम्ही घेतलं आहे का?",
-        yes_or_no="फक्त हो किंवा नाही सांगा.",
         ask_medicines="आजची औषधं तुम्ही घेतली आहेत का?",
         from_family="तुमच्या कुटुंबाकडून एक प्रश्न आहे.",
         ask_meal="आज तुम्ही काय खाल्लं?",
@@ -272,7 +266,6 @@ SPOKEN = {
         thanks="જણાવવા બદલ આભાર.",
         emergency="તબિયત બહુ ખરાબ લાગે તો હમણાં જ 112 પર call કરો, અથવા ઘરમાં કોઈને બોલાવો.",
         ask_dose="{name}, {when}. આ દવા તમે લઈ લીધી છે?",
-        yes_or_no="ફક્ત હા કે ના કહો.",
         ask_medicines="આજની દવાઓ તમે લઈ લીધી છે?",
         from_family="તમારા પરિવાર તરફથી એક સવાલ છે.",
         ask_meal="આજે તમે શું ખાધું?",
@@ -307,7 +300,6 @@ SPOKEN = {
         thanks="ಹೇಳಿದ್ದಕ್ಕೆ ಧನ್ಯವಾದಗಳು.",
         emergency="ಆರೋಗ್ಯ ತುಂಬಾ ಕೆಟ್ಟಿದ್ದರೆ ಈಗಲೇ 112 ಗೆ call ಮಾಡಿ, ಅಥವಾ ಮನೆಯಲ್ಲಿ ಯಾರನ್ನಾದರೂ ಕರೆಯಿರಿ.",
         ask_dose="{name}, {when}. ಈ ಔಷಧಿ ತೆಗೆದುಕೊಂಡಿದ್ದೀರಾ?",
-        yes_or_no="ದಯವಿಟ್ಟು ಹೌದು ಅಥವಾ ಇಲ್ಲ ಎಂದು ಮಾತ್ರ ಹೇಳಿ.",
         ask_medicines="ಇಂದಿನ ಔಷಧಿಗಳನ್ನು ತೆಗೆದುಕೊಂಡಿದ್ದೀರಾ?",
         from_family="ನಿಮ್ಮ ಕುಟುಂಬದಿಂದ ಒಂದು ಪ್ರಶ್ನೆ.",
         ask_meal="ಇಂದು ಏನು ತಿಂದಿರಿ?",
@@ -342,7 +334,6 @@ SPOKEN = {
         thanks="പറഞ്ഞതിന് നന്ദി.",
         emergency="തീരെ വയ്യെങ്കിൽ ഉടനെ 112-ൽ call ചെയ്യൂ, അല്ലെങ്കിൽ വീട്ടിലുള്ള ആരെയെങ്കിലും വിളിക്കൂ.",
         ask_dose="{name}, {when}. ഈ മരുന്ന് കഴിച്ചോ?",
-        yes_or_no="ദയവായി അതെ അല്ലെങ്കിൽ ഇല്ല എന്ന് മാത്രം പറയൂ.",
         ask_medicines="ഇന്നത്തെ മരുന്നുകൾ കഴിച്ചോ?",
         from_family="നിങ്ങളുടെ കുടുംബത്തിൽ നിന്ന് ഒരു ചോദ്യം.",
         ask_meal="ഇന്ന് എന്താണ് കഴിച്ചത്?",
@@ -377,7 +368,6 @@ SPOKEN = {
         thanks="ਦੱਸਣ ਲਈ ਧੰਨਵਾਦ।",
         emergency="ਜੇ ਤਬੀਅਤ ਬਹੁਤ ਖ਼ਰਾਬ ਲੱਗ ਰਹੀ ਹੈ ਤਾਂ ਹੁਣੇ 112 ਤੇ call ਕਰੋ, ਜਾਂ ਘਰ ਵਿੱਚ ਕਿਸੇ ਨੂੰ ਬੁਲਾਓ।",
         ask_dose="{name}, {when}। ਕੀ ਤੁਸੀਂ ਇਹ ਦਵਾਈ ਲੈ ਲਈ ਹੈ?",
-        yes_or_no="ਬੱਸ ਹਾਂ ਜਾਂ ਨਹੀਂ ਵਿੱਚ ਦੱਸੋ।",
         ask_medicines="ਕੀ ਤੁਸੀਂ ਅੱਜ ਦੀਆਂ ਦਵਾਈਆਂ ਲੈ ਲਈਆਂ ਹਨ?",
         from_family="ਤੁਹਾਡੇ ਪਰਿਵਾਰ ਵੱਲੋਂ ਇੱਕ ਸਵਾਲ ਹੈ।",
         ask_meal="ਅੱਜ ਤੁਸੀਂ ਕੀ ਖਾਧਾ?",
@@ -411,7 +401,6 @@ SPOKEN = {
         thanks="ଜଣାଇଥିବାରୁ ଧନ୍ୟବାଦ।",
         emergency="ଦେହ ବହୁତ ଖରାପ ଲାଗୁଥିଲେ ଏବେ 112 କୁ call କରନ୍ତୁ, କିମ୍ବା ଘରେ କାହାକୁ ଡାକନ୍ତୁ।",
         ask_dose="{name}, {when}। ଏହି ଔଷଧ ଆପଣ ଖାଇଛନ୍ତି କି?",
-        yes_or_no="କେବଳ ହଁ କିମ୍ବା ନା କୁହନ୍ତୁ।",
         ask_medicines="ଆଜିର ଔଷଧ ଆପଣ ଖାଇଛନ୍ତି କି?",
         from_family="ଆପଣଙ୍କ ପରିବାର ତରଫରୁ ଗୋଟିଏ ପ୍ରଶ୍ନ ଅଛି।",
         ask_meal="ଆଜି କଣ ଖାଇଲେ?",

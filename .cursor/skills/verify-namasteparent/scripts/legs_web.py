@@ -710,6 +710,7 @@ def dose_answers(run, api):
             asked = [ask["question"] for ask in call["asks"] if (ask["name"], ask["dose"]) in yes]
             record.check("the call has a question for each dose the parent says yes to",
                          len(asked) == len(yes), str(call["asks"]))
+            context["test_responses"] = [ask["key"] for ask in call["asks"] if (ask["name"], ask["dose"]) in yes]
             said = ["Assistant: dawai li?", "User: haan maine dawai le li hai"]
             for question in asked:
                 said += [f"Assistant: {question}", "User: हाँ"]
@@ -749,8 +750,8 @@ def dose_answers(run, api):
         both = family(1, 10, Metformin=["after_breakfast"], Amlodipine=["after_breakfast"])
         log = heard(both, ("Medformin", "breakfast", "took it"), ("Amlodipine", "breakfast", "took it"),
                     yes=[("Metformin", "breakfast")])
-        record.equal("a yes to our own question makes a dose taken, and the reader's word alone does not",
-                     doses(log), [["Metformin", "took it"], ["Amlodipine", "no answer"]])
+        record.equal("a yes closes only our question and the reader cannot mark another dose taken",
+                     doses(log), [["Metformin", "not verified"], ["Amlodipine", "no answer"]])
         record.equal("one of two answered is not 'taken'", log["medicine_status"], "unknown")
         row = day_row(both)
         record.equal("and the chart leaves the day open", row["medication_score"], None)
@@ -763,10 +764,10 @@ def dose_answers(run, api):
                      "Amlodipine" in told(both, "medicines_to_ask_about"),
                      told(both, "medicines_to_ask_about"))
         heard(both, ("Amlodipine", "breakfast", "took it"), yes=[("Amlodipine", "breakfast")])
-        row = settled(both, "taken")
-        record.equal("once every dose is answered the day is taken",
-                     (row["raw_report"]["medicine_status"], row["medication_score"]), ("taken", 1.0))
-        record.equal("and nothing is left to ask", told(both, "medicines_to_ask_about"), "")
+        row = settled(both, "pending")
+        record.equal("later outranks an unverified response",
+                     (row["raw_report"]["medicine_status"], row["medication_score"]), ("pending", None))
+        record.check("later still needs asking", "Amlodipine" in told(both, "medicines_to_ask_about"))
 
         # A morning dose taken and an evening one due (#71), with the day's row saying "Medicine taken".
         twice = family(2, 22, BP_tablet=["after_breakfast", "after_dinner"])
@@ -801,11 +802,11 @@ def dose_answers(run, api):
                      and "last night" not in told(night, "medicines_to_ask_about"),
                      told(night, "medicines_to_ask_about"))
         heard(night, ("BP tablet", "dinner", "took it"), yes=[("BP tablet", "dinner")])
-        row = settled(night, "partial")
+        row = settled(night, "missed")
         record.equal("last night's forgotten tablet is still there, beside tonight's",
                      [[a["day"], a["answer"]] for a in row["raw_report"]["medicine_answers"]],
-                     [[yesterday, "forgot it"], [today.isoformat(), "took it"]])
-        record.equal("and the day's score says one of two", row["medication_score"], 0.5)
+                     [[yesterday, "forgot it"], [today.isoformat(), "not verified"]])
+        record.equal("a miss stays missed", row["medication_score"], 0.0)
 
         # Two confirmed names as close as each other (#66 must not make #51 worse).
         close = family(4, 10, Losar=["after_breakfast"], Losac=["after_breakfast"])
@@ -847,7 +848,7 @@ def dose_answers(run, api):
                     yes=[("Metformin", "breakfast")])
         record.equal("'later' is about tonight's dose, and last night's stays open",
                      sorted([a["day"], a["dose"], a["answer"]] for a in log["medicine_answers"]),
-                     [[back(1), "dinner", "no answer"], [back(0), "breakfast", "took it"],
+                     [[back(1), "dinner", "no answer"], [back(0), "breakfast", "not verified"],
                       [back(0), "dinner", "due later"]])
 
         general = family(8, 10, Amlodipine=["after_breakfast"])
@@ -867,12 +868,12 @@ def dose_answers(run, api):
             while True:
                 row = next((r for r in api.rows("parent_daily_metrics")
                             if r["parent_id"] == late["id"] and r["date"] == day), None)
-                status = row and row["raw_report"].get("medicine_status")
-                if status == "taken" or time.monotonic() > deadline:
+                status = row and row["raw_report"]["medicine_answers"][0]["answer"]
+                if status == "not verified" or time.monotonic() > deadline:
                     return status
                 time.sleep(0.2)
 
-        record.equal("an answer given today closes the dose on its own day", status_on(back(1)), "taken")
+        record.equal("an answer given today closes the dose on its own day", status_on(back(1)), "not verified")
 
         spelt = family(10, 10, Metformin=["after_breakfast"], Amlodipine=["after_breakfast"])
         log = heard(spelt, ("Medformin", "breakfast", "forgot it"))

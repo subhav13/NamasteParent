@@ -57,8 +57,8 @@ export function DemoBanner({ inStory = false }: { inStory?: boolean }) {
             </p>
             <p>
               The calls are older than today&apos;s medicine rule. Now, once a medicine comes up, Asha says only fixed
-              lines, and a dose shows as taken only after a plain yes to her own question. Some doses shown here as
-              taken would today show as not known.
+              lines. New calls never mark a dose taken. “Taken” here is a historical report, never proof.
+              A reply today would show as asked, not verified. Please check with your parent.
             </p>
             <p>
               This page runs in your browser. It has no account, calls nobody and sends nothing to our server, unless this copy lets visitors talk to Asha and you choose to.

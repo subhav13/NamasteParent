@@ -103,15 +103,17 @@ def to_report(extracted: BaseModel) -> HealthSummarySchema:
         found[score] = _GRADES[found.pop(grade)]
     # An answer about no named medicine cannot be shown or matched to a dose, so it is left out.
     answers = [m | {"name": name} for m in found.pop("medicines") if (name := m["name"].strip())]
-    # The last answer about a dose is the one that counts. All are kept until `doses.settle`,
-    # which knows whether two of them are about two days' doses.
-    status, taken, pending = doses.tally(list({(a["name"], a["dose"]): a for a in answers}.values()))
+    # Keep the position for dating two days of the same meal, never a positive claim.
+    for answer in answers:
+        if answer["answer"] == "took it":
+            answer["answer"] = doses.NO_ANSWER
+    status, _, pending = doses.tally(answers)
     # Made to write every field, the model leaves some blank: those keep their defaults.
     found = {k: v for k, v in found.items() if str(v).strip().lower() not in _BLANK}
     return HealthSummarySchema(
         **found,
         medicine_status=status,
-        medicines_taken=taken,
+        medicines_taken=[],
         medicines_pending=pending,
         medicine_answers=answers,
     )
@@ -166,7 +168,7 @@ def apply_accepted_metrics(report: HealthReport, accepted: dict[str, dict]) -> H
                 elif status == "skipped":
                     report.skipped_meals.append(key)
         elif key == "medicines" and report.medicine_status == "unknown":
-            # Bad news only: that a dose was taken is for our own question to show (`doses.settle`).
+            # Bad news only: no call can confirm a dose (`doses.settle`).
             if status in ("pending", "missed", "skipped"):
                 report.medicine_status = "pending" if status == "pending" else "missed"
         elif confirmed and details:

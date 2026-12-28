@@ -209,7 +209,7 @@ def inputs() -> list[tuple[str, str, dict]]:
                 "10:00",
                 {"reminders": TWO_AFTER_BREAKFAST, **heard(left("Metformin", "breakfast", said, -1, -1))},
             )
-            for said in ("no answer", "will take it later", "took it")
+            for said in ("not verified", "no answer", "will take it later", "took it")
         ],
         (
             "asked on two days already, so left alone",

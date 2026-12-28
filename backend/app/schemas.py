@@ -219,7 +219,7 @@ class DoseAnswer(MedicineAnswer):
     """
 
     answer: Literal[
-        "took it", "forgot it", "will take it later", "refused it", "no answer", "due later"
+        "took it", "forgot it", "will take it later", "refused it", "not verified", "no answer", "due later"
     ]
     day: str | None = None  # the day the dose was due, such as 2027-01-04
 

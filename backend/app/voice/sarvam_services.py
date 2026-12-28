@@ -5,7 +5,6 @@ import base64
 import json
 import time
 import uuid
-from collections import deque
 from collections.abc import AsyncGenerator
 from urllib.parse import urlencode
 
@@ -45,7 +44,7 @@ from app.logger import logger
 from app.services.speech import TTS_URL
 from app.voice import spoken
 from app.voice.bounded import turns
-from app.voice.session import CallSession, HeardNothing, HouseLine, PlayedOut, SpokenTextTracker
+from app.voice.session import CallSession, HouseLine, SpokenTextTracker
 
 STT_URL = "wss://api.sarvam.ai/speech-to-text-realtime/ws"
 AUTH_HEADER = "api-subscription-key"
@@ -231,8 +230,6 @@ class SaarasRealtimeSTTService(STTService):
             if text:
                 kind = TranscriptionFrame if event.endswith("final") else InterimTranscriptionFrame
                 await self.push_frame(kind(text, self._user_id, time_now_iso8601()))
-            elif event.endswith("final"):
-                await self.push_frame(HeardNothing())
         elif event == "error":
             code = message.get("code")
             if code in self.FATAL_CODES:
@@ -275,6 +272,7 @@ class BulbulTTSService(TTSService):
         voice: str,
         language_code: str,
         url: str | None = None,
+        call_session: CallSession | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -290,8 +288,7 @@ class BulbulTTSService(TTSService):
         self._pinger: asyncio.Task | None = None
         self._unflushed = False  # text sent since the last flush
         self._pending = 0  # flushes still waiting for their completion event
-        self._texts: list[str] = []  # sent since the last flush
-        self._flushed: deque[list[str]] = deque()  # one entry for each flush still waiting
+        self._session = call_session
         self._heard_audio = False
 
     @property
@@ -328,7 +325,6 @@ class BulbulTTSService(TTSService):
             await self.start_ttfb_metrics()
             yield TTSStartedFrame()
         self._unflushed = True
-        self._texts.append(text)
         await _send_json(self._ws, {"type": "text", "data": {"text": text}})
         await self.start_tts_usage_metrics(text)
         yield None
@@ -337,8 +333,6 @@ class BulbulTTSService(TTSService):
         if self._unflushed:
             self._unflushed = False
             self._pending += 1
-            self._flushed.append(self._texts)
-            self._texts = []
             await _send_json(self._ws, {"type": "flush"})
 
     async def _handle_interruption(self, frame: InterruptionFrame, direction: FrameDirection):
@@ -397,12 +391,13 @@ class BulbulTTSService(TTSService):
             await self.push_frame(TTSAudioRawFrame(audio, self.sample_rate, 1))
         elif kind == "event" and data.get("event_type") == "final":
             self._pending = max(0, self._pending - 1)
-            if self._flushed and (texts := self._flushed.popleft()):
-                await self.push_frame(PlayedOut(" ".join(texts)))  # behind the last of its sound
             if not self._busy:
                 await self.push_frame(TTSStoppedFrame())
         elif kind == "error":
             code = data.get("code")
+            if self._session:
+                self._session.talk.failed_question = self._session.talk.pending
+                self._session.talk.audible = None
             # Settings rejected before any audio means the call would stay mute.
             fatal = code in (400, 422) and not self._heard_audio
             await self.push_error(f"Text to speech error {code}.", fatal=fatal)
@@ -414,8 +409,6 @@ class BulbulTTSService(TTSService):
 
     def _forget(self) -> None:
         self._unflushed, self._pending = False, 0
-        self._texts = []
-        self._flushed.clear()
 
     async def _close(self) -> None:
         self._forget()

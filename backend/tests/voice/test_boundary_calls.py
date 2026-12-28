@@ -58,16 +58,17 @@ class Call:
         await asyncio.sleep(0.5)
         await until(lambda: self.session.speech.stopped.is_set())
 
-    async def played_out(self):
-        """Until what she said last has been played to its end."""
-        ends = lambda: [text for kind, text in self.session.timeline if kind == bounded.PLAYED]
-        await until(lambda: ends() and "".join(ends()[-1].split()) == "".join(self.hers()[-1].split()))
-
     def voiced(self) -> str:
         return " ".join(m["data"]["text"] for m in self.sarvam.tts_messages if m["type"] == "text")
 
     def taken(self):
-        return bounded.verified(self.session.timeline, self.session.talk.agenda, HINDI)
+        from app.schemas import HealthReport
+        from app.services import call_plan
+        parent = self.session.parent_context
+        report = call_plan.settle(HealthReport(medicine_status="taken"), bounded.local_now(parent),
+                                  parent, responded=self.session.talk.responded)
+        return report.medicines_taken or [a.name for a in report.medicine_answers if a.answer == "took it"] or (
+            ["taken"] if report.medicine_status == "taken" else [])
 
     def questions(self) -> list[str]:
         return [str(item.lines[0]) for item in self.session.talk.agenda if item.dose]
@@ -133,12 +134,12 @@ async def test_a_reminder_call_asks_in_our_words_and_hears_a_closed_yes(sarvam):
         assert third.endswith(questions[0]) and "BP" not in call.voiced()
         heard = [await call.turn("हाँ, ले ली")]
         while not heard[-1].endswith(HINDI.goodbye):
-            heard.append(await call.turn("हाँ" if heard[-1] in questions else "नहीं"))
+            said_so = text_reply("ठीक है, अपना ध्यान रखिए, नमस्ते।")  # what a model says to "no, that's all"
+            heard.append(await call.turn("हाँ" if heard[-1] in questions else "नहीं बस", said_so))
             assert len(heard) < 30
         await until(lambda: call.harness.hung_up >= 1)
         assert any(HINDI.from_family in line for line in heard), "the family's question is asked by code"
-        assert call.taken(), "a closed yes to our own question is taken"
-        assert all(dose in {i.dose for i in call.session.talk.agenda} for dose in call.taken())
+        assert call.session.talk.responded and not call.taken()
 
 
 async def to_the_first_question(call: Call) -> str:
@@ -155,14 +156,13 @@ async def test_a_yes_to_a_question_whose_sound_is_still_to_come_is_not_taken(sar
         await call.turn("हाँ")
         second = call.session.talk.pending
         await call.turn("हाँ जी")  # still about the first: none of the second has played
-        await call.played_out()
-        assert call.taken() == [first], second
+        assert call.taken() == [], second
+        assert call.session.talk.responded == [first]
 
 
 async def test_a_yes_said_over_our_question_is_not_taken(sarvam):
     async with Call(sarvam, WITH_DOSES) as call:
         await to_the_first_question(call)
-        first = call.session.talk.agenda[0].dose
         sarvam.reply_audio = TWO_SECONDS  # long enough to talk over
         before = len(call.hers())
         sarvam.transcript, sarvam.llm_replies = "हाँ", [text_reply("अच्छा।")]
@@ -175,8 +175,7 @@ async def test_a_yes_said_over_our_question_is_not_taken(sarvam):
         await until(lambda: len(call.hers()) > before + 1)
         sarvam.reply_audio = REPLY_AUDIO
         await call.turn("रवि आ रहा है")
-        await call.played_out()
-        assert call.taken() == [first]
+        assert call.taken() == []
 
 
 async def test_a_call_for_help_said_by_tool_is_said_at_once_and_nothing_is_asked_after(sarvam):
@@ -215,6 +214,37 @@ async def test_an_answer_the_model_wrote_down_is_not_asked_for_again(sarvam):
         for turn in ("मच्छर बहुत थे", "पड़ोसन आई थीं", "बाज़ार बंद था"):
             await call.turn(turn)
         assert HINDI.ask_sleep not in " ".join(call.hers())
+
+
+async def test_a_question_that_made_no_sound_was_not_heard(sarvam):
+    async with Call(sarvam, WITH_DOSES) as call:
+        await to_the_first_question(call)
+        first = call.session.talk.agenda[0].dose
+        sarvam.tts_fails_on = "क्या आपने यह दवा ले ली है"
+        await call.turn("हाँ")  # our next question is put, and its sound fails
+        await call.heard_her_out()
+        sarvam.tts_fails_on = ""
+        await call.turn("हाँ")
+        assert call.session.talk.responded == [first]
+        assert call.taken() == []
+
+
+async def test_a_yes_over_our_question_cannot_confirm_a_dose(sarvam):
+    async with Call(sarvam, WITH_DOSES) as call:
+        await to_the_first_question(call)
+        sarvam.reply_audio = TWO_SECONDS  # long enough to talk over
+        before = len(call.hers())
+        sarvam.transcript, sarvam.llm_replies = "हाँ", [text_reply("अच्छा।")]
+        await call.heard_her_out()
+        await call.harness.say()
+        await until(lambda: len(call.hers()) > before)
+        await until(lambda: not call.session.speech.stopped.is_set())  # the second question is playing
+        second = call.questions()[1]
+        sarvam.llm_replies = [text_reply("अच्छा।")]
+        await call.harness.say()  # "हाँ", over it
+        await until(lambda: len(call.hers()) > before + 1)
+        assert not call.hers()[-1].endswith(second)
+        assert not call.taken()
 
 
 async def test_the_models_claim_that_it_was_taken_is_not_taken(sarvam):

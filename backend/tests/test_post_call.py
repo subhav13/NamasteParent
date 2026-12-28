@@ -6,7 +6,7 @@ from sqlite_db import db_error
 
 from app import database
 from app.schemas import HealthReport
-from app.services import call_workers, doses, memory_service, post_call, summarize
+from app.services import call_notes, call_workers, doses, memory_service, post_call, summarize
 from app.services.llm_json import LLMUnavailable
 from app.services.summarize import ExtractedReport
 
@@ -378,11 +378,11 @@ MORNING_PARENT = {"name": "Sunita", "takes_medications": True, "reminders": [
     {"kind": "medicine", "title": "Telma", "slots": ["after_breakfast"], "starts_on": "2026-01-01",
      "ends_on": None}]}
 NOON = datetime(2027, 1, 4, 12, 0)
-NEUTRAL = "Asha spoke with Sunita. What is known of the medicines is shown below."
+PLAIN = "Asha spoke with Sunita. Medicines not verified. Please check with your parent."
 
 
-def shown(verified=(), **written) -> HealthReport:
-    return post_call._medicines_left_out(HealthReport(**written), MORNING_PARENT, NOON, verified)
+def shown(**written) -> HealthReport:
+    return post_call._medicines_left_out(HealthReport(**written), MORNING_PARENT)
 
 
 @pytest.mark.parametrize("summary", [
@@ -390,28 +390,66 @@ def shown(verified=(), **written) -> HealthReport:
     "She slept well. She took it this morning after breakfast.",
     "She had poha and took everything on time.",
     "Her morning dose is done and she is cheerful.",
-    "She is having everything exactly as prescribed.",
+    "She has had it already and is cheerful.",
+    "Everything is in order for today.",
 ])
-def test_an_unproven_claim_of_taking_never_reaches_the_family(summary):
-    assert shown(summary=summary).summary == NEUTRAL
+def test_while_a_dose_is_unproven_none_of_the_models_summary_is_shown(summary):
+    assert shown(summary=summary).summary == PLAIN
 
 
-def test_a_note_that_does_not_speak_of_medicines_is_left_as_written():
-    written = "Sunita had poha and slept well. Her grandson visited."
-    assert shown(summary=written, sleep="Slept well").model_dump(include={"summary", "sleep"}) == {
-        "summary": written, "sleep": "Slept well"}
+def test_the_summary_written_in_its_place_keeps_what_the_family_should_know():
+    report = shown(summary="Sunita took a walk. She took her Telma.", concerns=["right knee pain"],
+                   mobility_issues=["difficulty climbing stairs", "right knee pain"],
+                   breakfast_items=["poha", "tea"], skipped_meals=["lunch"], sleep_score=2, mood_score=4)
+    assert report.summary == (
+        "Asha spoke with Sunita. Worries: right knee pain; difficulty climbing stairs. "
+        "Breakfast: poha, tea. Skipped: lunch. Sleep: poor. Mood: good. "
+        "Medicines not verified. Please check with your parent.")
 
 
-def test_the_free_text_beside_the_summary_is_held_to_the_same_and_the_worries_stay():
+def test_what_names_a_medicine_is_left_out_of_the_other_fields_and_the_worries_stay():
     report = shown(summary="Sunita had poha.", hydration_activity="Took her Telma with water",
-                   social_isolation_check="Takes a walk alone", concerns=["Forgot her BP tablet"],
+                   sleep="Poor, took two hours to fall asleep", social_isolation_check="Takes a walk alone",
+                   breakfast_items=["poha", "Telma tablet"], concerns=["Forgot her BP tablet"],
                    mobility_issues=["knee pain"])
-    assert (report.hydration_activity, report.social_isolation_check) == ("Unknown", None)
-    assert report.concerns == ["Forgot her BP tablet"] and report.mobility_issues == ["knee pain"]
+    assert report.hydration_activity == "Unknown" and report.breakfast_items == ["poha"]
+    assert (report.sleep, report.social_isolation_check) == (
+        "Poor, took two hours to fall asleep", "Takes a walk alone")
+    assert report.concerns == [] and report.mobility_issues == ["knee pain"]
+    assert "Telma" not in report.summary and "tablet" not in report.summary
 
 
-def test_once_every_dose_asked_about_is_proven_the_note_is_shown_as_written():
+def test_even_an_explicit_claim_is_not_shown():
     _, asked = doses.to_call(MORNING_PARENT["reminders"], NOON, [])
     assert asked
     written = "She took her Telma this morning."
-    assert shown(verified=asked, summary=written).summary == written
+    assert shown(summary=written).summary == PLAIN
+
+
+@pytest.mark.parametrize("provider", ["gemini_live", "sarvam"])
+async def test_neither_provider_can_promote_a_reader_claim(backend, llm, add_parent, add_log, monkeypatch, provider):
+    from config import settings
+    monkeypatch.setattr(settings, "VOICE_PROVIDER", provider)
+    parent = add_parent(takes_medications=False)
+    log = add_log(parent, status="in-progress")
+    llm.summary = "She took it this morning."
+    llm.concerns = ["knee pain", "She took it"]
+    llm.breakfast_items = ["poha", "BP tablet"]
+    llm.sleep_grade = "good"
+    llm.medicines = ExtractedReport(summary=llm.summary, medicines=[{"name": "Iron", "answer": "took it"}]).medicines
+    await finalize(parent, log, transcript="Assistant: Tablet?\\nUser: Yes I took it",
+                   accepted_metrics={"meds": {"status": "confirmed", "details": "taken"}})
+    note = log["extracted_data"]
+    assert note["medicines_taken"] == [] and note["medicine_status"] == "unknown"
+    assert note["concerns"] == ["knee pain"] and note["breakfast_items"] == ["poha"]
+    assert "Sleep: good" in log["summary"]
+    assert "not verified" in log["summary"] and "took it" not in log["summary"]
+    assert "took it" not in backend.db.rows("parent_dynamic_memory")[0]["rolling_short_term_context"]
+    assert call_notes._translated(log, ["She took her tablet.", "knee pain"])[0] == log["summary"]
+
+
+async def test_a_voicemail_cannot_close_a_question(backend, llm, add_parent, add_log):
+    parent = add_parent()
+    log = add_log(parent, status="in-progress")
+    await finalize(parent, log, voicemail=True, responded=[doses.Dose("Iron", "breakfast", NOON.date())])
+    assert not (log.get("extracted_data") or {}).get("medicine_answers")

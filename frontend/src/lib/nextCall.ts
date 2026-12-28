@@ -40,7 +40,7 @@ const CARRY_DAYS = 2;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const FOLLOW_UP_DAYS = 3;
 const MAX_MEDICINES = 8;
-const SETTLED = new Set(["took it", "forgot it", "refused it"]);
+const SETTLED = new Set(["not verified", "took it", "forgot it", "refused it"]);
 
 export interface CallContext {
   takes_medications?: boolean;

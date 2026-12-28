@@ -17,8 +17,8 @@ from app import languages
 from app.services.doses import Dose
 from app.voice import bounded, everyday, spoken
 from app.voice.bounded import (
-    BEGAN, NOTHING, PARENT as SAID, PLAYED, House, Item, Standing, Talk, closed, dose_question,
-    said_goodbye, verified,
+    House, Item, Standing, Talk, closed, dose_question,
+    said_goodbye,
 )
 from app.voice.guard_phrases import COUNTING, PHRASES
 from app.voice.spoken_guard import _PATTERNS, Verdict, judge
@@ -173,7 +173,7 @@ def test_what_is_everyday_talk(turn, listed):
 
 # --- the words that are safe after anything ------------------------------------------------------
 
-SAID_BEHIND_THE_DOOR = ("ask_doctor", "cannot_say", "thanks", "emergency", "yes_or_no", "ask_medicines",
+SAID_BEHIND_THE_DOOR = ("ask_doctor", "cannot_say", "thanks", "emergency", "ask_medicines",
                         "from_family", "ask_meal", "ask_sleep", "anything_else", "call_back", "goodbye")
 
 
@@ -210,33 +210,34 @@ MORNING = Dose("Telma 40 mg", "breakfast", TODAY)
 NIGHT = Dose("Metformin 500 mg", "dinner", date(2027, 1, 4))
 
 
-def played(line: str) -> tuple[str, str]:
-    return (PLAYED, line)
+async def a_call(code: str, *answer: str):
+    from app.schemas import HealthReport
+    from app.services import doses
+    from app.voice.session import CallSession
 
-
-def answered(*turns: str) -> list[tuple[str, str]]:
-    """Each thing the parent says, begun and then written down."""
-    return [entry for words in turns for entry in ((BEGAN, ""), (SAID, words))]
-
-
-def a_call(code: str, *answer: str, after="ठीक।"):
-    """Our question played out, the answer, and our next line played out."""
-    items = dose_items(code, MORNING)
-    timeline = [played(items[0].lines[0]), *answered(*answer), played(after)]
-    return verified(timeline, items, spoken.SPOKEN[code])
+    session = CallSession("test", "log", {"language": code})
+    session.talk.agenda = dose_items(code, MORNING)
+    session.talk.audible = MORNING
+    for words in answer:
+        await session.on_user_text(words)
+    report = doses.settle(HealthReport(medicine_status="taken"), datetime(2027, 1, 5, 12),
+                          a_parent_with_doses()["reminders"], [], responded=session.talk.responded)
+    assert all(a.answer != "took it" for a in report.medicine_answers)
+    return report.medicines_taken
 
 
 @pytest.mark.parametrize("code", CODES)
-def test_only_the_whole_of_a_yes_is_taken(code):
+async def test_even_a_whole_yes_is_only_an_acknowledgement(code):
     lines = spoken.SPOKEN[code]
     for answer in (*lines.yes, "yes", "Yes, I took it.", "taken"):
-        assert a_call(code, answer) == [MORNING], answer
+        assert await a_call(code, answer) == [], answer
+        assert closed(answer, lines) == "yes"
     for answer in (*lines.yes, "yes"):
         for longer in (f"{answer} if", f"{answer} अभी", f"{answer} nahi", f"{answer} later", f"{answer}?"):
-            assert a_call(code, longer) == [], longer
+            assert await a_call(code, longer) == [], longer
             assert closed(longer, lines) != "yes", longer
     for answer in (*lines.no, "no", "maybe", "I think so", "शायद", "जी", "ok", "ठीक है", "हम्म", ""):
-        assert a_call(code, answer) == [], answer
+        assert await a_call(code, answer) == [], answer
 
 
 @pytest.mark.parametrize(
@@ -245,52 +246,15 @@ def test_only_the_whole_of_a_yes_is_taken(code):
      "అవును, ఇప్పుడు వేసుకుంటా.", "हो, आता घेते.", "હા, હમણાં લઈશ.", "ಹೌದು, ಈಗ ತಗೊಳ್ತೀನಿ.",
      "അതെ, ഇപ്പോൾ കഴിക്കാം.", "ਹਾਂ, ਹੁਣ ਲੈ ਲਵਾਂਗੀ।", "ହଁ, ଏବେ ଖାଇବି।", "Yes. Later.", "हाँ, कल ली थी", "yes, both"],
 )
-def test_a_yes_to_the_future_is_not_taken(answer):
+async def test_a_yes_to_the_future_is_not_taken(answer):
     for code in CODES:
-        assert a_call(code, answer) == [], (code, answer)
+        assert await a_call(code, answer) == [], (code, answer)
 
 
-def test_a_yes_counts_only_for_a_question_heard_out_before_it_was_begun():
-    lines = spoken.SPOKEN["hi-IN"]
-    items = dose_items("hi-IN", MORNING)
-    ask, then = played(items[0].lines[0]), played("ठीक।")
-    taken = lambda *timeline: verified(timeline, items, lines)
-    assert taken(ask, *answered("हाँ"), then) == [MORNING]
-    # The question, or the line after the answer, was talked over or never played.
-    assert taken(*answered("हाँ"), then) == []
-    assert taken(ask, *answered("हाँ")) == []
-    # Begun while the question was still to be heard, and written down after it: it answers nothing.
-    assert taken((BEGAN, ""), ask, (SAID, "हाँ"), then) == []
-    assert taken((BEGAN, ""), (BEGAN, ""), ask, (SAID, "हाँ"), (SAID, "जी"), then) == []
-    # A second answer, begun once it had been heard, is an answer.
-    assert taken((BEGAN, ""), ask, (SAID, "हाँ"), *answered("हाँ जी"), then) == [MORNING]
-    # A sound with no words in it is no answer begun.
-    assert taken((BEGAN, ""), (NOTHING, ""), ask, *answered("हाँ"), then) == [MORNING]
-
-
-def test_a_sound_that_is_never_written_down_costs_one_answer_and_no_more():
-    lines = spoken.SPOKEN["hi-IN"]
-    items = dose_items("hi-IN", MORNING, NIGHT)
-    first, second = (played(item.lines[0]) for item in items)
-    timeline = [(BEGAN, ""), first, *answered("हाँ"), second, *answered("हाँ"), played("ठीक।")]
-    assert verified(timeline, items, lines) == [NIGHT]
-
-
-def test_what_follows_a_talked_over_reply_is_still_part_of_the_answer():
-    lines = spoken.SPOKEN["hi-IN"]
-    items = dose_items("hi-IN", MORNING)
-    ask = played(items[0].lines[0])
-    # "हाँ", our next line talked over by "अभी ले लेती हूँ": not a yes and no more.
-    timeline = [ask, *answered("हाँ", "अभी ले लेती हूँ"), played("ठीक।")]
-    assert verified(timeline, items, lines) == []
-
-
-def test_a_yes_to_two_doses_asked_alike_is_neither():
-    lines = spoken.SPOKEN["hi-IN"]
+def test_identical_spoken_names_never_decide_dose_identity():
     items = dose_items("hi-IN", Dose("Telma 40 mg", "breakfast", TODAY), Dose("Telma 80 mg", "breakfast", TODAY))
-    assert items[0].lines == items[1].lines  # a strength is never said
-    timeline = [played(items[0].lines[0]), *answered("हाँ"), played("ठीक।")]
-    assert verified(timeline, items, lines) == []
+    assert items[0].lines == items[1].lines
+    assert items[0].key != items[1].key
 
 
 @pytest.mark.parametrize(("turn", "heard"), [
@@ -319,7 +283,42 @@ def test_only_a_parting_said_on_its_own_ends_a_call(turn, parting):
     ("ta-IN", "சரி, அப்புறம் பேசலாம், வணக்கம்."),
 ])
 def test_a_later_turn_that_signs_off_ends_the_call(code, turn):
+    lines = spoken.SPOKEN[code]
+    assert said_goodbye(turn, lines, turn_number=4, done=False, taken_as_one=True)
+
+
+@pytest.mark.parametrize("turn", [
+    "अच्छा अच्छा, नमस्ते बेटा", "हाँ बोलो बेटा, नमस्ते", "मंदिर में कमला मिली, नमस्ते",
+])
+def test_a_greeting_alone_is_no_reason_to_hang_up_with_questions_left(turn):
+    assert not said_goodbye(turn, spoken.SPOKEN["hi-IN"], turn_number=3, done=False)
+
+
+@pytest.mark.parametrize(("code", "turn"), [
+    ("hi-IN", "अच्छा बेटा फोन रखती हूँ"), ("ta-IN", "சரி வைக்கிறேன்"),
+])
+def test_a_word_of_address_or_of_leave_may_stand_before_a_parting(code, turn):
     assert said_goodbye(turn, spoken.SPOKEN[code], turn_number=4, done=False)
+
+
+@pytest.mark.parametrize(("reply", "leaves"), [
+    ("ठीक है, अपना ध्यान रखिए, नमस्ते।", True), ("नमस्ते बेटा! आज क्या खाया?", False),
+    ("अच्छा, आराम कीजिए।", False), ("Take care, goodbye!", True),
+])
+def test_what_a_reply_of_the_models_ends_with(reply, leaves):
+    assert bounded.takes_leave(reply, spoken.SPOKEN["hi-IN"]) == leaves
+
+
+@pytest.mark.parametrize("turn", [
+    "हाँ बेटा, ले ली", "हां बेटा ले ली", "हां", "जी हां", "ले ली बेटा",
+])
+def test_a_yes_said_with_a_word_of_address_or_the_other_spelling_is_a_yes(turn):
+    assert closed(turn, spoken.SPOKEN["hi-IN"]) == "yes"
+
+
+@pytest.mark.parametrize("turn", ["बेटा", "जी", "हाँ बेटा, अभी ले लेती हूँ", "नहीं बेटा ले ली"])
+def test_leaving_out_the_address_makes_a_yes_of_nothing_else(turn):
+    assert closed(turn, spoken.SPOKEN["hi-IN"]) != "yes"
 
 
 def test_a_greeting_said_back_parts_only_when_all_has_been_asked():
@@ -365,7 +364,7 @@ def a_parent_with_doses() -> dict:
 
 
 @pytest.mark.parametrize("seed", range(20))
-async def test_every_call_ends_and_no_question_is_put_more_than_twice(seed):
+async def test_every_call_ends_and_no_dose_is_asked_twice(seed):
     rng = random.Random(seed)
     session = session_for("hi-IN", ["User: मैं गोली के बारे में बता रही हूँ"])
     session.parent_context = a_parent_with_doses()
@@ -384,8 +383,7 @@ async def test_every_call_ends_and_no_question_is_put_more_than_twice(seed):
     assert ended, said_before
     questions = [line for item in session.talk.agenda for line in item.lines if item.dose]
     for question in questions:
-        assert said_before.count(question) <= 2
-    assert session.talk.repeats <= bounded.MAX_REPEATS
+        assert said_before.count(question) <= 1
 
 
 def test_a_call_with_a_dose_due_closes_at_the_third_turn_and_not_before():

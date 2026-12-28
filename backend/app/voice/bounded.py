@@ -11,7 +11,7 @@ The guarantee: from the moment a medicine comes up, and in any turn where the pa
 include one that is not on the everyday list, everything spoken is made only of our fixed lines,
 the family's confirmed medicine names and the family's confirmed questions, for any string the
 model writes. Behind that door the model's text only chooses a line. Our code puts each dose
-question, and `verified` alone says a dose was taken: a closed yes to our own question.
+question. A response only stops a repeat, never establishes adherence.
 
 Pure: no pipeline and no network.
 """
@@ -34,7 +34,6 @@ _MEAL_METRICS = ("breakfast", "lunch", "dinner", "snacks")
 # The third time a parent speaks, whatever is waiting is asked, and the door closes for it.
 CLOSES_AT = 3
 MAX_DOSE_QUESTIONS = 8
-MAX_REPEATS = 2
 MAX_QUESTION_CHARS = 200
 
 _TOKEN = re.compile(r"[^\s.,!?;:।॥\"“”‘’()\[\]{}<>…|/\\\-–—¿？।]+")
@@ -290,7 +289,9 @@ class Talk:
     agenda: list[Item] | None = None
     asked: dict[str, int] = field(default_factory=dict)  # how often each item has been put
     pending: str | None = None  # the item put last
-    repeats: int = 0  # dose questions put a second time
+    failed_question: str | None = None
+    audible: doses.Dose | None = None
+    responded: list[doses.Dose] = field(default_factory=list)
     lead: str = ""  # the line that last opened a reply of ours
     answered: int = -1  # the parent's turn that a fixed line has answered
     emergency: bool = False  # help was called for: nothing more of ours is asked
@@ -331,24 +332,35 @@ def _made_of(words: list[str], entries: Collection[str]) -> bool:
     return bool(words) and len(words) in reached
 
 
+# Words that only say whom they are talking to. Leaving them out cannot make a yes of anything else.
+_ADDRESS = frozenset(plain(word) for word in (
+    "बेटा बेटी बच्चे जी बाबा বাবা মা பா மா అమ్మా నాన్నా ಅಮ್ಮ ಕಂದ മോനേ മോളേ બેટા દીકરા बाळा "
+    "ਪੁੱਤ ਜੀ ਬੇਟਾ ଝିଅ ପୁଅ ବାବା ମା beta ji ma dear").split())
+
+
+def _spelt(text: str) -> str:
+    """"हां" and "हाँ" are one word."""
+    return text.replace("\u0901", "\u0902")
+
+
 def closed(turn: str, lines: spoken.Spoken) -> str | None:
-    """"yes" or "no" when that is the whole of what they said, else None. "हाँ जी, ले ली" is two
-    listed yeses and so a yes: a word that is in neither list makes it neither."""
+    """"yes" or "no" when that is the whole of what they said, else None. "हाँ बेटा, ले ली" is two
+    listed yeses and a word of address, and so a yes: any other word makes it neither."""
     if "?" in turn or "？" in turn:
         return None
-    words = tokens(turn)
+    words = [word for word in tokens(_spelt(turn)) if word not in _ADDRESS]
     for answer, known in (("yes", (*lines.yes, *_YES)), ("no", (*lines.no, *_NO))):
-        if _made_of(words, known):
+        if _made_of(words, [_spelt(entry) for entry in known]):
             return answer
     return None
 
 
 _CLAUSE = re.compile(r"[.,!?;:।॥…？]+")
 # What may stand before a parting in the same breath, and what may follow it there.
-_BEFORE_PARTING = frozenset(plain(word) for word in (
-    "अच्छा ठीक है हाँ जी चलो चलिए तो अब मैं फिर फोन फ़ोन ok okay").split())
-_AFTER_PARTING = frozenset(plain(word) for word in (
-    "बेटा बेटी जी अब रही रहा हूँ हूं दूँ दूं").split())
+_BEFORE_PARTING = _ADDRESS | frozenset(plain(word) for word in (
+    "अच्छा ठीक है हाँ चलो चलिए तो अब मैं फिर फोन फ़ोन बरं आहे சரி சரிங்க அப்போ போன் సరే ಸರಿ ശരി "
+    "আচ্ছা ঠিক আছে સારું ઠીક ચાલો ਅੱਛਾ ਠੀਕ ਹੈ ਚੰਗਾ ଠିକ୍ ଅଛି ହଉ ok okay").split())
+_AFTER_PARTING = _ADDRESS | frozenset(plain(word) for word in "अब रही रहा हूँ हूं दूँ दूं".split())
 
 
 def _closes(clause: list[str], phrases, before: frozenset) -> bool:
@@ -362,16 +374,30 @@ def _closes(clause: list[str], phrases, before: frozenset) -> bool:
     )
 
 
-def said_goodbye(turn: str, lines: spoken.Spoken, *, turn_number: int, done: bool) -> bool:
+def _clauses(text: str) -> list[list[str]]:
+    return [words for words in map(tokens, _CLAUSE.split(text)) if words]
+
+
+def takes_leave(reply: str, lines: spoken.Spoken) -> bool:
+    """Whether a reply of the model's ends by saying goodbye. It is a second sign that the parent's
+    words were one; none of those words is spoken on the strength of it."""
+    clauses = _clauses(reply)
+    return bool(clauses) and _closes(
+        clauses[-1], (*lines.bye, "bye", "goodbye", *lines.greeting), _BEFORE_PARTING)
+
+
+def said_goodbye(
+    turn: str, lines: spoken.Spoken, *, turn_number: int, done: bool, taken_as_one: bool = False
+) -> bool:
     """A parting closes a turn. "आज व्रत रखती हूँ" (I keep a fast today) ends in the words for
-    putting the phone down and is not one. A greeting is a parting only said back: as the whole of
-    a turn once everything has been asked, or closing a later turn that said something else first
-    ("that's all for today, namaskar")."""
-    clauses = [words for words in map(tokens, _CLAUSE.split(turn)) if words]
+    putting the phone down and is not one. A greeting said back may be a hello, so it parts only
+    as the whole of a turn once everything has been asked, or closing a later turn that said
+    something else first and that the model, too, took for a goodbye."""
+    clauses = _clauses(turn)
     last = clauses[-1] if clauses else []
     if _closes(last, (*lines.bye, "bye", "goodbye"), _BEFORE_PARTING):
         return True
-    if turn_number > 2 and len(clauses) > 1 and _closes(last, lines.greeting, frozenset()):
+    if taken_as_one and turn_number > 2 and len(clauses) > 1 and _closes(last, lines.greeting, _ADDRESS):
         return True
     return done and turn_number > 1 and _made_of(tokens(turn), lines.greeting)
 
@@ -429,7 +455,9 @@ def choose(
     """Which of our lines answer a turn. The model's text can only pick among them."""
     goodbye = House(lines.goodbye)
     done = all(talk.asked.get(item.key) for item in talk.agenda or ())
-    parting = end_call or said_goodbye(turn, lines, turn_number=turn_number, done=done)
+    taken_as_one = takes_leave(model_text, lines)
+    parting = end_call or said_goodbye(
+        turn, lines, turn_number=turn_number, done=done, taken_as_one=taken_as_one)
     if emergency or talk.emergency:
         # From here on there is nothing of ours to ask: only that they get help.
         talk.close(turn_number)
@@ -439,23 +467,14 @@ def choose(
     if call_back:
         return Choice((House(lines.call_back), goodbye), ends=True)
     pending = next((item for item in talk.agenda or () if item.key == talk.pending), None)
-    if parting or (pending and pending.kind == "last" and closed(turn, lines) == "no"):
+    asks = "?" in turn or "？" in turn
+    # After "anything else?", a "no" ends the call, and so does a goodbye the model made of it.
+    if parting or (pending and pending.kind == "last"
+                   and (closed(turn, lines) == "no" or (taken_as_one and not asks))):
         return Choice((goodbye,), ends=True)
 
-    asks = "?" in turn or "？" in turn
     if pending and pending.dose:
-        answer = closed(turn, lines)
-        if answer == "yes":
-            key = "thanks"
-        elif answer is None and talk.asked.get(pending.key) == 1 and talk.repeats < MAX_REPEATS:
-            talk.repeats += 1
-            talk.asked[pending.key] = 2
-            return Choice(_lead(talk, lines, "ask_doctor" if asks else "yes_or_no", intro) + pending.lines)
-        else:
-            # A "no", a question or a word of a medicine is for a doctor. An answer that is only
-            # unclear, asked twice, is let be: it is not known, and nobody is sent anywhere.
-            doctors = answer == "no" or asks or signal(turn, medicines)
-            key = "ask_doctor" if doctors else "thanks"
+        key = "thanks" if closed(turn, lines) == "yes" else "ask_doctor"
     elif pending and pending.kind == "medicines" and closed(turn, lines) == "no":
         key = "ask_doctor"
     elif bounded and (asks or signal(turn, medicines)):
@@ -473,46 +492,6 @@ def choose(
         # Having nothing left to ask is no reason to hang up on them.
         talk.pending = "else"
         return Choice(said or (House(lines.anything_else),))
+    talk.audible = None
     talk.asked[item.key], talk.pending = 1, item.key
     return Choice(said + item.lines)
-
-
-# --- what the family is told was taken -----------------------------------------------------------
-
-# The entries of a call's timeline, each with its words or "".
-PLAYED, BEGAN, PARENT, NOTHING = "played", "began", "parent", "nothing"
-
-
-def verified(timeline: Iterable[tuple[str, str]], items: Iterable[Item], lines: spoken.Spoken) -> list[doses.Dose]:
-    """The doses a closed yes to our own question says were taken. Nothing else does.
-
-    Our question for that one dose ends a reply of ours that was played to its end. All the
-    parent began to say after that, before our next reply had been played to its end, is a yes and
-    no more. Words begun while our question was still to be heard answer nothing.
-    """
-    asked: dict[str, list[doses.Dose]] = {}
-    for item in items:
-        if item.dose:
-            asked.setdefault(_joined(item.lines[0]), []).append(item.dose)
-    found: dict[doses.Dose, None] = {}
-    waiting, answer = None, []  # the dose our last reply asked about, and what was said to it
-    begun = early = 0  # utterances not yet written down, and those of them begun over our line
-    for kind, words in timeline:
-        if kind == BEGAN:
-            begun += 1
-        elif kind == NOTHING:
-            begun = max(begun - 1, 0)
-            early = min(early, begun)
-        elif kind == PARENT:
-            begun = 0
-            if early:
-                early -= 1
-            else:
-                answer.append(words)
-        elif kind == PLAYED:
-            if waiting and answer and closed(" ".join(answer), lines) == "yes":
-                found[waiting] = None
-            meant = next((d for question, d in asked.items() if _joined(words).endswith(question)), ())
-            waiting = meant[0] if len(meant) == 1 else None  # two doses asked in the same words
-            answer, early = [], begun
-    return list(found)

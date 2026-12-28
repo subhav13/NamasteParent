@@ -79,6 +79,8 @@ def build_coverage(
         result["red_flags"].append("Missed critical medicine")
     elif status == "pending":
         result["pending"].append("Medicine pending")
+    elif any(a.answer == doses.NOT_VERIFIED for a in report.medicine_answers):
+        result["pending"].append("Medicines asked, not verified")
     elif takes_medications or report.medicines_taken or report.medicines_pending:
         absent("medicines")
 
@@ -103,10 +105,11 @@ def assess(coverage: dict, score: int | None = None) -> dict:
         score = round(covered / due * 100) if due else 0
     red_flags = coverage.get("red_flags", [])
 
+    unverified = "Medicines asked, not verified" in coverage.get("pending", [])
     if score < 30:
         coverage_label, state = "Low coverage", "insufficient"
     else:
-        coverage_label = "Partial update" if coverage.get("missing") else "Complete for now"
+        coverage_label = "Partial update" if unverified or coverage.get("missing") else "Complete for now"
         complete = not any(coverage.get(k) for k in ("missing", "not_due", "pending"))
         state = "final" if complete else "partial"
 

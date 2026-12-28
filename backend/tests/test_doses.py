@@ -42,9 +42,8 @@ TWO = [medicine("Metformin", "after_breakfast"), medicine("Amlodipine", "after_b
 PARENT = {"medicines_confirmed": True, "reminders": TWO}
 
 
-def closed_yes(answers, when, context):
-    """The doses a closed yes to our own question shows as taken: here, those these answers say
-    were. Nothing else makes a dose "took it", so a test about dates or names has to say it."""
+def simulated_responses(answers, when, context):
+    """Simulate which agenda items got a reply, independently of the production session."""
     reminders = context.get("reminders") or []
     _, asked = doses.to_call(reminders, when, context.get("doses_asked") or [])
     given = doses._dated_together([dict(a) for a in answers], when, asked, reminders)
@@ -54,8 +53,8 @@ def closed_yes(answers, when, context):
 
 def settled(report: HealthReport, when, context):
     """`call_plan.settle` of a call whose parent said a closed yes to each dose the note has as taken."""
-    shown = closed_yes([a.model_dump() for a in report.medicine_answers], when, context)
-    return call_plan.settle(report, when, context, verified=shown)
+    shown = simulated_responses([a.model_dump() for a in report.medicine_answers], when, context)
+    return call_plan.settle(report, when, context, responded=shown)
 
 
 def note(report: HealthReport):
@@ -126,18 +125,18 @@ def heard(*answers, **more):
     return HealthReport(medicine_answers=list(answers), **more)
 
 
-def test_taken_needs_an_answer_for_every_dose_that_was_due():
+def test_one_response_settles_only_that_question():
     report = settled(
         heard(said("Medformin", "breakfast", "took it"), medicine_status="taken"),
         at("2027-01-04T10:30"),
         PARENT,
     )
     assert note(report) == [
-        ("Metformin", "breakfast", "took it", "2027-01-04"),
+        ("Metformin", "breakfast", "not verified", "2027-01-04"),
         ("Amlodipine", "breakfast", "no answer", "2027-01-04"),
     ]
     assert (report.medicine_status, medication_score(report)) == ("unknown", None)
-    assert (report.medicines_taken, report.medicines_pending) == (["Metformin"], [])
+    assert (report.medicines_taken, report.medicines_pending) == ([], [])
 
 
 @pytest.mark.parametrize(
@@ -177,10 +176,10 @@ def test_an_answer_naming_no_meal_cannot_hide_one_that_was_forgotten():
         {"reminders": confirmed},
     )
     assert sorted(note(report)) == [
-        ("Metformin", "breakfast", "took it", "2027-01-04"),
+        ("Metformin", "breakfast", "not verified", "2027-01-04"),
         ("Metformin", "dinner", "forgot it", "2027-01-03"),
     ]
-    assert report.medicine_status == "partial"
+    assert report.medicine_status == "missed"
 
 
 def test_an_answer_that_fitted_no_dose_does_not_settle_tonights():
@@ -279,13 +278,13 @@ async def test_one_of_two_is_not_taken_and_the_next_call_asks_about_the_other(
         "Assistant: Metformin li?\nUser: haan maine le li hai",
         accepted_metrics={"medicines": {"status": "confirmed", "details": ""}},
         dynamic_reschedule=None, voicemail=False,
-        verified=[dose for dose in asked if dose.name == "Metformin"],
+        responded=[dose for dose in asked if dose.name == "Metformin"],
     )  # fmt: skip
 
     saved = log["extracted_data"]
     assert saved["medicine_status"] == "unknown"
     assert [(a["name"], a["answer"]) for a in saved["medicine_answers"]] == [
-        ("Metformin", "took it"), ("Amlodipine", "no answer")
+        ("Metformin", "not verified"), ("Amlodipine", "no answer")
     ]  # fmt: skip
     [row] = backend.db.rows("parent_daily_metrics")
     assert row["medication_score"] is None
@@ -362,7 +361,7 @@ def test_two_answers_for_two_days_of_one_meal_reach_both_doses():
     assert asked == ("Amlodipine (yesterday after breakfast, this morning after breakfast)",)
     assert sorted((a.day, a.answer) for a in report.medicine_answers) == [
         ("2027-01-04", "forgot it"),
-        ("2027-01-05", "took it"),
+        ("2027-01-05", "not verified"),
     ]
 
 
@@ -411,14 +410,14 @@ def test_the_night_one_ill_have_tonight_leaves_last_nights_open():
         {"reminders": twice},
     )
     assert sorted(note(report)) == [
-        ("Metformin", "breakfast", "took it", "2027-01-04"),
+        ("Metformin", "breakfast", "not verified", "2027-01-04"),
         ("Metformin", "dinner", "due later", "2027-01-04"),
         ("Metformin", "dinner", "no answer", "2027-01-03"),
     ]
     assert report.medicine_status == "unknown"
 
 
-def test_a_dose_not_yet_due_does_not_turn_a_taken_day_into_pending():
+def test_a_dose_not_yet_due_does_not_turn_an_unverified_day_into_pending():
     twice = [medicine("Metformin", "after_breakfast", "after_dinner")]
     calls = []
     _, morning = daily_call(
@@ -433,8 +432,8 @@ def test_a_dose_not_yet_due_does_not_turn_a_taken_day_into_pending():
     )
     merged = merge_reports(morning.model_dump(mode="json"), evening)
     assert (merged.medicine_status, medication_score(merged), merged.medicines_pending) == (
-        "taken",
-        1.0,
+        "unknown",
+        None,
         [],
     )
 
@@ -477,8 +476,8 @@ def test_a_general_name_is_the_one_dose_left_to_hear_of(name):
     report = settled(
         heard(said(name, "breakfast", "took it")), at("2027-01-04T10:30"), {"reminders": DAILY}
     )
-    assert note(report) == [("Amlodipine", "breakfast", "took it", "2027-01-04")]
-    assert report.medicine_status == "taken"
+    assert note(report) == [("Amlodipine", "breakfast", "not verified", "2027-01-04")]
+    assert report.medicine_status == "unknown"
 
 
 def test_a_general_name_is_never_a_guess_between_two():
@@ -498,7 +497,7 @@ def test_a_general_name_is_the_medicine_not_already_named():
         PARENT,
     )
     assert sorted(name for name, *_ in note(report)) == ["Amlodipine", "Metformin"]
-    assert report.medicine_status == "taken"
+    assert report.medicine_status == "unknown"
 
 
 @pytest.mark.parametrize("case", SHARED["by_day"], ids=lambda case: case["name"])
@@ -554,7 +553,7 @@ def test_a_general_name_is_still_the_one_medicine_when_yesterdays_dose_is_open_t
     _, report = daily_call(DAILY, "2027-01-05T10:00", calls, said("BP tablet", meal, "took it"))
     assert sorted(note(report)) == [
         ("Amlodipine", "breakfast", "no answer", "2027-01-04"),
-        ("Amlodipine", "breakfast", "took it", "2027-01-05"),
+        ("Amlodipine", "breakfast", "not verified", "2027-01-05"),
     ]
 
 
@@ -576,3 +575,31 @@ def test_no_dose_is_asked_about_on_a_third_day_whenever_the_calls_come(seed):
         for answer in call["extracted_data"]["medicine_answers"]:
             asked_on.setdefault((answer["dose"], answer["day"]), set()).add((when - timedelta(hours=4)).date())
     assert max(len(days) for days in asked_on.values()) == 2
+
+
+def test_answered_doses_stop_repeats_without_ever_becoming_taken():
+    earlier, counts = [], []
+    for day in range(4, 7):
+        when = at(f"2027-01-0{day}T10:30")
+        _, due = doses.to_call(TWO, when, earlier)
+        counts.append(len(due))
+        report = call_plan.settle(
+            HealthReport(medicine_status="taken", medicines_taken=["Metformin"],
+                         medicine_answers=[d.answer("took it") for d in due]),
+            when, PARENT | {"doses_asked": earlier}, responded=tuple(due))
+        assert {a.answer for a in report.medicine_answers} == {"not verified"}
+        assert report.medicine_status == "unknown" and not report.medicines_taken
+        assert medication_score(report) is None
+        earlier.extend(a.model_dump() | {"asked_on": [when.date().isoformat()]} for a in report.medicine_answers)
+    assert counts == [2, 2, 2]
+
+
+@pytest.mark.parametrize("bad", ["forgot it", "refused it", "will take it later"])
+def test_bad_news_outranks_a_response_in_either_order(bad):
+    when = at("2027-01-04T10:30")
+    _, due = doses.to_call(TWO, when, [])
+    dose = next(iter(due))
+    report = call_plan.settle(heard(dose.answer(bad), dose.answer("took it")), when, PARENT, responded=[dose])
+    assert {a.answer for a in report.medicine_answers} == {bad, "no answer"}
+    for left, right in [(bad, "not verified"), ("not verified", bad)]:
+        assert doses.newer_wins([dose.answer(left)], [dose.answer(right)]) == [dose.answer(bad)]

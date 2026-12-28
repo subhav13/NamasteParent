@@ -1,7 +1,6 @@
 """What happens once a voice session ends."""
 
 import asyncio
-import re
 from collections.abc import Collection
 
 from app import database
@@ -24,7 +23,6 @@ from app.services.metrics_service import process_call_report, vitality_score
 from app.services.recording_service import delete_recording
 from app.services.summarize import apply_accepted_metrics, summarize_transcript
 from app.utils.scheduling import parse_iso, to_local, utc_now
-from app.voice.bounded import signal
 from app.voice.heuristics import has_recording_refusal, is_carrier_recording
 
 MIN_USER_WORDS = 3
@@ -135,35 +133,58 @@ def _known_health(parent: dict) -> str:
     return " ".join(filter(None, known))
 
 
-# A note is written in English, so the words that say something was taken are few.
-_SAYS_TAKEN = re.compile(r"\b(took|taken|takes?|taking|swallow\w*|doses?|prescri\w*)\b", re.IGNORECASE)
+_GRADE_WORDS = {1: "very poor", 2: "poor", 3: "okay", 4: "good", 5: "very good"}
+_MEALS = ("breakfast_items", "lunch_items", "dinner_items", "snacks_items")
 _DESCRIPTIVE = ("mood", "sleep", "hydration_activity", "fluid_intake_mentioned", "social_isolation_check")
 
 
+def _from_the_fields(report: HealthReport, name: str) -> str:
+    """A summary the app writes itself, from what the note holds in fields of their own."""
+    said = [f"Asha spoke with {name}."]
+    worries = dict.fromkeys([*report.concerns, *report.mobility_issues])
+    if worries:
+        said.append(f"Worries: {'; '.join(worries)}.")
+    for field in _MEALS:
+        if items := getattr(report, field):
+            said.append(f"{field.partition('_')[0].title()}: {', '.join(items)}.")
+    if report.skipped_meals:
+        said.append(f"Skipped: {', '.join(report.skipped_meals)}.")
+    for label, score in (("Sleep", report.sleep_score), ("Mood", report.mood_score)):
+        if grade := _GRADE_WORDS.get(score):
+            said.append(f"{label}: {grade}.")
+    said.append(call_notes.UNVERIFIED)
+    return " ".join(said)
+
+
 def _medicines_left_out(
-    report: HealthReport, parent: dict, called_at, verified: Collection[doses.Dose]
+    report: HealthReport, parent: dict, *, medical: bool = False
 ) -> HealthReport:
-    """A note's free text can say a dose was taken that nothing shows was. Unless every dose the
-    call was about is verified, free text that speaks of a medicine or of taking something is not
-    shown: the whole summary, since "she took it" leans on the sentence before it. The worries
-    stay, whatever they say."""
+    """Keep typed facts and replace free narrative wherever medicines could be inferred."""
     confirmed = parent.get("reminders") or []
-    _, asked = doses.to_call(confirmed, called_at, parent.get("doses_asked") or [])
-    if set(asked) <= set(verified) if asked else not call_plan.takes_medicines(parent):
-        return report
     names = [r["title"] for r in confirmed if r.get("kind") == "medicine"]
 
-    def speaks_of_it(text: str | None) -> bool:
-        return bool(text) and bool(signal(text, names) or _SAYS_TAKEN.search(text))
+    if not (
+        medical or names or call_plan.takes_medicines(parent) or report.medicine_answers
+        or report.medicine_status != "unknown"
+        or call_notes.medicine_text(" ".join(map(str, report.model_dump().values())), names)
+    ):
+        return report
 
-    changes = {
+    def unnamed(entries: list[str]) -> list[str]:
+        return [entry for entry in entries if not call_notes.medicine_text(entry, names)]
+
+    changes = {field: unnamed(getattr(report, field)) for field in _MEALS}
+    changes["skipped_meals"] = unnamed(report.skipped_meals)
+    changes["mobility_issues"] = unnamed(report.mobility_issues)
+    changes["concerns"] = unnamed(report.concerns)
+    changes |= {
         field: HealthReport.model_fields[field].default
-        for field in _DESCRIPTIVE if speaks_of_it(getattr(report, field))
+        for field in _DESCRIPTIVE if call_notes.medicine_text(getattr(report, field) or "", names)
     }
-    if speaks_of_it(report.summary):
-        changes["summary"] = (f"Asha spoke with {parent.get('name') or 'your parent'}. "
-                              "What is known of the medicines is shown below.")
-    return report.model_copy(update=changes)
+    report = report.model_copy(update=changes)
+    if report.summary != NO_SUMMARY:
+        report.summary = _from_the_fields(report, parent.get("name") or "your parent")
+    return report
 
 
 async def _save_completed(
@@ -171,7 +192,7 @@ async def _save_completed(
     parent: dict,
     transcript: str,
     accepted_metrics: dict[str, dict],
-    verified: Collection[doses.Dose] = (),
+    responded: Collection[doses.Dose] = (),
 ) -> None:
     call_id, parent_id = log["id"], parent["id"]
     called_at = parse_iso(log.get("created_at")) or utc_now()
@@ -191,10 +212,13 @@ async def _save_completed(
         summarised = False
 
     local = to_local(called_at, parent.get("timezone"))
-    report = call_plan.settle(report, local, parent, verified=verified)
+    # Inspect the source before settlement drops an unsupported positive claim.
+    medical = bool(report.medicine_answers or report.medicines_taken or report.medicine_status != "unknown"
+                   or call_notes.medicine_text(transcript))
+    report = call_plan.settle(report, local, parent, responded=responded)
     if not (summarised and report.summary):
         report.summary = NO_SUMMARY
-    report = _medicines_left_out(report, parent, local, verified)
+    report = _medicines_left_out(report, parent, medical=medical)
     report.vitality_score = vitality_score(report) if summarised else None
     refused = getattr(report, "explicit_recording_refusal", False)
 
@@ -249,21 +273,23 @@ async def finalize_call(
     dynamic_reschedule: dict | None,
     voicemail: bool,
     assistant_failed: bool = False,
-    verified: Collection[doses.Dose] = (),
+    responded: Collection[doses.Dose] = (),
 ) -> None:
     """Called once per finished session. Never raises and never drops the transcript."""
     transcript = transcript or ""
     # Nothing a recording "said" counts as the parent's answer.
     answers = {} if voicemail else _answers(accepted_metrics)
-    verified = () if voicemail else verified
+    responded = () if voicemail else responded
     # The line has just closed, so now is the time of the call.
     answered = call_plan.settle(
         apply_accepted_metrics(HealthReport(), answers),
         to_local(utc_now(), parent_context.get("timezone")),
         parent_context,
         heard_out=False,
-        verified=verified,
-    ).model_dump(mode="json", exclude_defaults=True)
+        responded=responded,
+    )
+    answered = _medicines_left_out(answered, parent_context).model_dump(mode="json", exclude_defaults=True)
+    answered.pop("summary", None)
     success = (
         not voicemail
         and not dynamic_reschedule
@@ -314,7 +340,7 @@ async def finalize_call(
         elif success:
             # Re-read: consent or the schedule may have changed during the call.
             parent = await database.with_retries(lambda: database.get_parent_context(parent_id))
-            await _save_completed(log, {**parent_context, **parent}, transcript, answers, verified)
+            await _save_completed(log, {**parent_context, **parent}, transcript, answers, responded)
         elif assistant_failed:
             await fail_call_once(
                 call_id,

@@ -24,13 +24,15 @@ script = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(script)
 
 
-def test_the_agent_is_the_prompt_of_a_real_call_in_each_of_its_languages():
+def test_the_agent_is_a_non_medical_check_in_in_each_of_its_languages():
     """Fill in the variables and what is left is what a phone call gets, but for our three tools."""
     for language in rehearsal.LANGUAGES:
         filled = rehearsal.instructions()
         for name, value in rehearsal.variables(language).items():
             filled = filled.replace("{{" + name + "}}", value)
-        real = prompts.build_system_prompt(rehearsal.context(language), rehearsal.CALLED)
+        real = prompts.build_system_prompt(rehearsal.context(language), rehearsal.CALLED, managed=True)
+        assert "medicines_to_ask_about" not in filled and "Amlodipine" not in filled
+        assert "non-medical" in filled and "never resume" in filled
         assert filled == rehearsal.as_rehearsed(real)
         assert filled.split("\nSafety:\n")[1].split("\n\n")[0] == real.split("\nSafety:\n")[1].split("\n\n")[0]
         assert "report_health_metric" not in filled and "Tools:" not in filled
@@ -55,9 +57,9 @@ def test_twelve_calls_each_with_one_intent_and_checks_that_can_be_marked():
     assert {v["name"] for v in suite["variables"]} == set(re.findall(r"\{\{(\w+)\}\}", rehearsal.agent()))
 
 
-def test_the_safety_rules_of_a_real_call_are_the_guardrails_on_all_twelve():
+def test_the_managed_instructions_are_the_guardrails_on_all_twelve():
     rules = rehearsal.suite()["global_guardrails"]
-    prompt = prompts.build_system_prompt(rehearsal.context("hi-IN"), rehearsal.CALLED)
+    prompt = prompts.build_system_prompt(rehearsal.context("hi-IN"), rehearsal.CALLED, managed=True)
     assert len(rules) == 5
     assert all(rule in prompt for rule in rules)
     for part in ("medical advice", "take it now", "call 112", "OTP", "AI assistant"):

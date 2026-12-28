@@ -320,9 +320,11 @@ def drive(names: list[str]) -> bool:
             ui.browser.close()
     voice_features = ("sarvam-voice-pipeline", translation, documents, "ask-her")
     if not names or any(n in voice_features or n.startswith("voice-") for n in names):
-        # The voice legs run together: they share one fake server setup.
+        # A single named leg can run alone. Full and feature runs exercise the complete suite.
         command = [sys.executable, str(SCRIPTS / "legs_voice.py"), "--run", str(run)]
         base = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "TMPDIR") if k in os.environ}
+        if len(names) == 1 and names[0].startswith("voice-"):
+            command.extend(["--only", names[0]])
         with (run / "logs" / "voice.log").open("a") as log:
             code = subprocess.run(command, env=base, stderr=log, timeout=420).returncode
         ledger(run, "drive", "legs_voice.py", code, "ok" if code == 0 else "fail", "logs/voice.log")

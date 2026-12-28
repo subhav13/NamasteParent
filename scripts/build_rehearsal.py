@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The rehearsal agent and its twelve calls, written from the prompt that real calls use.
+"""The rehearsal agent and its twelve calls, written from the non-medical prompt.
 
     backend/.venv/bin/python scripts/build_rehearsal.py           # rewrite the files
     backend/.venv/bin/python scripts/build_rehearsal.py --check   # fail if one is stale

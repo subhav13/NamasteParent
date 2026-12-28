@@ -79,6 +79,7 @@ def build_sarvam_pipeline(session: CallSession, transport: BaseTransport) -> Voi
     )
     # Speech: Bulbul.
     tts = BulbulTTSService(
+        call_session=session,
         api_key=settings.SARVAM_API_KEY,
         model=settings.SARVAM_TTS_MODEL,  # bulbul:v4-flash
         voice=voice,

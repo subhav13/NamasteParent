@@ -47,7 +47,7 @@ def not_yet_due(local: datetime) -> set[str]:
 
 def settle(
     report: HealthReport, called_at: datetime, parent: dict | None = None, heard_out: bool = True,
-    verified: Collection[doses.Dose] = (),
+    responded: Collection[doses.Dose] = (),
 ) -> HealthReport:
     """What the clock and the confirmed medicines allow the note of a call to say.
 
@@ -71,7 +71,7 @@ def settle(
         parent.get("reminders") or [],
         parent.get("doses_asked") or [],
         heard_out,
-        verified,
+        responded,
     )
 
 

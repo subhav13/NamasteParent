@@ -599,7 +599,7 @@ async def note(changes: dict = Body(...)) -> dict:
 async def next_call(parent_id: str) -> dict:
     """What the next call to them would know, be told and ask, loaded as the voice agent loads it."""
     context = await voice_agent._load_parent_context(parent_id)
-    asks = [{"name": item.dose.name, "dose": item.dose.meal, "question": item.lines[0]}
+    asks = [{"key": item.key, "name": item.dose.name, "dose": item.dose.meal, "question": item.lines[0]}
             for item in bounded.agenda(context, bounded.local_now(context)) if item.dose]
     return {"context": context, "prompt": prompts.build_system_prompt(context), "asks": asks}
 
@@ -896,17 +896,14 @@ async def finalize(
     call_id: str = Body(...), parent: dict = Body(...), transcript: str = Body(...)
 ) -> dict:
     """End a call as the voice agent does once the line is closed, without waiting for it."""
-    verified = []
-    if parent.get("reminders"):  # only a loaded context has doses to have asked about
-        # Each line of hers was heard out before the parent began to answer it.
-        timeline = [(bounded.PLAYED if role == "Assistant" else bounded.PARENT, words)
-                    for role, _, words in (line.partition(": ") for line in transcript.split("\n"))]
-        verified = bounded.verified(timeline, bounded.agenda(parent, bounded.local_now(parent)),
-                                    spoken.for_parent(parent))
+    # The synthetic driver supplies the exact agenda keys, as a real session does.
+    replies = parent.pop("test_responses", [])
+    responded = [item.dose for item in bounded.agenda(parent, bounded.local_now(parent))
+                 if item.dose and item.key in replies] if replies else []
     task = asyncio.create_task(
         post_call.finalize_call(
             call_id, parent, transcript,
-            accepted_metrics={}, dynamic_reschedule=None, voicemail=False, verified=verified,
+            accepted_metrics={}, dynamic_reschedule=None, voicemail=False, responded=responded,
         )
     )
     FINISHING.add(task)

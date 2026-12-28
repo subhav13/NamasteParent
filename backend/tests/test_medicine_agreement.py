@@ -18,7 +18,6 @@ from app.services.metrics_service import (
     merge_reports,
     vitality_score,
 )
-from app.services.summarize import ExtractedReport, to_report
 from app.utils.scheduling import metrics_date
 
 SHARED = json.loads((Path(__file__).parent / "fixtures" / "medicine_agreement.json").read_text())
@@ -32,8 +31,8 @@ def test_every_screen_agrees_about_the_dose(case):
         {"name": "BP tablet", "dose": dose, "answer": answer}
         for dose, answer in zip(DOSES, case["said"])
     ]
-    found = ExtractedReport(summary="Asha was asked about the tablet.", medicines=medicines)
-    report = to_report(found)
+    # Includes saved historical answers and a code-only state the reader cannot supply.
+    report = _report(medicines)
     report.vitality_score = vitality_score(report)
     coverage = build_coverage(report, takes_medications=True)
 
@@ -41,6 +40,9 @@ def test_every_screen_agrees_about_the_dose(case):
     assert medication_score(report) == case["chart"]
     assert report.vitality_score == case["vitality"]
     assert coverage["red_flags"] == case["flags"]
+    if case["said"] == ["not verified"]:
+        assert coverage["pending"] == ["Medicines asked, not verified"]
+        assert not coverage["known_today"]
     assert "Medicines" not in coverage["missing"]  # it was answered
 
 

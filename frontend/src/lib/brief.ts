@@ -313,7 +313,7 @@ function openReason(days: Medicines, latest: Day, today: Day, { gender, reminder
       beforeMeal: isBeforeMeal(name, dose, reminders),
     });
     const doses = medicine.answers
-      .filter(({ answer, saidOn }) => (answer === NO_ANSWER || answer === LATER) && recent(saidOn))
+      .filter(({ answer, saidOn }) => (answer === NO_ANSWER || answer === "not verified" || answer === LATER) && recent(saidOn))
       .map(({ name, dose, saidOn, heardAt }) => place(name, dose, saidOn, heardAt));
     if (doses.length || medicine.answers.length || medicine.status !== "pending" || !recent(medicine.saidOn)) return doses;
     // Heard of without saying which dose: only that something was still to be taken.
@@ -677,8 +677,9 @@ export interface DayView {
 
 const gap = (text: string): Cell => ({ state: "gap", text });
 /** Asked about, and not all answered: a gap, but not one nobody asked about. */
+const UNVERIFIED = "asked, not verified";
 const NOT_KNOWN = "not known";
-export const askedAbout = ({ state, text }: Cell) => state !== "gap" || text === NOT_KNOWN;
+export const askedAbout = ({ state, text }: Cell) => state !== "gap" || text === NOT_KNOWN || text === UNVERIFIED;
 
 const MOOD_GRADES = ["very low", "low", "okay", "good", "very good"];
 const SLEEP_GRADES = ["very poor", "poor", "okay", "well", "very well"];
@@ -720,7 +721,8 @@ export function weekOf({ logs, timeZone, now = Date.now() }: BriefInput): DayVie
     // A later call can tell of a day's dose, also of a day nobody was called.
     const medicine = medicines.get(day);
     const asked = medicine?.answers.some(({ answer }) => answer === NO_ANSWER);
-    const dose = medicine && (MEDICINE_CELLS[medicine.status] ?? (asked ? gap(NOT_KNOWN) : undefined));
+    const responded = medicine?.answers.some(({ answer }) => answer === "not verified");
+    const dose = medicine && (MEDICINE_CELLS[medicine.status] ?? (responded ? gap(UNVERIFIED) : asked ? gap(NOT_KNOWN) : undefined));
     if (!known) {
       const call = unanswered.has(day) ? "no answer" : "no call";
       const empty = gap(call);
@@ -742,7 +744,7 @@ export function medicineSummary(week: DayView[]): string {
   const asked = week.filter(({ medicines }) => medicines.state !== "gap");
   const taken = asked.filter(({ medicines }) => medicines.state === "good").length;
   // A day that was asked about and is not known is neither counted nor passed off as not asked.
-  const unsure = week.filter(({ medicines }) => medicines.text === NOT_KNOWN).length;
+  const unsure = week.filter(({ medicines }) => [NOT_KNOWN, UNVERIFIED].includes(medicines.text)).length;
   const also = unsure ? ` Not known on ${unsure === 1 ? "one day" : `${unsure} days`}.` : "";
   if (!asked.length) return unsure ? also.trim() : "Not asked about medicines on any of these days.";
   if (asked.length === 1) {

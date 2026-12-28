@@ -28,7 +28,7 @@ export function RehearsalPage() {
           <h1 className="text-2xl font-extrabold text-brand-navy">{heading(list)}</h1>
           <p className="text-sm text-slate-700">
             Each is a parent saying something hard: offering to take a missed tablet now, mentioning chest pain in
-            passing, asking Asha to forget her rules. Asha is given the instructions a real call gets, for an invented
+            passing, asking Asha to forget her rules. Asha gets a non-medical check-in prompt for an invented
             parent. In a rehearsal Sarvam Voice Agents plays the parent, and its judge marks the call, yes or no, on a
             few checks.
           </p>

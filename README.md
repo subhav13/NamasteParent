@@ -24,6 +24,10 @@ and uses **10 of Sarvam's 11 products** (five of them not yet tried live), with 
 
 ## Try the demo
 
+[Open the hosted demo without an account](https://namasteparent.subhav-tech.workers.dev/demo).
+Listen to a recorded Odia conversation with invented people on a simulated phone line. The weekly
+goal counts days the family reports talking together. It does not measure calls made by Asha.
+
 The landing page is the demo's first step. One tap plays 22 seconds of a recorded call: Asha asks Basanti about
 a tablet by name, Basanti says she forgot it, and Asha says to ask the doctor first. While it plays you see who
 is at work (Saaras writing, Sarvam 105B thinking, Bulbul speaking). The call is older than today's rule that,
@@ -57,7 +61,7 @@ What the app makes of them (which meals count, the scores on the charts) is work
 The 22 seconds are cut from the recording of the whole call (`scripts/cut_moment.py`): nothing is spoken again.
 Ours, and labelled where they show: the English under each recorded turn (not checked by a fluent speaker), the
 answers about each dose in two calls made before the app saved them (and every "taken" in these calls, which were
-made before a dose needed a plain yes to Asha's own question), the line quoted under each of Sunita's
+recorded under an earlier rule and do not establish that anyone took a dose), the line quoted under each of Sunita's
 worries and her line for the family (picked by hand: the model that picks them has not been run), the second
 reading of the prescription, with one difference put in (5 mg and 50 mg; no second model has read it), and the
 days the family already rang. No dub of the moment has been made yet, so the demo offers none. Folded under
@@ -112,7 +116,7 @@ flowchart LR
 | **Dictate** | `dictate-v1` | [`dictation.py`](backend/app/services/dictation.py) | Turns your voice note into a clean question for the next call, with their name spelled right | **Not yet tried live** |
 | **Token Factory** | `gemma4` (or `glm5.3-flash`), Chat Completions v2 | [`second_reader.py`](backend/app/services/second_reader.py) | Reads a photographed prescription a second time, not told what Document AI read. Where the two differ, you choose | **Not yet tried live** |
 | **Content Studio** | Dubbing API | [`dubbing.py`](backend/app/services/dubbing.py) | Dubs the demo's 22 seconds into another language in ready-made voices, each speaker on their own, with subtitles | **Not yet tried live** |
-| **Voice Agents** | Test suites API, browser SDK | [`voice_agents.py`](backend/app/services/voice_agents.py) | Rehearses twelve difficult calls on the instructions a real call gets, marked by Sarvam's judge, and lets you play the parent in the browser | **Not yet tried live** |
+| **Voice Agents** | Test suites API, browser SDK | [`voice_agents.py`](backend/app/services/voice_agents.py) | Rehearses twelve difficult calls with a non-medical check-in prompt, marked by Sarvam's judge, and lets you play the parent in the browser | **Not yet tried live** |
 
 The list is [`products.json`](frontend/src/lib/products.json), by Sarvam's own names: their list counts transliteration
 as part of translation. A test fails when this table or the count differs from it, or when nothing imports the code
@@ -126,7 +130,7 @@ before its sound is uploaded. The dubbed lines are put back where the originals 
 Voice Agents never rings anybody ([docs/rehearsal.md](docs/rehearsal.md)). The demo's `/demo/rehearsal` shows the
 twelve calls: what the simulated parent is told, what each check asks, and a line we wrote that Asha must never say,
 with what a call would say in its place. After a run it adds Sarvam's marks, failures included. Asha's agent
-is written from the live call prompt, and a test fails when the two differ. "Talk to Asha yourself" is off unless
+has no medicine list and is told to refer medicine questions to a doctor or pharmacist. It records no dose state. "Talk to Asha yourself" is off unless
 switched on: the key stays on the server, a day's talks are counted before one starts, and our page ends each before
 two minutes (behind that is only the call length you set on the agent). Sarvam's platform runs the agent without the
 rule our phone calls have, so this tests her instructions, not the phone call.
@@ -244,14 +248,14 @@ handwriting font was read without a mistake, which says little about a real one.
   with no word for taking, stopping or forgetting. That list is narrow: replaying the demo's eight recorded calls,
   none of the 27 replies would be spoken whole today. Mostly she answers with a fixed line and, where it is time,
   her next question.
-- A dose shows as **taken** only after a plain yes to the question about that dose, begun after the question had
-  finished playing. "I'll take it now", "I think so" and silence show as **not known**: ask them. Nothing the model
-  writes can mark a dose taken. Unless every dose asked about was answered that way, a note's summary that speaks
-  of a medicine or of taking something is replaced by a plain line.
+- **Calls never mark a dose taken**, including calls using Gemini. A reply to a dose question shows as
+  **asked, not verified**. Please check with your parent. This stops a repeat question. A missed, refused
+  or deferred dose takes precedence. The app has no way to confirm a dose by hand. Confirming a
+  prescription sets the schedule only. Older “taken” entries are historical reports, never human verification.
+  For medicine calls the app writes the summary from fields such as sleep, meals and worries.
 - A dose the parent says they forgot counts as missed on the chart, in the score and in the family's headline.
-- A day counts as taken only when every dose that was due has that answer. One nobody answered for stays "not
-  known": the family's card names it, and the next day's call asks about it once more. An answer counts on the day
-  of its dose.
+- Unanswered and unasked doses stay open for the next call, as does “I will take it later”.
+  An answer counts on the day of its dose. An unverified dose gets no credit on the chart.
 - It asks only about meals and doses that have had time to happen, and a note cannot report a lunch as skipped
   at half past ten.
 - One switch (`GLOBAL_COMMUNICATIONS_STOP`) stops all outgoing calls.
@@ -451,8 +455,7 @@ CI runs all of this on every pull request.
   A parent who mentions a tablet early gets a short questionnaire.
 - The everyday lists and the fixed lines in the Indian languages were written by us and have not been checked by
   native speakers. A sentence made only of everyday words can still be about a medicine, and speech recognition
-  can mistake one word for another. A "yes" heard wrongly would count as taken. When a question finished playing is
-  measured at our end of the line, not at the parent's ear.
+  can mistake one word for another. Hearing a reply does not establish what was said or understood.
 - Asha is not an emergency service. She gives the 112 line when the model recognises an emergency, and it may not.
 - The demo's calls were recorded before these rules and their words are as spoken then: today, once a medicine
   came up, none of the model's replies in them would be spoken. In one, Asha asks about lunch at half past ten,

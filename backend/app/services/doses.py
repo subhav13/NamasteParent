@@ -27,13 +27,14 @@ LOOK_BACK = timedelta(hours=24)
 CARRY = 2 * LOOK_BACK
 MAX_MEDICINES = 8  # more would turn a chat into a checklist
 ANY_MEAL = "not said"
+NOT_VERIFIED = "not verified"
 NO_ANSWER = "no answer"
 DUE_LATER = "due later"
 LATER = "will take it later"
 # What says nothing yet of what happened. A real answer outweighs both, and "no answer" the other.
-_RANK = {DUE_LATER: 0, NO_ANSWER: 1}
+_RANK = {DUE_LATER: 0, NO_ANSWER: 1, NOT_VERIFIED: 2}
 # An answer that closes the matter. "Will take it later" does not: the next call asks again.
-SETTLED = frozenset({"took it", "forgot it", "refused it"})
+SETTLED = frozenset({NOT_VERIFIED, "took it", "forgot it", "refused it"})
 # The parent did not take it and is not about to: forgetting is as much a miss as refusing.
 _MISSED = frozenset({"forgot it", "refused it"})
 _NOT_YET = frozenset({"forgot it", LATER})
@@ -392,7 +393,8 @@ def _dated_together(
         ]
         fits = _fitting(free, name, meal)
         # Else two answers about one dose are one: the last counts.
-        pairs = zip(reversed(given), fits) if min(len(given), len(fits)) > 1 else [(given[-1], None)]
+        last = next((a for a in reversed(given) if a["answer"] != NO_ANSWER), given[-1])
+        pairs = zip(reversed(given), fits) if min(len(given), len(fits)) > 1 else [(last, None)]
         for answer, dose in pairs:
             one = dated(answer, called_at, [dose] if dose else free, reminders)
             if one is None:
@@ -421,18 +423,18 @@ def newer_wins(older: list[dict], newer: list[dict]) -> list[dict]:
     """
 
     def rank(answer: dict) -> int:
-        return _RANK.get(answer["answer"], 2)
+        return _RANK.get(answer["answer"], 3)
 
     kept = [
         old
         for old in older
         if not any(
-            _same_dose(old, new) and (rank(new) == 2 or rank(new) > rank(old)) for new in newer
+            _same_dose(old, new) and (rank(new) == 3 or rank(new) > rank(old)) for new in newer
         )
     ]
-    heard = [new for new in newer if rank(new) == 2]
+    heard = [new for new in newer if rank(new) == 3]
     silent = [
-        new for new in newer if rank(new) < 2 and not any(_same_dose(old, new) for old in kept)
+        new for new in newer if rank(new) < 3 and not any(_same_dose(old, new) for old in kept)
     ]
     return kept + heard + silent
 
@@ -507,51 +509,28 @@ def asked_before(calls: list[dict], reminders: list[dict], timezone: str | None)
     return [answer | {"asked_on": sorted(asked_on.get(dose_of(answer), ()))} for answer in known]
 
 
-def _taken_only_if_shown(given: list[dict], asked: Due, verified: Collection[Dose]) -> list[dict]:
-    """A call's answers, with "took it" kept only for a dose in `verified`.
-
-    Whoever read the transcript can be wrong, so a "took it" of theirs for a dose the call asked
-    about becomes "no answer", and of any other it is left out. A verified dose they did not record
-    is filled in, unless they recorded bad news of it: bad news wins.
-    """
-
-    def key(answer: dict) -> tuple:
-        return answer["name"].casefold(), answer["dose"], answer.get("day")
-
-    shown = {key(dose.answer("took it")) for dose in verified}
-    open_doses = {key(dose.answer(NO_ANSWER)) for dose in asked}
-    kept = []
-    for answer in given:
-        if answer["answer"] != "took it" or key(answer) in shown:
-            kept.append(answer)
-        elif key(answer) in open_doses:
-            kept.append(answer | {"answer": NO_ANSWER})
-    for dose in verified:
-        entry = dose.answer("took it")
-        settled = _NOT_YET | _MISSED | {"took it"}  # said already, or bad news, which wins
-        if not any(a["answer"] in settled and _same_dose(a, entry) for a in kept):
-            kept = [a for a in kept if not _same_dose(a, entry)] + [entry]
-    return kept
-
-
 def settle(
     report: HealthReport,
     called_at: datetime,
     reminders: list[dict],
     earlier: list[dict],
     heard_out: bool = True,
-    verified: Collection[Dose] = (),
+    responded: Collection[Dose] = (),
 ) -> HealthReport:
     """Give each answer of a call its day, and count the doses it did not answer.
 
     `called_at` is on the parent's clock and `earlier` is what `asked_before` gave before the
     call. A call that broke off (`heard_out` false) asked nothing that can be held to be
-    unanswered. `verified` are the doses a closed yes to our own question shows were taken
-    (`voice.bounded.verified`): nothing else can say "took it".
+    unanswered. Only the live agenda can close a question without a negative report.
     """
     _, asked = to_call(reminders, called_at, earlier)
-    answers = [answer.model_dump() for answer in report.medicine_answers]
-    given = _taken_only_if_shown(_dated_together(answers, called_at, asked, reminders), asked, verified)
+    answers = [a.model_dump() | {"answer": NO_ANSWER} if a.answer == "took it" else a.model_dump()
+               for a in report.medicine_answers]
+    given = [a for a in _dated_together(answers, called_at, asked, reminders)
+             if a["answer"] in _MISSED or a["answer"] in (LATER, DUE_LATER)]
+    for dose in responded:
+        if dose in asked and not any(_same_dose(a, dose.answer(NO_ANSWER)) for a in given):
+            given.append(dose.answer(NOT_VERIFIED))
     if not asked and not given:  # nothing is known by dose: the report stands, but for "taken"
         # Its own answers go too: an unproven "took it" left among them would be drawn as taken.
         report = report.model_copy(update={"medicine_answers": []})
@@ -564,7 +543,7 @@ def settle(
         for dose in asked
         if heard_out and not any(_same_dose(a, dose.answer(NO_ANSWER)) for a in given)
     ]
-    heard = None if any(a["answer"] != DUE_LATER for a in given) else report.medicine_status
+    heard = None if any(a["answer"] not in _RANK for a in given) else report.medicine_status
     return _with_medicines(report, given + silent, heard)
 
 

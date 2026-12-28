@@ -135,7 +135,7 @@ def every_row():
 def ours(language: str) -> set[str]:
     """Every fixed line a call with no dose due can say."""
     lines = spoken.SPOKEN[language]
-    return {lines.ask_doctor, lines.cannot_say, lines.thanks, lines.emergency, lines.yes_or_no,
+    return {lines.ask_doctor, lines.cannot_say, lines.thanks, lines.emergency,
             lines.ask_medicines, lines.ask_meal, lines.ask_sleep, lines.anything_else, lines.goodbye,
             lines.intro.format(assistant="Asha", on_behalf=lines.on_behalf.format(child="Ravi"))}
 

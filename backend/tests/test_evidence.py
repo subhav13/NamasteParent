@@ -243,3 +243,16 @@ async def test_the_api_says_where_they_said_it(backend, llm, prism, add_parent, 
     [listed] = client.get(f"/api/parents/{log['parent_id']}/logs").json()
     assert listed["evidence"] == [{"concern": KNEE, "line": 1}, {"concern": CHEST, "line": None}]
     assert listed["evidence_pending"] is False
+
+
+async def test_a_yes_to_a_dose_question_is_not_evidence_of_a_family_fact(monkeypatch):
+    from app.services.call_notes import UNVERIFIED
+
+    async def picks(*args):
+        answer = evidence.Answer(1, 1, 1)
+        return {KNEE: answer}, answer, []
+
+    monkeypatch.setattr(evidence, "ask_about", picks)
+    note = {"summary": UNVERIFIED, "concerns": [KNEE]}
+    found, _ = await evidence.find("Assistant: Did you take your tablet?\nUser: Yes", note)
+    assert found == {"evidence": [{"concern": KNEE, "line": None}]}

@@ -284,6 +284,12 @@ describe("a dose is a medicine, a meal and a day", () => {
     ({ name, dose: "breakfast", answer, day });
   const today = (values: Partial<CallLog>) => weekOf(input([call(0, values)])).at(-1)!.medicines;
 
+  it("never gives chart credit for a response or hides a historical result", () => {
+    assert.deepEqual(today({ medicine_status: "unknown", medicine_answers: [dose("Metformin", "not verified")] }),
+      { state: "gap", text: "asked, not verified" });
+    assert.equal(today({ medicine_status: "taken", medicine_answers: [dose("Metformin", "took it")] }).state, "good");
+  });
+
   it("is not known while a dose that was asked about has no answer, and is never green", () => {
     const answers = [dose("Metformin", "took it"), dose("Amlodipine", "no answer")];
     assert.deepEqual(today({ medicine_status: "unknown", medicines_taken: ["Metformin"], medicine_answers: answers }), {

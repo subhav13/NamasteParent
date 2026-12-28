@@ -10,7 +10,6 @@ from app import database
 from app import logger as app_logger
 from app.logger import logger
 from app.services import doses, questions
-from app.voice import bounded, spoken
 from app.utils.scheduling import local_day_start, utc_now
 from app.voice.gemini_live_bot import build_gemini_pipeline
 from app.voice.hangup import HangupManager
@@ -177,9 +176,7 @@ class _Call:
                 self.log_id,
                 session.parent_context,
                 "\n".join(session.transcript),
-                # Only what a closed yes to our own question shows: a Gemini call asks none.
-                verified=bounded.verified(session.timeline, talk.agenda or (),
-                                          spoken.for_parent(session.parent_context)),
+                responded=talk.responded,
                 accepted_metrics=session.accepted_metrics,
                 dynamic_reschedule=session.dynamic_reschedule,
                 voicemail=session.voicemail,

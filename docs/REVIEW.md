@@ -4031,3 +4031,30 @@ L is for an ordinary call and a reply the model is likely to give. What the pull
 ### Suggested order
 
 R22-5 and R22-6 first: they are a line or two each, and they are what is left of a false "taken". Then R22-1 with R22-13, one change in `post_call.py`. Then R22-3 and R22-4 by the one rule, and R22-2. R22-7 last.
+
+### Review 22 resolution candidate (A + B1′)
+
+Implementation turn 1, 28 December 2026. Business 1 (B1), OpenAI GPT-6.3-Astra, Medium, Standard. Base `3c1e653`. Independent acceptance is outstanding. No live verification.
+
+The managed rehearsal and browser talk have a separate non-medical prompt. The invented parent has no medicine list. The service runs the conversation itself, so referral and ending instructions there cannot be enforced by our code. Browser talks remain off by default.
+
+On the phone the Sarvam boundary still supplies the questions, referral and final emergency response. Neither provider can save a new positive dose. A response closes only the agenda item, with no chart credit. A miss, refusal or later report takes priority. Silence and unasked items stay open. Older positives remain historical reports. No human dose confirmation exists.
+
+| Finding | Frequency × severity | Resolution and evidence |
+|---|---|---|
+| R22-1 | 6 × 3 | Rebuild medicine summaries from typed worries, meals and grades. The knee pain survives. |
+| R22-2 | 5 × 2 | A closed yes selects a neutral reply only. No repeat loop. |
+| R22-3 | 2 × 5 | A late greeting alone leaves the agenda open. |
+| R22-4 | 3 × 3 | A closing reply after the last question can end the call. The whole-call test uses “नहीं बस”. |
+| R22-5 | 1 × 8 | No synthesis event proves ingestion. A failed question stays open. |
+| R22-6 | 1 × 8 | The agenda identifies a question, without matching a spoken suffix. The harness uses Insulin and Lantus Insulin. |
+| R22-7 | 4 × 2 | Overlapping speech never confirms ingestion. No timing classifier remains. |
+| R22-13 | 2 × 4 | Filter all meal lists and descriptive fields before showing the note. |
+| Coverage or latest-call wording implies certainty | 6 × 3 | Pending coverage and an unknown headline for an unverified reply. |
+| A second model reverses the dose warning | 2 × 5 | Keep the warning outside translation and memory generation. Suppress dose quotes as evidence of unrelated facts. |
+
+The five lower-scored findings remain recorded above as #153–157. The 194 strict expected failures are unchanged.
+
+**Replacement evidence.** The old timeline controls “a question counts as heard once it is sent” and “words begun before a question answer it” retire with PlayedOut, HeardNothing and verified. Their replacements are the delayed-sound, failed-synthesis and overlapping-yes whole calls in `test_boundary_calls.py` and `voice-medicine-boundary`, plus mutations “a reply is lost before settlement” and “a response marks a dose taken”. The old positive-yes expectation becomes “a plain yes is unverified”. The reader and no-prescription controls now break the new settlement rules. The day and merge fixtures separately retain historical positive answers. The three-day regression in `test_doses.py` requires 2, 2, 2 questions.
+
+A full harness run still runs all voice legs. A named voice mutation runs its own leg in isolation. Each temporary checkout is released after its proof is copied to avoid exhausting disk space.

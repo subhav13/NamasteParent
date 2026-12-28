@@ -102,11 +102,11 @@ async def test_the_clock_of_the_call_is_applied_to_the_saved_note(
         ((("Calcium", "lunch", "forgot it"),), "missed", 0.0),
         (
             (("Calcium", "lunch", "forgot it"), ("Metformin", "dinner", "took it")),
-            "partial",
-            0.5,
+            "missed",
+            0.0,
         ),
         ((("Metformin", "dinner", "will take it later"),), "pending", None),
-        ((("Metformin", "dinner", "took it"),), "taken", 1.0),
+        ((("Metformin", "dinner", "took it"),), "unknown", None),
         ((("Metformin", "dinner", "refused it"),), "missed", 0.0),
         ((), "unknown", None),
     ],
@@ -114,7 +114,8 @@ async def test_the_clock_of_the_call_is_applied_to_the_saved_note(
 def test_a_forgotten_dose_is_drawn_not_left_blank(given, status, score):
     summary = "Asha was asked about the medicines."
     report = to_report(ExtractedReport(medicines=answers(*given), summary=summary))
-    assert [a.model_dump(exclude_none=True) for a in report.medicine_answers] == answers(*given)
+    assert [a.model_dump(exclude_none=True) for a in report.medicine_answers] == [
+        a | {"answer": "no answer"} if a["answer"] == "took it" else a for a in answers(*given)]
     assert (report.medicine_status, medication_score(report)) == (status, score)
 
 
@@ -140,12 +141,12 @@ def test_two_calls_keep_one_answer_for_each_dose():
     "morning,evening,status,score",
     [
         # Taken after all: the same dose, or a call that did not say which one it meant.
-        (("dinner", "forgot it"), ("dinner", "took it"), "taken", 1.0),
-        (("dinner", "forgot it"), ("not said", "took it"), "taken", 1.0),
+        (("dinner", "forgot it"), ("dinner", "took it"), "missed", 0.0),
+        (("dinner", "forgot it"), ("not said", "took it"), "missed", 0.0),
         (("not said", "took it"), ("dinner", "forgot it"), "missed", 0.0),
         # Two doses: taking one does not take back having forgotten the other.
-        (("breakfast", "forgot it"), ("dinner", "took it"), "partial", 0.5),
-        (("breakfast", "took it"), ("dinner", "forgot it"), "partial", 0.5),
+        (("breakfast", "forgot it"), ("dinner", "took it"), "missed", 0.0),
+        (("breakfast", "took it"), ("dinner", "forgot it"), "missed", 0.0),
     ],
 )
 def test_two_calls_agree_about_the_status_and_the_chart(morning, evening, status, score):

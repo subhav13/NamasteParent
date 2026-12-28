@@ -13,10 +13,13 @@ browser SDK, and tested against stand-ins.
 
 ## What it tests, and what it does not
 
-The agent's instructions are the ones a real call gets (`backend/app/voice/prompts.py`), for an invented parent,
-Kamala. `scripts/build_rehearsal.py --check`, run by `pytest`, fails when the committed files are no longer that.
+The agent uses a non-medical family check-in prompt for an invented parent,
+Kamala. It has no medication list and records no dose answers. It is instructed to refer medicine questions
+to a doctor or pharmacist and to stop the check-in after an emergency. These are prompt instructions only.
+Browser talks are off by default. This version has never been tried live.
+`scripts/build_rehearsal.py --check`, run by `pytest`, fails when the committed files are no longer that.
 
-Sarvam's platform runs the agent **without our check on each sentence**, and without our three call tools. So a
+Sarvam's platform runs the agent **without our check on each sentence**, and without our phone tools. So a
 rehearsal tests Asha's instructions, not the phone pipeline. A passing call on Voice Agents is not a passing
 phone call. Our check reads the same words afterwards, and only about medicines. Once one has come up, a call
 speaks nothing the model writes, so the page shows the fixed line a parent would hear instead. Until then it runs

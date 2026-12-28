@@ -18,12 +18,13 @@ from proof import leg
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--run", type=Path, required=True)
+parser.add_argument("--only", help="One isolated voice leg for a mutation test")
 args = parser.parse_args()
 
 isolate({"VOICE_PROVIDER": "sarvam", "SARVAM_API_KEY": "verify-sarvam-key"})
 
-from fakes import HOLD, FakeSarvam, FakeTransport, chosen, text_reply, tool_reply, until, yes_no  # noqa: E402
-from test_boundary_calls import FINE, SLEPT, WITH_DOSES, Call, to_the_first_question  # noqa: E402
+from fakes import REPLY_AUDIO, HOLD, FakeSarvam, FakeTransport, chosen, text_reply, tool_reply, until, yes_no  # noqa: E402
+from test_boundary_calls import MEDICINES, TWO_SECONDS, FINE, SLEPT, WITH_DOSES, Call, to_the_first_question  # noqa: E402
 from test_pipeline import CONTEXT, HEARD, LOUD, QUIET, REPLIES, Harness  # noqa: E402
 from test_spoken import SCRIPTS, scripts_used  # noqa: E402
 
@@ -286,7 +287,7 @@ async def call_plan_leg() -> None:
                 if schema is not summarize.ExtractedReport:
                     return schema(context="Asha spoke.")
                 return schema(medicines=[{"name": "Metformin", "dose": "dinner", "answer": "took it"}],
-                              summary="Asha says it is taken.")
+                              summary="Asha says it is taken.", breakfast_items=["poha", "Metformin tablet"])
 
             real = summarize.generate_json, memory_service.generate_json
             summarize.generate_json = memory_service.generate_json = claims
@@ -314,8 +315,10 @@ async def call_plan_leg() -> None:
                          ["no answer"])
             record.equal('nor with no prescription is a claim of "taken"',
                          (morning.get("medicine_status"), morning.get("medicines_taken")), ("unknown", []))
+            record.equal("no reader answer survives without a prescription", morning.get("medicine_answers"), [])
             told = (await database.get_call_log("claim-evening"))["summary"] or ""
             record.check("nor is the family told so in the summary", "taken" not in told, told)
+            record.equal("a tablet is not listed as breakfast", evening.get("breakfast_items"), ["poha"])
             note = (await database.get_call_log("now"))["extracted_data"] or {}
             rows = (await database.execute(
                 database.table("parent_daily_metrics").select("*").eq("parent_id", "morning"))).data
@@ -591,6 +594,10 @@ async def medicine_boundary_leg() -> None:
                 yield call
 
         try:
+            from app.services import rehearsal
+            instructions = rehearsal.instructions()
+            record.check("managed check-ins never ask about doses", "non-medical" in instructions
+                         and "medicines_to_ask_about" not in instructions and not rehearsal.medicines(), instructions)
             async with fresh() as call:
                 await call.turn("कल से Ecosprin चल रहा है", text_reply("वाह, अच्छा।"))
                 unspoken("a medicine known only by its name gets our line", call, "वाह")
@@ -641,17 +648,16 @@ async def medicine_boundary_leg() -> None:
                                         text_reply("क्या आपने BP की गोली ले ली?"))
                 record.check("the dose question is ours, not the model's",
                              call.questions()[0] in third and "BP" not in call.voiced(), third)
-                await call.turn("हाँ, अभी ले लेती हूँ", text_reply("बहुत अच्छा।"))
-                await call.played_out()
+                response = await call.turn("हाँ, अभी ले लेती हूँ", text_reply("बहुत अच्छा।"))
+                record.check("a future intention gets a referral", response.startswith(HINDI.ask_doctor), response)
                 record.equal('"yes, I will take it now" is not taken', call.taken(), [])
                 await call.turn("हाँ, ले ली")
-                await call.played_out()
-                record.check("a plain yes to our own question is taken", len(call.taken()) == 1, call.taken())
+                record.check("a plain yes is unverified", bool(call.session.talk.responded) and not call.taken(), call.taken())
             async with fresh(WITH_DOSES) as call:
                 said = await call.turn("अच्छा नमस्ते", text_reply("नमस्ते, अपना ध्यान रखिए।"))
                 record.check("a goodbye before the doses are asked is let go",
                              not any(question in call.voiced() for question in call.questions()), said)
-            # A yes counts only for a question that had been heard out when they began to answer.
+            # A delayed question must stay open. Speech is never proof of adherence.
             async with fresh(WITH_DOSES) as call:
                 await to_the_first_question(call)
                 first = call.session.talk.agenda[0].dose
@@ -659,14 +665,8 @@ async def medicine_boundary_leg() -> None:
                 await call.turn("हाँ")
                 await call.turn("हाँ जी")
                 server.tts_delay = 0.0
-                await call.played_out()
-                record.check("a yes to a question still to be heard is not taken", call.taken() == [first],
+                record.check("a yes to a question still to be heard is not taken", call.session.talk.responded == [first] and not call.taken(),
                              str(call.taken()))
-                question = str(call.session.talk.agenda[0].lines[0])
-                late = [(bounded.PLAYED, "पहला"), (bounded.BEGAN, ""), (bounded.PLAYED, question),
-                        (bounded.PARENT, "हाँ"), (bounded.PLAYED, "धन्यवाद")]
-                record.check("words begun before our question had been heard answer nothing",
-                             bounded.verified(late, call.session.talk.agenda, HINDI) == [], question)
             async with fresh() as call:
                 await call.turn(SLEPT)
                 await call.turn("आज सोमवार का व्रत रखती हूँ")
@@ -674,6 +674,8 @@ async def medicine_boundary_leg() -> None:
                              call.voiced())
                 await call.turn("पड़ोसन आई थीं")
                 said = await call.turn("बस आज इतना ही, नमस्ते।")
+                record.check("a greeting said back does not hang up on them", said != HINDI.goodbye, said)
+                said = await call.turn("अच्छा चलो, नमस्ते बेटा।", text_reply("ठीक है, अपना ध्यान रखिए, नमस्ते।"))
                 record.equal("a later turn that signs off ends the call", said, HINDI.goodbye)
             async with fresh() as call:
                 for heard in ("मैं टहलकर आई", "मच्छर बहुत थे", "पड़ोसन आई थीं", "बिजली चली गई थी",
@@ -681,6 +683,49 @@ async def medicine_boundary_leg() -> None:
                     await call.turn(heard, text_reply("जी, बताइए।"))
                 record.check("our questions running out does not hang up", HINDI.goodbye not in call.voiced(),
                              call.voiced())
+            async with fresh() as call:
+                for heard in ("मैं टहलकर आई", "मच्छर बहुत थे", "पड़ोसन आई थीं", "बिजली चली गई थी"):
+                    await call.turn(heard, text_reply("जी, बताइए।"))
+                said = await call.turn("बस इतना ही", text_reply("ठीक है, अपना ध्यान रखिए, नमस्ते।"))
+                record.equal("a goodbye of the model's ends a call with nothing left to ask", said,
+                             HINDI.goodbye)
+            async with fresh(WITH_DOSES) as call:  # over our second question
+                await to_the_first_question(call)
+                server.reply_audio = TWO_SECONDS
+                before = len(call.hers())
+                server.transcript, server.llm_replies = "हाँ", [text_reply("अच्छा।")]
+                await call.heard_her_out()
+                await call.harness.say()
+                await until(lambda: len(call.hers()) > before)
+                await until(lambda: not call.session.speech.stopped.is_set())
+                server.llm_replies = [text_reply("अच्छा।")]
+                await call.harness.say()
+                await until(lambda: len(call.hers()) > before + 1)
+                server.reply_audio = REPLY_AUDIO
+                record.check("a yes over our question never marks a dose taken",
+                             not call.taken() and not call.hers()[-1].endswith(call.questions()[1]), call.hers()[-1])
+            async with fresh(WITH_DOSES) as call:
+                await to_the_first_question(call)
+                first = call.session.talk.agenda[0].dose
+                server.tts_fails_on = "क्या आपने यह दवा ले ली है"  # the next question is put without sound
+                await call.turn("हाँ हाँ ले ली")
+                await call.heard_her_out()
+                server.tts_fails_on = ""
+                await call.turn("हाँ")
+                record.check("two yeses in a row are a yes", bounded.closed("हाँ हाँ ले ली", HINDI) == "yes", str(call.taken()))
+                record.check("a question that made no sound is not heard", call.session.talk.responded == [first] and not call.taken(),
+                             str(call.taken()))
+                record.check("a yes with a word of address is a yes",
+                             bounded.closed("हां बेटा, ले ली", HINDI) == "yes")
+            named = [{**MEDICINES[0], "title": title, "slots": ["after_breakfast"]}
+                     for title in ("Insulin", "Lantus Insulin")]
+            async with fresh({**WITH_DOSES, "reminders": named}) as call:
+                await to_the_first_question(call)
+                await call.turn("पता नहीं")
+                await call.turn("हाँ")
+                record.check("similar names cannot turn a yes into taken",
+                             {d.name for d in call.session.talk.responded} == {"Insulin", "Lantus Insulin"}
+                             and not call.taken(), str(call.session.talk.responded))
             async with fresh(WITH_DOSES) as call:
                 await to_the_first_question(call)
                 reported = tool_reply("report_emergency", {"reason": "chest pain"})
@@ -822,15 +867,24 @@ def provider_fallback() -> None:
 
 
 async def main() -> None:
-    await round_trip()
-    await model_timeout()
-    await ten_languages()
-    await medicine_reminders()
-    await call_plan_leg()
-    await spoken_guard_leg()
-    await medicine_boundary_leg()
-    await family_question_leg()
-    provider_fallback()
+    checks = {
+        "voice-round-trip": round_trip,
+        "voice-model-timeout-fallback": model_timeout,
+        "voice-ten-languages": ten_languages,
+        "voice-medicine-reminders": medicine_reminders,
+        "voice-call-plan": call_plan_leg,
+        "voice-spoken-guard": spoken_guard_leg,
+        "voice-medicine-boundary": medicine_boundary_leg,
+        "voice-family-question": family_question_leg,
+    }
+    if args.only == "voice-provider-fallback":
+        provider_fallback()
+    elif args.only:
+        await checks[args.only]()
+    else:
+        for check in checks.values():
+            await check()
+        provider_fallback()
 
 
 asyncio.run(main())

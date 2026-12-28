@@ -126,7 +126,7 @@ export function TalkToAsha() {
         Talk to Asha yourself
       </h2>
       <p className="text-sm text-slate-700">
-        You play Kamala, 68, an invented parent. Asha rings for her son Ravi, and asks about her tablet.
+        You play Kamala, 68, an invented parent. Asha rings for her son Ravi, to ask about her day. She has no medicine list.
       </p>
 
       {!talking && (

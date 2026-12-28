@@ -63,6 +63,7 @@ export function TalkOffer({ offered, choice, onChoice, onStart, again }: Props) 
         </Link>
       </p>
       <p className="text-xs text-slate-500">
+        This is a non-medical practice conversation. No medicine answers are recorded.
         Your browser will ask for the microphone. Your voice goes to Sarvam Voice Agents, which runs Asha without our
         sentence check; what was said is checked afterwards. The price is paid from this server&apos;s Sarvam credits.
       </p>

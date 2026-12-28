@@ -410,6 +410,22 @@ async def test_gemini_fallback_builds_with_the_same_tools_and_greets(monkeypatch
     await voice.greet()
     assert queued == ["LLMRunFrame"]
 
+    # Gemini emits its own sound. Its assistant transcript and tool cannot create agenda replies.
+    from app.schemas import HealthReport
+    from app.services import call_plan, summarize
+    from app.voice import bounded
+
+    session.add_line("Assistant", "Did you take your tablet?")
+    await session.on_user_text("Yes, I took it.")
+    session.accepted_metrics["meds"] = {"status": "confirmed"}
+    claim = HealthReport(medicines_taken=["Iron"], medicine_status="taken",
+                         medicine_answers=[{"name": "Iron", "dose": "breakfast", "answer": "took it"}])
+    note = call_plan.settle(summarize.apply_accepted_metrics(claim, session.accepted_metrics),
+                            bounded.local_now(CONTEXT), CONTEXT, responded=session.talk.responded)
+    assert not session.talk.responded
+    assert note.medicine_status == "unknown" and note.medicines_taken == []
+    assert all(a.answer != "took it" for a in note.medicine_answers)
+
 
 def test_openai_resources_are_imported_before_any_call():
     # conftest gives the child the same offline setup as this process.
