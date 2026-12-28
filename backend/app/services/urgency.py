@@ -105,6 +105,9 @@ class Member:
     noun: str
     frame: str
     tail: str
+    uncertain_owner: bool
+    finite_head: bool
+    missing_predicate: bool
 
     @property
     def end(self) -> int:
@@ -118,13 +121,20 @@ def _member(offset: int, text: str) -> Member:
         marker = None
     cut = marker.end() if marker else 0
     body = text[cut:].lstrip()
+    # Only material before the symptom can introduce its own finite clause.
+    # An auxiliary following a noun may instead belong to the entire list.
+    head = _RX["urgent"].search(body) or _RX["pain"].search(body)
+    prefix = body[:head.start()] if head else body
+    finite = bool(head and _RX["finiteHead"].search(prefix))
+    uncertain = bool(_RX["doubt"].search(prefix))
+    missing = bool(head and _RX["subject"].match(prefix) and not finite and not _RX["finite"].match(head[0]))
     frame = _RX["reportFrame"].search(body)
     # A leading verb governs an object, not a preceding list.
     if frame and (not frame.start() or _RX["independent"].match(body)):
         frame = None
     return Member(offset + len(text) - len(body), body, marker[0] if marker else "",
                   (body[:frame.start()] if frame else body).rstrip(),
-                  frame[0] if frame else "", body[frame.end():] if frame else "")
+                  frame[0] if frame else "", body[frame.end():] if frame else "", uncertain, finite, missing)
 
 
 def _resolve(group: list[Member], index: int, hit: regex.Match, urgent: bool) -> Evidence:
@@ -159,11 +169,14 @@ def _resolve(group: list[Member], index: int, hit: regex.Match, urgent: bool) ->
     report = Polarity.NO if negative_frame or (active and not independent) else (
         Polarity.YES if last.frame else Polarity.NONE)
     negative = direct or (bool(first.owner) and not active and not independent)
-    doubt = bool(_RX["uncertain"].search(before)
+    doubt = bool(first.uncertain_owner or _RX["uncertain"].search(before)
                  or _RX["doubt"].search(" ".join((after, last.frame, last.tail))))
     outside = (len(group) > _LIMIT["members"] or last.end - first.start > _LIMIT["subject"]
                or len(last.tail) > _LIMIT["tail"])
-    incomplete = bool((complement and not state) or (index and first.owner and after and not independent)
+    # A reported symptom can itself be the complement of a finite clause.
+    inside_complement = member is last and hit.start() >= len(last.noun) + len(last.frame)
+    incomplete = bool((complement and not state and not inside_complement) or (index and member.missing_predicate)
+                      or (index and first.owner and after and not independent)
                       or (change and _RX["negation"].search(after)))
     facts = {
         "doubt": doubt, "outsideBounds": outside, "negativeReport": report == Polarity.NO,
@@ -171,7 +184,9 @@ def _resolve(group: list[Member], index: int, hit: regex.Match, urgent: bool) ->
         "positive": independent or bool(last.frame) or not first.owner, "unresolved": True,
     }
     assertion = next(Assertion(value) for key, value in _SPEC["decisions"] if facts[key])
-    role = Role.EVENT if independent or event or change else Role.OBJECT if obj else Role.SHARED
+    role = Role.OBJECT if obj else Role.SHARED
+    if independent or event or change or member.finite_head:
+        role = Role.EVENT
     if _RX["independent"].match(before):
         role = Role.OBJECT
     polarity = Polarity.NO if negative else Polarity.YES if not active or independent else Polarity.NONE
@@ -182,7 +197,7 @@ def _resolve(group: list[Member], index: int, hit: regex.Match, urgent: bool) ->
 
 def _new_event(member: Member) -> bool:
     """A finite event cannot share the preceding noun group's report."""
-    if _RX["independent"].match(member.text):
+    if member.finite_head or _RX["independent"].match(member.text):
         return True
     hit = _RX["urgent"].search(member.noun)
     if not hit:
@@ -195,10 +210,20 @@ def _new_event(member: Member) -> bool:
 
 def _groups(clause: str, offset: int):
     group: list[Member] = []
+    end = 0
     for pos, text in _parts(clause, "coordination"):
         member = _member(offset + pos, text)
-        if group and (member.owner or group[-1].frame or not _noun(group[-1].noun)
-                      or _new_event(member)):
+        # A predicate offered as an alternative under the same uncertain
+        # subject is not an independently asserted event.
+        alternative = (_RX["alternative"].search(clause[end:pos])
+                       and not _RX["subject"].match(member.text))
+        end = pos + len(text)
+        # Alternatives share the governing uncertainty, even when its
+        # introductory clause is longer than a bare noun. A finite clause
+        # starts a new group before any polarity is propagated.
+        if group and (member.owner or group[-1].frame
+                      or (_new_event(member) and not (alternative and group[0].uncertain_owner))
+                      or (not group[0].uncertain_owner and not _noun(group[-1].noun))):
             yield group
             group = []
         group.append(member)

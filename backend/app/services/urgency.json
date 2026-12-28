@@ -55,5 +55,8 @@
   ],
   "excludedHead": "^(?:appetite|relief)\\b",
   "finite": "^(?:could|can|not|n't|unable|wants?\\b)",
-  "subjectVerb": "\\b(?:had|has|reported|reports|developed)\\s+"
+  "subjectVerb": "\\b(?:had|has|reported|reports|developed)\\s+",
+  "finiteHead": "\\b(?:am|is|are|was|were|became|had|has|have|did|reports|reported|developed)\\b",
+  "subject": "^(?:she|he|they|i|we|you)\\b",
+  "alternative": "\\b(?:or|nor)\\s+$"
 }

@@ -437,7 +437,10 @@ type Evidence = {
   assertion: Assertion;
   urgentCandidate: boolean;
 };
-type Member = { start: number; text: string; owner: string; noun: string; frame: string; tail: string };
+type Member = {
+  start: number; text: string; owner: string; noun: string; frame: string; tail: string;
+  uncertainOwner: boolean; finiteHead: boolean; missingPredicate: boolean;
+};
 type Pattern = Exclude<keyof typeof spec, "bounds" | "decisions">;
 const rx = Object.fromEntries(Object.entries(urgencyRules)
   .filter(([, value]) => typeof value === "string")
@@ -464,9 +467,17 @@ function readMember(offset: number, text: string): Member {
   if (marker && (rx.urgent.test(text.slice(0, marker.index)) || rx.pain.test(text.slice(0, marker.index))
     || rx.excludedHead.test(text.slice(marker.index + marker[0].length)))) marker = null;
   const body = text.slice(marker ? marker.index + marker[0].length : 0).trimStart();
+  // A leading finite predicate owns this member. A trailing auxiliary
+  // can still be part of a passive report shared by the whole list.
+  const head = rx.urgent.exec(body) ?? rx.pain.exec(body);
+  const prefix = head ? body.slice(0, head.index) : body;
+  const finiteHead = !!head && rx.finiteHead.test(prefix);
+  const uncertainOwner = rx.doubt.test(prefix);
+  const missingPredicate = !!head && rx.subject.test(prefix) && !finiteHead && !rx.finite.test(head[0]);
   const match = rx.reportFrame.exec(body);
   const frame = match?.index && !rx.independent.test(body) ? match : null;
   return {
+    finiteHead, uncertainOwner, missingPredicate,
     start: offset + text.length - body.length, text: body, owner: marker?.[0] ?? "",
     noun: (frame ? body.slice(0, frame.index) : body).trimEnd(),
     frame: frame?.[0] ?? "", tail: frame ? body.slice(frame.index + frame[0].length) : "",
@@ -474,7 +485,7 @@ function readMember(offset: number, text: string): Member {
 }
 
 function newEvent(member: Member): boolean {
-  if (rx.independent.test(member.text)) return true;
+  if (member.finiteHead || rx.independent.test(member.text)) return true;
   const hit = rx.urgent.exec(member.noun);
   if (!hit) return false;
   const after = member.noun.slice(hit.index + hit[0].length).trim().split(/\s+/);
@@ -484,10 +495,15 @@ function newEvent(member: Member): boolean {
 
 function* groups(clause: string, offset: number) {
   let group: Member[] = [];
+  let end = 0;
   for (const [pos, text] of parts(clause, rx.coordination)) {
     const member = readMember(offset + pos, text);
+    const alternative = rx.alternative.test(clause.slice(end, pos)) && !rx.subject.test(member.text);
+    end = pos + text.length;
     const previous = group.at(-1);
-    if (previous && (member.owner || previous.frame || !noun(previous.noun) || newEvent(member))) {
+    if (previous && (member.owner || previous.frame
+      || (newEvent(member) && !(alternative && group[0].uncertainOwner))
+      || (!group[0].uncertainOwner && !noun(previous.noun)))) {
       yield group;
       group = [];
     }
@@ -527,10 +543,12 @@ function resolve(group: Member[], index: number, hit: RegExpExecArray, urgentCan
   }
   const reportPolarity = negativeFrame || (active && !independent) ? "negative" : last.frame ? "affirmative" : "unspecified";
   const negative = rx.denied.test(before) || (!!first.owner && !active && !independent);
-  const doubt = rx.uncertain.test(before) || rx.doubt.test([after, last.frame, last.tail].join(" "));
+  const doubt = first.uncertainOwner || rx.uncertain.test(before) || rx.doubt.test([after, last.frame, last.tail].join(" "));
   const outsideBounds = group.length > spec.bounds.members || last.start + last.noun.length - first.start > spec.bounds.subject
     || last.tail.length > spec.bounds.tail;
-  const incomplete = !!((complement && !state) || (index && first.owner && after && !independent)
+  const insideComplement = member === last && hit.index >= last.noun.length + last.frame.length;
+  const incomplete = !!((complement && !state && !insideComplement) || (index && member.missingPredicate)
+    || (index && first.owner && after && !independent)
     || (change && rx.negation.test(after)));
   const facts: Record<string, boolean> = {
     doubt, outsideBounds, negativeReport: reportPolarity === "negative",
@@ -539,7 +557,7 @@ function resolve(group: Member[], index: number, hit: RegExpExecArray, urgentCan
   };
   const assertion = spec.decisions.find(([key]) => facts[key])![1] as Assertion;
   const role = rx.independent.test(before) ? "object"
-    : independent || event || change ? "event" : object ? "object" : "shared";
+    : independent || event || change || member.finiteHead ? "event" : object ? "object" : "shared";
   return {
     span, subject, role: assertion === "UNKNOWN" || assertion === "UNCERTAIN" ? "unresolved" : role,
     subjectPolarity: negative ? "negative" : !active || independent ? "affirmative" : "unspecified",
