@@ -439,7 +439,7 @@ type Evidence = {
 };
 type Member = {
   start: number; text: string; owner: string; noun: string; frame: string; tail: string;
-  uncertainOwner: boolean; finiteHead: boolean; missingPredicate: boolean;
+  uncertainOwner: boolean; finiteHead: boolean; missingPredicate: boolean; question: boolean;
 };
 type Pattern = Exclude<keyof typeof spec, "bounds" | "decisions">;
 const rx = Object.fromEntries(Object.entries(urgencyRules)
@@ -464,6 +464,13 @@ function noun(words: string): boolean {
 
 function readMember(offset: number, text: string): Member {
   let marker = rx.owner.exec(text);
+  // Only negate the objects of a locally negated possession predicate.
+  for (const verb of text.matchAll(new RegExp(rx.possession, "gi"))) {
+    if (rx.negator.test(text.slice(0, verb.index))) {
+      if (!marker || verb.index < marker.index) marker = verb;
+      break;
+    }
+  }
   if (marker && (rx.urgent.test(text.slice(0, marker.index)) || rx.pain.test(text.slice(0, marker.index))
     || rx.excludedHead.test(text.slice(marker.index + marker[0].length)))) marker = null;
   const body = text.slice(marker ? marker.index + marker[0].length : 0).trimStart();
@@ -472,12 +479,13 @@ function readMember(offset: number, text: string): Member {
   const head = rx.urgent.exec(body) ?? rx.pain.exec(body);
   const prefix = head ? body.slice(0, head.index) : body;
   const finiteHead = !!head && rx.finiteHead.test(prefix);
-  const uncertainOwner = rx.doubt.test(prefix);
+  const question = rx.question.test(text.slice(0, text.length - body.length + prefix.length));
+  const uncertainOwner = question || rx.doubt.test(prefix);
   const missingPredicate = !!head && rx.subject.test(prefix) && !finiteHead && !rx.finite.test(head[0]);
   const match = rx.reportFrame.exec(body);
   const frame = match?.index && !rx.independent.test(body) ? match : null;
   return {
-    finiteHead, uncertainOwner, missingPredicate,
+    finiteHead, uncertainOwner, missingPredicate, question,
     start: offset + text.length - body.length, text: body, owner: marker?.[0] ?? "",
     noun: (frame ? body.slice(0, frame.index) : body).trimEnd(),
     frame: frame?.[0] ?? "", tail: frame ? body.slice(frame.index + frame[0].length) : "",
@@ -498,7 +506,13 @@ function* groups(clause: string, offset: number) {
   let end = 0;
   for (const [pos, text] of parts(clause, rx.coordination)) {
     const member = readMember(offset + pos, text);
-    const alternative = rx.alternative.test(clause.slice(end, pos)) && !rx.subject.test(member.text);
+    const choice = rx.alternative.test(clause.slice(end, pos));
+    const alternative = choice && !rx.subject.test(member.text);
+    if (group[0]?.question && choice && (!alternative || member.owner || group.at(-1)?.frame)) {
+      // The predicate can have its own subject inside a shared question.
+      member.uncertainOwner = true;
+      member.question = true;
+    }
     end = pos + text.length;
     const previous = group.at(-1);
     if (previous && (member.owner || previous.frame
@@ -526,7 +540,7 @@ function resolve(group: Member[], index: number, hit: RegExpExecArray, urgentCan
   const change = rx.change.test(predicate);
   const event = rx.event.test(member.text.slice(hit.index)) || (urgentCandidate && rx.finite.test(hit[0]));
   const active = rx.activeDenial.test(first.owner);
-  const object = active || rx.objectDenial.test(first.owner);
+  const object = active || rx.objectDenial.test(first.owner) || rx.possession.test(first.owner);
   const complement = rx.complement.exec(last.tail);
   const state = !!complement && rx.change.test(complement[1]);
   const negativeFrame = rx.negation.test(last.frame);
@@ -547,7 +561,9 @@ function resolve(group: Member[], index: number, hit: RegExpExecArray, urgentCan
   const outsideBounds = group.length > spec.bounds.members || last.start + last.noun.length - first.start > spec.bounds.subject
     || last.tail.length > spec.bounds.tail;
   const insideComplement = member === last && hit.index >= last.noun.length + last.frame.length;
-  const incomplete = !!((complement && !state && !insideComplement) || (index && member.missingPredicate)
+  const unresolvedNegation = member.finiteHead && !rx.denied.test(before) && !negativeFrame && rx.negation.test(before);
+  const incomplete = !!(unresolvedNegation || (complement && !state && !insideComplement)
+    || (index && member.missingPredicate)
     || (index && first.owner && after && !independent)
     || (change && rx.negation.test(after)));
   const facts: Record<string, boolean> = {

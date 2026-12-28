@@ -1,7 +1,7 @@
 """Bounded English note evidence. Keep the dashboard resolver in behavioral parity."""
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import IntEnum, StrEnum
 from pathlib import Path
 
@@ -108,6 +108,7 @@ class Member:
     uncertain_owner: bool
     finite_head: bool
     missing_predicate: bool
+    question: bool
 
     @property
     def end(self) -> int:
@@ -115,7 +116,14 @@ class Member:
 
 
 def _member(offset: int, text: str) -> Member:
+    # Bind negation to a possession predicate before sharing its objects.
+    # A negative word inside an emergency expression belongs to the head.
     marker = _RX["owner"].search(text)
+    for verb in _RX["possession"].finditer(text):
+        if _RX["negator"].search(text[:verb.start()]):
+            if not marker or verb.start() < marker.start():
+                marker = verb
+            break
     if marker and (_RX["urgent"].search(text[:marker.start()]) or _RX["pain"].search(text[:marker.start()])
                    or _RX["excludedHead"].match(text[marker.end():])):
         marker = None
@@ -126,7 +134,8 @@ def _member(offset: int, text: str) -> Member:
     head = _RX["urgent"].search(body) or _RX["pain"].search(body)
     prefix = body[:head.start()] if head else body
     finite = bool(head and _RX["finiteHead"].search(prefix))
-    uncertain = bool(_RX["doubt"].search(prefix))
+    question = bool(_RX["question"].search(text[:len(text) - len(body) + len(prefix)]))
+    uncertain = question or bool(_RX["doubt"].search(prefix))
     missing = bool(head and _RX["subject"].match(prefix) and not finite and not _RX["finite"].match(head[0]))
     frame = _RX["reportFrame"].search(body)
     # A leading verb governs an object, not a preceding list.
@@ -134,7 +143,7 @@ def _member(offset: int, text: str) -> Member:
         frame = None
     return Member(offset + len(text) - len(body), body, marker[0] if marker else "",
                   (body[:frame.start()] if frame else body).rstrip(),
-                  frame[0] if frame else "", body[frame.end():] if frame else "", uncertain, finite, missing)
+                  frame[0] if frame else "", body[frame.end():] if frame else "", uncertain, finite, missing, question)
 
 
 def _resolve(group: list[Member], index: int, hit: regex.Match, urgent: bool) -> Evidence:
@@ -152,7 +161,7 @@ def _resolve(group: list[Member], index: int, hit: regex.Match, urgent: bool) ->
     change = bool(_RX["change"].match(predicate))
     event = bool(_RX["event"].match(member.text[hit.start():]) or (urgent and _RX["finite"].match(hit[0])))
     active = bool(_RX["activeDenial"].match(first.owner))
-    obj = active or bool(_RX["objectDenial"].match(first.owner))
+    obj = active or bool(_RX["objectDenial"].match(first.owner) or _RX["possession"].match(first.owner))
     complement = _RX["complement"].match(last.tail)
     state = bool(complement and _RX["change"].match(complement[1]))
     negative_frame = bool(_RX["negation"].search(last.frame))
@@ -175,7 +184,10 @@ def _resolve(group: list[Member], index: int, hit: regex.Match, urgent: bool) ->
                or len(last.tail) > _LIMIT["tail"])
     # A reported symptom can itself be the complement of a finite clause.
     inside_complement = member is last and hit.start() >= len(last.noun) + len(last.frame)
-    incomplete = bool((complement and not state and not inside_complement) or (index and member.missing_predicate)
+    unresolved_negation = (member.finite_head and not direct and not negative_frame
+                           and _RX["negation"].search(before))
+    incomplete = bool(unresolved_negation or (complement and not state and not inside_complement)
+                      or (index and member.missing_predicate)
                       or (index and first.owner and after and not independent)
                       or (change and _RX["negation"].search(after)))
     facts = {
@@ -215,8 +227,12 @@ def _groups(clause: str, offset: int):
         member = _member(offset + pos, text)
         # A predicate offered as an alternative under the same uncertain
         # subject is not an independently asserted event.
-        alternative = (_RX["alternative"].search(clause[end:pos])
-                       and not _RX["subject"].match(member.text))
+        choice = _RX["alternative"].search(clause[end:pos])
+        alternative = choice and not _RX["subject"].match(member.text)
+        if group and group[0].question and choice and (not alternative or member.owner or group[-1].frame):
+            # A new subject may own its predicate without escaping the
+            # outer question. Keep local polarity and inherit only doubt.
+            member = replace(member, uncertain_owner=True, question=True)
         end = pos + len(text)
         # Alternatives share the governing uncertainty, even when its
         # introductory clause is longer than a bare noun. A finite clause

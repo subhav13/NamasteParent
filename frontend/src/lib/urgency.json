@@ -13,7 +13,7 @@
   "activeDenial": "(?:\\b(?:not|never)|n't)\\s+(?:report|mention|note)(?:\\s+any)?\\s+",
   "owner": "\\b(?:no|without|den(?:y|ies|ied))\\s+|(?:\\b(?:not|never)|n't)\\s+(?:report|mention|note)(?:\\s+any)?\\s+",
   "objectDenial": "^den(?:y|ies|ied)\\b",
-  "negation": "\\b(?:not|never)\\b",
+  "negation": "(?:\\b(?:not|never)|n't)\\b",
   "doubt": "\\b(?:unclear|uncertain|unsure|unknown|possibly|perhaps|maybe|might|possible)\\b",
   "pain": "\\b(?:pain|pains|painful|hurts?|hurting|ache[sd]?|aching|dizzy|dizziness|fell)\\b",
   "modifier": "^(?:severe|ongoing|worsening|continuing|persistent)$",
@@ -56,7 +56,10 @@
   "excludedHead": "^(?:appetite|relief)\\b",
   "finite": "^(?:could|can|not|n't|unable|wants?\\b)",
   "subjectVerb": "\\b(?:had|has|reported|reports|developed)\\s+",
-  "finiteHead": "\\b(?:am|is|are|was|were|became|had|has|have|did|reports|reported|developed)\\b",
+  "finiteHead": "\\b(?:am|is|are|was|were|became|had|has|have|do|does|did|reports|reported|developed)(?:n't)?\\b",
   "subject": "^(?:she|he|they|i|we|you)\\b",
-  "alternative": "\\b(?:or|nor)\\s+$"
+  "alternative": "\\b(?:or|nor)\\s+$",
+  "possession": "\\b(?:have|had)\\s+",
+  "negator": "(?:\\b(?:not|never)|n't)\\s+$",
+  "question": "\\bwhether\\b"
 }
