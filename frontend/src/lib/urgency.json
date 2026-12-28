@@ -61,5 +61,7 @@
   "alternative": "\\b(?:or|nor)\\s+$",
   "possession": "\\b(?:have|had)\\s+",
   "negator": "(?:\\b(?:not|never)|n't)\\s+$",
-  "question": "\\bwhether\\b"
+  "question": "\\bwhether\\b",
+  "subordinator": "^(?:because|although|though|whereas|while|since)$",
+  "finiteChange": "^(?:[a-z]+(?:ed|s)|began)$"
 }

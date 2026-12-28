@@ -223,26 +223,50 @@ def _new_event(member: Member) -> bool:
                 or _RX["change"].match(predicate))
 
 
+def _nominal_clause(member: Member) -> Member:
+    """A noun can own a finite predicate. A fragment cannot assert an event."""
+    if member.owner or member.frame or member.finite_head or _RX["subject"].match(member.text):
+        return member
+    hit = _RX["urgent"].search(member.noun) or _RX["pain"].search(member.noun)
+    if not hit or _RX["event"].match(hit[0]) or _RX["finite"].match(hit[0]):
+        return member
+    subject = member.noun[:hit.end()]
+    tail = member.noun[hit.end():].strip()
+    words = tail.split()
+    predicate = next((w for w in words if not _RX["auxiliary"].match(w)), "")
+    finite = bool(_RX["finiteChange"].match(predicate) or (words and _RX["finiteHead"].fullmatch(words[0])))
+    if _noun(subject) and finite and _RX["change"].match(predicate) and not _RX["negation"].search(tail):
+        return member
+    return replace(member, uncertain_owner=True)
+
+
 def _members(clause: str, offset: int):
-    """End a possession object at a new subject within the same conjunct."""
+    """Bound each possession object before resolving a subordinate predicate."""
     for pos, text in _parts(clause, "coordination"):
         start = 0
         if _RX["possession"].search(text):
-            # Scan token boundaries once. Resolve each predicate in its own
-            # original span, including any doubt before its negative marker.
             object_start = None
             for token in regex.finditer(r"\S+", text):
                 at = token.start()
                 if _RX["possession"].match(text, at):
                     object_start = token.end()
-                if object_start is None or not _RX["subject"].match(token[0]):
+                if _RX["subordinator"].fullmatch(token[0]) and (start or object_start is not None):
+                    if not text[max(start, object_start or 0):at].strip():
+                        continue
+                    following = token.end()
+                    while following < len(text) and text[following].isspace():
+                        following += 1
+                elif (object_start is not None and _RX["subject"].match(token[0])
+                      and text[object_start:at].strip()):
+                    following = at
+                else:
                     continue
-                if not text[object_start:at].strip():
-                    continue
-                yield pos + start, _member(offset + pos + start, text[start:at].rstrip()), start > 0
-                start = at
+                part = _member(offset + pos + start, text[start:at].rstrip())
+                yield pos + start, _nominal_clause(part) if start else part, start > 0
+                start = following
                 object_start = None
-        yield pos + start, _member(offset + pos + start, text[start:]), start > 0
+        part = _member(offset + pos + start, text[start:])
+        yield pos + start, _nominal_clause(part) if start else part, start > 0
 
 
 def _groups(clause: str, offset: int):

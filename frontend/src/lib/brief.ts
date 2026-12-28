@@ -503,7 +503,21 @@ function newEvent(member: Member): boolean {
   return rx.event.test(member.noun.slice(hit.index)) || rx.finite.test(hit[0]) || rx.change.test(predicate);
 }
 
-// A possession object ends at a new subject, even within one conjunct.
+// A noun can own a finite predicate. A fragment cannot assert an event.
+function nominalClause(member: Member): Member {
+  if (member.owner || member.frame || member.finiteHead || rx.subject.test(member.text)) return member;
+  const hit = rx.urgent.exec(member.noun) ?? rx.pain.exec(member.noun);
+  if (!hit || rx.event.test(hit[0]) || rx.finite.test(hit[0])) return member;
+  const end = hit.index + hit[0].length;
+  const subject = member.noun.slice(0, end);
+  const tail = member.noun.slice(end).trim();
+  const words = tail.split(/\s+/);
+  const predicate = words.find(word => !rx.auxiliary.test(word)) ?? "";
+  const finite = rx.finiteChange.test(predicate) || rx.finiteHead.exec(words[0])?.[0] === words[0];
+  if (noun(subject) && finite && rx.change.test(predicate) && !rx.negation.test(tail)) return member;
+  return { ...member, uncertainOwner: true };
+}
+
 function* members(clause: string, offset: number) {
   for (const [pos, text] of parts(clause, rx.coordination)) {
     let start = 0;
@@ -514,14 +528,20 @@ function* members(clause: string, offset: number) {
         const at = token.index;
         possession.lastIndex = at;
         if (possession.test(text)) objectStart = at + token[0].length;
-        if (objectStart === undefined || !rx.subject.test(token[0])) continue;
-        if (!text.slice(objectStart, at).trim()) continue;
-        yield { pos: pos + start, member: readMember(offset + pos + start, text.slice(start, at).trimEnd()), nested: start > 0 };
-        start = at;
+        let following = at;
+        if (rx.subordinator.test(token[0]) && (start || objectStart !== undefined)) {
+          if (!text.slice(objectStart ?? start, at).trim()) continue;
+          following += token[0].length;
+          while (following < text.length && /\s/.test(text[following])) following++;
+        } else if (objectStart === undefined || !rx.subject.test(token[0]) || !text.slice(objectStart, at).trim()) continue;
+        const part = readMember(offset + pos + start, text.slice(start, at).trimEnd());
+        yield { pos: pos + start, member: start ? nominalClause(part) : part, nested: start > 0 };
+        start = following;
         objectStart = undefined;
       }
     }
-    yield { pos: pos + start, member: readMember(offset + pos + start, text.slice(start)), nested: start > 0 };
+    const part = readMember(offset + pos + start, text.slice(start));
+    yield { pos: pos + start, member: start ? nominalClause(part) : part, nested: start > 0 };
   }
 }
 
