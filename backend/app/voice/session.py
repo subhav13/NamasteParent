@@ -161,7 +161,7 @@ class BotSpeechTap(FrameProcessor):
             if self._question == talk.pending and any(frame.audio):
                 talk.audible = next((i.dose for i in talk.agenda or ()
                                      if i.key == talk.pending and i.key != talk.failed_question), None)
-            self._question = None
+                self._question = None
         elif isinstance(frame, BotStoppedSpeakingFrame):
             self._speech.mark_stopped()
         await self.push_frame(frame, direction)

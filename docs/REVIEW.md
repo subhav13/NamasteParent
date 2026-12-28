@@ -4084,3 +4084,17 @@ The first correction at `a1df027` failed the recorded Odia trace by asking anoth
 The wider replay on `ba2155d` also requires the parent’s own explicit departure before a closing greeting to end the call in Hindi and Tamil (3 × 3 = 9). The offline export must not mark an English fallback as a translated note (5 × 3 = 15). Its test now checks for the protected English note, retained knee pain and an empty translation map. Ordinary translations remain covered by the translation suite. The superseded mutation run was stopped.
 
 Verification is offline. No live Voice Agents or telephone result is claimed. The 630 unsafe rows and 194 strict expected failures remain in scope.
+
+## Review 24 corrections
+
+The reviewer stopped at the change from `ba2155d` to `92d51d1`. The findings below were reproduced locally on the latter revision. Its mutation run was stopped. No acceptance carries over.
+
+| Finding | Likelihood × severity | Resolution |
+|---|---:|---|
+| R24-1 | 2 × 9 = 18 | Before replacing narrative, preserve a summary-only warning if the reader omitted it from concerns. Record the need for follow-up without copying a dose claim. |
+| R24-2 | 5 × 5 = 25 | Separate a withheld concern from an urgent signal. Unknown wording requests human review without the emergency card. Low coverage no longer masks a known concern. The English urgency check is limited and can misclassify wording. |
+| R24-3 | 3 × 4 = 12 | Keep the playback marker through silent chunks. A whole call and a mutation check two spoken questions with leading silence. |
+| R24-4 | 2 × 7 = 14 | Keep the protective speech boundary terminal. Only an explicit emergency tool report sets the report flag. Speech alone records a precaution, without asserting an emergency. |
+| R24-5 | 4 × 3 = 12 | An ordinary use of “took” no longer triggers medicine handling by itself. Medicine notes still use constrained facts. |
+| R24-6 | 2 × 4 = 8 | Qualify a historical partial report directly in the medicine line of the shared note, even alongside another reason. |
+| R24-7 | 4 × 1 = 4 | Filed as #160. Translation polling is unchanged. |

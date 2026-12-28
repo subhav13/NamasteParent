@@ -597,3 +597,9 @@ it("keeps a protected concern urgent even when its original wording is withheld"
     assert.ok(card.reasons.some(({ kind }) => kind === "urgent"));
   }
 });
+
+it("asks about a withheld concern without giving emergency instructions", () => {
+  const card = brief(input([call(0, { concerns: ["Please check a reported concern with your parent"] })]));
+  assert.ok(card.reasons.length);
+  assert.ok(card.reasons.every(({ kind }) => kind !== "urgent"));
+});

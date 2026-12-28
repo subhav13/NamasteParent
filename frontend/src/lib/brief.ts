@@ -751,7 +751,9 @@ export function medicineSummary(week: DayView[]): string {
   const also = unsure ? ` Not known on ${unsure === 1 ? "one day" : `${unsure} days`}.` : "";
   if (!asked.length) return unsure ? also.trim() : "Not asked about medicines on any of these days.";
   if (asked.length === 1) {
-    return `${taken ? "Reported taken (unverified)" : "Not fully taken"} on the one day ${unsure ? "we know of" : "we asked"}.${also}`;
+    const partial = asked[0].medicines.text === MEDICINE_CELLS.partial.text;
+    const report = taken ? "Reported taken (unverified)" : partial ? "Reported partly taken (unverified)" : "Not fully taken";
+    return `${report} on the one day ${unsure ? "we know of" : "we asked"}.${also}`;
   }
   return `Reported taken (unverified) on ${taken} of the ${asked.length} days ${unsure ? "we know of" : "we asked"}.${also}`;
 }

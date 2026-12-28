@@ -1,6 +1,7 @@
 """What happens once a voice session ends."""
 
 import asyncio
+import re
 from collections.abc import Collection
 
 from app import database
@@ -21,7 +22,7 @@ from app.services.call_manager import (
 from app.services.memory_service import condense_memory
 from app.services.metrics_service import process_call_report, vitality_score
 from app.services.recording_service import delete_recording
-from app.services.summarize import apply_accepted_metrics, summarize_transcript
+from app.services.summarize import apply_accepted_metrics, mentions_pain, summarize_transcript
 from app.utils.scheduling import parse_iso, to_local, utc_now
 from app.voice.heuristics import has_recording_refusal, is_carrier_recording
 
@@ -141,7 +142,7 @@ _DESCRIPTIVE = ("mood", "sleep", "hydration_activity", "fluid_intake_mentioned",
 # Only whole facts in this vocabulary may be copied from a medicine note. Other
 # concerns retain their own follow-up signal without guessing what was reported.
 _CONCERNS = {
-    "knee pain", "left knee pain", "right knee pain", "difficulty climbing stairs",
+    "knee pain", "mild knee pain", "left knee pain", "right knee pain", "difficulty climbing stairs",
     "difficulty walking", "back pain", "fever", "headache", "weakness", "fatigue",
     "chest pain", "severe dizziness", "dizziness", "fall", "trouble breathing",
     "low blood sugar", "knee pain since morning", "knee pain since yesterday",
@@ -155,8 +156,28 @@ _DESCRIPTIONS = set(_GRADE_WORDS.values()) | {
 }
 
 
+# Separate the need for review from the evidence for urgency. Only the latter
+# may trigger the emergency card. Do not try to reconstruct a diagnosis.
+_URGENT = re.compile(
+    r"\b(?:chest pain|severe dizziness|low blood sugar|trouble breathing|(?:fell|fall(?:ing)?)(?! asleep))\b",
+    re.I,
+)
+
+
+def urgent_signal(text: str) -> bool:
+    return any(not re.search(r"\b(?:no|without|denies|not)\s+$", text[:m.start()], re.I)
+               for m in _URGENT.finditer(text))
+
+
 def safe_concerns(entries: list[str]) -> list[str]:
-    return [entry if entry.casefold() in _CONCERNS else call_notes.FOLLOW_UP for entry in entries]
+    result = []
+    for entry in entries:
+        fact = entry.strip().rstrip(".")
+        if fact.casefold() in _CONCERNS:
+            result.append(fact)
+        else:
+            result.append(call_notes.URGENT if urgent_signal(entry) else call_notes.FOLLOW_UP)
+    return result
 
 
 def _from_the_fields(report: HealthReport, name: str) -> str:
@@ -178,14 +199,14 @@ def _from_the_fields(report: HealthReport, name: str) -> str:
 
 
 def _medicines_left_out(
-    report: HealthReport, parent: dict, *, medical: bool = False, emergency: bool = False
+    report: HealthReport, parent: dict, *, medical: bool = False, alert: str = ""
 ) -> HealthReport:
     """Keep typed facts and replace free narrative wherever medicines could be inferred."""
     confirmed = parent.get("reminders") or []
     names = [r["title"] for r in confirmed if r.get("kind") == "medicine"]
 
     if not (
-        emergency or medical or names or call_plan.takes_medicines(parent) or report.medicine_answers
+        alert or medical or names or call_plan.takes_medicines(parent) or report.medicine_answers
         or report.medicine_status != "unknown"
         or call_notes.medicine_text(" ".join(map(str, report.model_dump().values())), names)
     ):
@@ -203,8 +224,15 @@ def _medicines_left_out(
         field: HealthReport.model_fields[field].default
         for field in _DESCRIPTIVE if (getattr(report, field) or "").casefold() not in _DESCRIPTIONS
     }
-    if emergency:
-        changes["concerns"].insert(0, call_notes.EMERGENCY)
+    represented = changes["concerns"] + changes["mobility_issues"]
+    if urgent_signal(report.summary) and not any(
+        text == call_notes.URGENT or urgent_signal(text) for text in represented
+    ):
+        changes["concerns"].insert(0, call_notes.URGENT)
+    elif not represented and mentions_pain(report.summary):
+        changes["concerns"].append(call_notes.FOLLOW_UP)
+    if alert:
+        changes["concerns"].insert(0, alert)
     report = report.model_copy(update=changes)
     if report.summary != NO_SUMMARY or report.concerns or report.mobility_issues:
         report.summary = _from_the_fields(report, parent.get("name") or "your parent")
@@ -219,7 +247,7 @@ async def _save_completed(
     transcript: str,
     accepted_metrics: dict[str, dict],
     responded: Collection[doses.Dose] = (),
-    emergency: bool = False,
+    alert: str = "",
 ) -> None:
     call_id, parent_id = log["id"], parent["id"]
     called_at = parse_iso(log.get("created_at")) or utc_now()
@@ -245,8 +273,8 @@ async def _save_completed(
     report = call_plan.settle(report, local, parent, responded=responded)
     if not (summarised and report.summary):
         report.summary = NO_SUMMARY
-    report = _medicines_left_out(report, parent, medical=medical, emergency=emergency)
-    report.vitality_score = vitality_score(report) if summarised or emergency else None
+    report = _medicines_left_out(report, parent, medical=medical, alert=alert)
+    report.vitality_score = vitality_score(report) if summarised or alert else None
     refused = getattr(report, "explicit_recording_refusal", False)
 
     note = report.model_dump(mode="json")
@@ -280,9 +308,9 @@ async def _save_completed(
             database.table("parents").update({"call_count": count}).eq("id", parent_id)
         )
     )
-    if summarised or emergency or accepted_metrics:
+    if summarised or alert or accepted_metrics:
         await process_call_report(parent, report, called_at)
-    if summarised or emergency:
+    if summarised or alert:
         await condense_memory(parent, report.summary)
     # Neither holds up the other, and neither can fail the call.
     await asyncio.gather(
@@ -302,6 +330,7 @@ async def finalize_call(
     assistant_failed: bool = False,
     responded: Collection[doses.Dose] = (),
     emergency: bool = False,
+    precaution: bool = False,
 ) -> None:
     """Called once per finished session. Never raises and never drops the transcript."""
     transcript = transcript or ""
@@ -318,10 +347,11 @@ async def finalize_call(
     )
     answered = _medicines_left_out(answered, parent_context).model_dump(mode="json", exclude_defaults=True)
     answered.pop("summary", None)
-    if emergency:
+    alert = call_notes.EMERGENCY if emergency else call_notes.PRECAUTION if precaution else ""
+    if alert:
         dynamic_reschedule = None
-        answered.setdefault("concerns", []).insert(0, call_notes.EMERGENCY)
-    success = emergency or (
+        answered.setdefault("concerns", []).insert(0, alert)
+    success = bool(alert) or (
         not voicemail
         and not dynamic_reschedule
         and had_conversation(transcript, answers)
@@ -333,8 +363,8 @@ async def finalize_call(
         # What was said and answered is stored first, whatever the call turns out to be.
         first = {"transcript": transcript} | ({"extracted_data": answered} if answered else {})
         # The line is closed, so an outage can be waited out: a lost result rings the parent again.
-        if emergency:
-            first["summary"] = call_notes.EMERGENCY
+        if alert:
+            first["summary"] = alert
         log = await database.with_retries(
             lambda: _claim(call_id, first), patience=database.OUTAGE_PATIENCE_SECONDS
         )
@@ -355,7 +385,7 @@ async def finalize_call(
         if has_recording_refusal(_user_speech(transcript)):
             await _withdraw_recording(parent_id, call_id)
 
-        if voicemail and not emergency:
+        if voicemail and not alert:
             await fail_call_once(
                 call_id,
                 {"summary": "Call went to voicemail or was unanswered."},
@@ -373,7 +403,7 @@ async def finalize_call(
         elif success:
             # Re-read: consent or the schedule may have changed during the call.
             parent = await database.with_retries(lambda: database.get_parent_context(parent_id))
-            await _save_completed(log, {**parent_context, **parent}, transcript, answers, responded, emergency)
+            await _save_completed(log, {**parent_context, **parent}, transcript, answers, responded, alert)
         elif assistant_failed:
             await fail_call_once(
                 call_id,
@@ -387,7 +417,7 @@ async def finalize_call(
     except Exception as e:
         logger.error(f"[PostCall] Processing call {call_id} failed ({type(e).__name__}).")
         try:
-            updates = {"summary": call_notes.EMERGENCY if emergency else NOT_PROCESSED, "transcript": transcript}
+            updates = {"summary": alert or NOT_PROCESSED, "transcript": transcript}
             if success:
                 # The call went well and only saving it failed: do not ring the parent again.
                 await database.with_retries(

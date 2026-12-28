@@ -491,6 +491,7 @@ class SarvamLLMService(SpokenTextTracker, OpenAILLMService):
                 self.session.talk.noted(told.get("metric_type"), told.get("status"))
         if any(c.function_name == "report_emergency" for c in function_calls):
             # Said at once, by our line: the model is not asked again.
+            self.session.talk.reported_emergency = True
             self.session.talk.emergency = True
             self.session.talk.close(len(turns(self.session.transcript)))
             self.session.fixed_reply = True

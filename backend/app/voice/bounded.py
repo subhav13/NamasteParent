@@ -294,6 +294,7 @@ class Talk:
     responded: list[doses.Dose] = field(default_factory=list)
     lead: str = ""  # the line that last opened a reply of ours
     answered: int = -1  # the parent's turn that a fixed line has answered
+    reported_emergency: bool = False  # explicit tool report only, never inferred from model speech
     emergency: bool = False  # help was called for: nothing more of ours is asked
 
     def close(self, turn: int) -> None:

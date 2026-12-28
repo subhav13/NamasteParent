@@ -336,6 +336,26 @@ async def test_r23_terminal_emergency(sarvam):
     async with Call(sarvam, WITH_DOSES) as call:
         await call.turn(FINE, tool_reply("report_emergency", {"reason": "chest pain"}))
         await call.turn("बाद में", tool_reply("schedule_busy_callback", {"delay_minutes": 15}))
-        assert call.session.dynamic_reschedule is None
+        assert call.session.dynamic_reschedule is None and call.session.talk.reported_emergency
         sarvam.llm_errors = [503]
         assert await call.turn(FINE) == HINDI.emergency
+
+
+async def test_r24_silence_before_audio_does_not_consume_the_question(sarvam):
+    async with Call(sarvam, WITH_DOSES) as call:
+        sarvam.reply_audio = bytes(len(REPLY_AUDIO) * 2) + REPLY_AUDIO * 2
+        await to_the_first_question(call)
+        await call.turn("हाँ")
+        await call.turn("हाँ")
+        assert call.session.talk.responded == [i.dose for i in call.session.talk.agenda if i.dose][:2]
+        assert not call.taken()
+
+
+@pytest.mark.parametrize(("parent", "reply"), [
+    ("मेरा कमरा नंबर 112 है", "आपका कमरा नंबर 112 है।"),
+    (FINE, "अगर कभी परेशानी हो तो 112 पर कॉल कीजिए।"),
+])
+async def test_r24_speech_intervention_is_not_a_report(sarvam, parent, reply):
+    async with Call(sarvam) as call:
+        assert await call.turn(parent, text_reply(reply)) == HINDI.emergency
+        assert call.session.talk.emergency and not call.session.talk.reported_emergency

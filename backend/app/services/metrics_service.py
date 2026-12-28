@@ -115,10 +115,10 @@ def assess(coverage: dict, score: int | None = None) -> dict:
 
     if any(word in flag.lower() for flag in red_flags for word in _HIGH_RISK):
         risk, label = "high", "Needs follow-up"
-    elif score < 30 or (len(coverage.get("missing", [])) >= 3 and not red_flags):
-        risk, label = "unknown", "Not enough information yet"
     elif red_flags:
         risk, label = "medium", "Some concerns noted"
+    elif score < 30 or len(coverage.get("missing", [])) >= 3:
+        risk, label = "unknown", "Not enough information yet"
     else:
         risk, label = "low", "No red flags mentioned"
 

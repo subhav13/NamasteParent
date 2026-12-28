@@ -149,6 +149,7 @@ def register_tools(llm, session: CallSession) -> None:
         await record(params, result, needs_reply=not result["scheduled"] or not spoke(params))
 
     async def report_emergency(params: FunctionCallParams) -> None:
+        session.talk.reported_emergency = True
         session.talk.emergency = True
         session.dynamic_reschedule = None
         await record(params, {"noted": True}, needs_reply=not spoke(params))

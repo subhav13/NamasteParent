@@ -675,6 +675,14 @@ async def medicine_boundary_leg() -> None:
                 await until(lambda: any("एक मिनट" in line for line in call.session.transcript))
                 record.equal("the referral cannot answer the next question", call.session.talk.responded == [first], True)
                 server.reply_audio, server.tts_delay = REPLY_AUDIO, 0
+            async with fresh(WITH_DOSES) as call:
+                server.reply_audio = bytes(len(REPLY_AUDIO) * 2) + REPLY_AUDIO * 2
+                await to_the_first_question(call)
+                await call.turn("हाँ")
+                await call.turn("हाँ")
+                server.reply_audio = REPLY_AUDIO
+                record.equal("leading silence preserves both question markers",
+                             len(call.session.talk.responded), 2)
             # A delayed question must stay open. Speech is never proof of adherence.
             async with fresh(WITH_DOSES) as call:
                 await to_the_first_question(call)

@@ -17,7 +17,9 @@ SOURCE = "en-IN"
 UNVERIFIED = "Medicines not verified. Please check with your parent."
 
 
-FOLLOW_UP = "Urgent follow-up needed for a reported concern"
+FOLLOW_UP = "Please check a reported concern with your parent"
+URGENT = "Urgent follow-up needed for a reported concern"
+PRECAUTION = "Asha gave a safety reminder as a precaution. Please check with your parent"
 EMERGENCY = "Emergency reported. Urgent follow-up needed now"
 
 
@@ -25,7 +27,7 @@ def medicine_text(text: str, names=()) -> bool:
     """Notes are in English. Check unnamed claims as well as medicine names."""
     text = re.sub(r"\btea without sugar\b", "tea", text, flags=re.I)
     return signal(text, names) or bool(re.search(
-        r"\b(?:took|taken|has had it|had them all|dose done)\b", text, re.I))
+        r"\b(?:took (?:it|them|everything|both|all)|taken|has had it|had them all|dose done)\b", text, re.I))
 
 
 def _translated(log: dict, texts: list[str]) -> list[str]:

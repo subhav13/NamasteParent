@@ -47,7 +47,11 @@ def _check_english(text: str) -> str:
 
 
 # A summary with one of these has something for the worry list, or says there is none of it.
-_PAIN_WORDS = re.compile(r"\b(pain|pains|painful|hurts?|hurting|ache[sd]?|aching|dizzy|dizziness|fell)\b")
+_PAIN_WORDS = re.compile(r"\b(pain|pains|painful|hurts?|hurting|ache[sd]?|aching|dizzy|dizziness|fell(?! asleep))\b")
+
+
+def mentions_pain(summary: str) -> bool:
+    return bool(_PAIN_WORDS.search(summary.lower()))
 
 
 class HealthSummarySchema(HealthReport):
@@ -195,7 +199,7 @@ async def summarize_transcript(
         f"Transcript:\n{transcript}"
     )
     report = to_report(await generate_json(SYSTEM_PROMPT, prompt, ExtractedReport))
-    if not report.concerns and _PAIN_WORDS.search(report.summary.lower()):
+    if not report.concerns and mentions_pain(report.summary):
         # Now and then the model writes the pain in the summary and leaves empty the list the
         # family is warned from. Ask once more, and keep the first answer if that finds nothing.
         try:

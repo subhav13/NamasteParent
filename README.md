@@ -254,8 +254,8 @@ handwriting font was read without a mistake, which says little about a real one.
   prescription sets the schedule only. Older “taken” entries are historical reports, never human verification.
   With two daily doses answered each morning, Sarvam asks 2, 2, 2 across three days. Gemini cannot
   identify which question played. Its positive replies stay unanswered, so it can ask 2, 4, 4.
-  Medicine notes use a limited set of English facts. Unrecognised concerns become requests for urgent
-  follow-up. These notes stay in English to avoid a translation changing what was verified.
+  Medicine notes use a limited set of English facts. Unrecognised concerns prompt human follow-up.
+  Only urgent signals trigger the emergency card. These notes stay in English to avoid a translation changing what was verified.
 - A dose the parent says they forgot counts as missed on the chart, in the score and in the family's headline.
 - Unanswered and unasked doses stay open for the next call, as does “I will take it later”.
   An answer counts on the day of its dose. An unverified dose gets no credit on the chart.

@@ -469,11 +469,16 @@ async def test_r23_suppressed_words_leave_an_actionable_concern(backend, llm, ad
     await finalize(parent, log)
     report = HealthReport(**log["extracted_data"])
     assert report.vitality_score < 95
-    assert assess(build_coverage(report))["risk_level"] == "high"
+    urgent = concern.startswith(("Chest", "Severe", "Low", "Taken"))
+    assert assess(build_coverage(report))["risk_level"] == ("high" if urgent else "medium")
     memory = backend.db.rows("parent_dynamic_memory")[0]["rolling_short_term_context"]
     translated = call_notes._translated(log, ["सुबह दोनों ले लीं।"])
     for text in [memory, log["summary"], translated[0], str(report.concerns)]:
-        assert ("Urgent follow-up" in text or "Low blood sugar" in text) and "knee pain" in text
+        assert "knee pain" in text
+        if urgent:
+            assert "Urgent follow-up" in text or "Low blood sugar" in text
+        else:
+            assert call_notes.FOLLOW_UP in text
         assert "took" not in text.lower() and "ले लीं" not in text
 
 
@@ -495,3 +500,44 @@ async def test_r23_emergency_beats_busy_and_reader_failure(backend, llm, add_par
     assert log["status"] == "completed"
     assert "Emergency" in log["summary"] and log["extracted_data"]["concerns"]
     assert "dynamic_reschedule" not in log["extracted_data"]
+
+
+@pytest.mark.parametrize("summary", ["She has chest pain and took both this morning.",
+                                     "She was taken to hospital after falling."])
+async def test_r24_concern_only_in_summary(backend, llm, add_parent, add_log, summary):
+    parent = add_parent(takes_medications=True)
+    log = add_log(parent, status="in-progress")
+    llm.summary, llm.concerns = summary, []
+    await finalize(parent, log)
+    assert log["extracted_data"]["vitality_score"] < 100
+    assert "Urgent follow-up" in log["summary"] and "took" not in log["summary"]
+    assert backend.db.rows("parent_daily_metrics")[0]["coverage_report"]["red_flags"]
+
+
+@pytest.mark.parametrize("words", ["Mild knee pain", "Trouble sleeping", "Missed her grandson",
+                                   "Knee pain.", "No dizziness"])
+def test_r24_an_unknown_concern_is_not_an_emergency(words):
+    from app.services.metrics_service import assess, build_coverage
+    report = shown(summary="Asha asked about the day.", concerns=[words])
+    assert report.concerns and assess(build_coverage(report))["risk_level"] == "medium"
+    assert "Urgent" not in report.summary
+
+
+@pytest.mark.parametrize("text", ["She took a walk this morning and was cheerful.",
+                                  "She took two hours to fall asleep.", "Her son took her to the market."])
+def test_r24_an_ordinary_action_is_not_a_medicine(text):
+    report = HealthReport(summary=text)
+    assert post_call._medicines_left_out(report, {}) == report
+
+
+async def test_r24_precaution_is_not_an_emergency_report(backend, llm, add_parent, add_log):
+    parent = add_parent()
+    log = add_log(parent, status="in-progress")
+    await finalize(parent, log, precaution=True, dynamic_reschedule=RESCHEDULE)
+    assert log["status"] == "completed" and "Emergency reported" not in log["summary"]
+    assert "precaution" in log["summary"] and "dynamic_reschedule" not in log["extracted_data"]
+
+
+def test_sleep_or_a_planned_visit_does_not_infer_an_emergency():
+    note = shown(summary="She fell asleep after her hospital visit.", sleep_score=4)
+    assert not note.concerns and "Sleep: good" in note.summary
