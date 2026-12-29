@@ -24,8 +24,13 @@ and uses **9 of Sarvam's 11 products** (four of them not yet tried live), with P
 
 ## Try the demo
 
-The landing page is the demo's first step. One tap plays 22 seconds of a recorded call: Asha asks Basanti about
-a tablet by name, Basanti says she forgot it, and Asha says to ask the doctor first. While it plays you see who
+**[Open the demo](https://namasteparent.subhav-tech.workers.dev/demo)**
+
+Listen to a recorded Odia conversation with invented participants on a simulated phone line. The weekly goal
+counts days the family reports talking together, not Asha’s calls.
+
+Tap **Play the moment (22 s)** to hear Asha ask Basanti about a tablet by name. Basanti says she forgot it,
+and Asha says to ask the doctor first. While it plays you see who
 is at work (Saaras writing, Sarvam 105B thinking, Bulbul speaking). The call is older than the check on each
 sentence, so what the check makes of its reply is shown as run today. **What if it says the wrong thing?** swaps in
 a real slip from a test call, so you can watch the check stop it. Once the moment has played to its end, the
@@ -35,7 +40,7 @@ made. Then:
 1. **How did she know?** The prescription beside what Document AI read. Change a time and see what Asha will ask,
    then confirm.
 2. **What reached Ananya.** The check-in note, in any of 11 languages.
-3. **Your turn.** The first thing to say, in Odia, to hear and say aloud, and the week that counts your call.
+3. **Your turn.** Hear the first thing to say in Odia. After your call, tap **We talked today**.
 
 The four steps take **about 117 seconds** by the longer of two ways in, the landing page or `/demo`: our words on
 the way at 238 a minute, plus 26 seconds of sound. Not counted: the words printed on the picture of the
@@ -52,8 +57,9 @@ cd frontend && npm ci && npm run dev      # then http://localhost:3000
 
 ![The demo's dashboard: Sunita forgot a tablet and has had knee pain two days running, each with a first sentence to say](docs/images/dashboard.png)
 
-The three people are invented. The calls, notes and translations are unedited Sarvam output, mistakes included.
-What the app makes of them (which meals count, the scores on the charts) is worked out by the app's own rules.
+The dashboard shows three invented people. The calls, notes and translations are unedited Sarvam output,
+mistakes included. What the app makes of them (which meals count, the scores on the charts) is worked out by
+the app's own rules.
 The 22 seconds are cut from the recording of the whole call (`scripts/cut_moment.py`): nothing is spoken again.
 Ours, and labelled where they show: the English under each recorded turn (not checked by a fluent speaker), the
 answers about each dose in two calls made before the app saved them, the line quoted under each of Sunita's
