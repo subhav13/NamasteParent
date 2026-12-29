@@ -1,6 +1,5 @@
 """One operator grant for this database. No automatic arming, recovery or refunds."""
 
-import argparse
 import hmac
 import json
 import re
@@ -10,6 +9,7 @@ from dataclasses import dataclass
 from app import database
 from app.db.query import Statement
 from app.security.tokens import MIN_SECRET_LENGTH
+from app.services import owner_enrollment
 from app.utils.scheduling import within_calling_hours
 from config import settings
 
@@ -29,6 +29,7 @@ class Attempt:
 def validate() -> None:
     if (
         not settings.OWNER_CALL_ONLY
+        or not owner_enrollment.valid_config()
         or not settings.is_production
         or settings.IS_PULL_REQUEST is not False
         or not settings.OWNER_LIMITS_VERIFIED
@@ -84,19 +85,22 @@ _ALLOWED = """
 """
 
 
-def arm() -> None:
-    """Explicit protected operator step after review, consent and funding checks. Never an API."""
-    validate()
-    user = settings.OWNER_ACCOUNT_ID
-    rows = _run("select", "SELECT token_version FROM user_credentials WHERE user_id=?", user)
-    if not rows:
-        raise Refused()
-    version = rows[0]["token_version"]
-    binding = _binding(user, version, settings.OWNER_DESTINATION)
-    if not _run("arm", f"""
-        INSERT INTO owner_call(id,binding,expires,state)
-        SELECT 1, ?, unixepoch()+900, 'ARMED' WHERE {_ALLOWED} RETURNING id
-    """, binding, user, str(version)):
+def prepare(user: str, version: int, number: str) -> None:
+    """One pending request. Only the protected console may approve it."""
+    binding = _binding(user, version, number)
+    deadline = settings.OWNER_ENROLLMENT_DEADLINE or "0"
+    try:
+        result = _run("prepare", f"""
+            INSERT INTO owner_call(id,binding,expires,state,release_sha)
+            SELECT 1, ?, min(unixepoch()+900, cutoff), 'PREPARED', ?
+            FROM (SELECT coalesce(nullif(CAST(? AS INTEGER),0),unixepoch()+900) AS cutoff)
+            WHERE cutoff>unixepoch()+75 AND {_ALLOWED} RETURNING id
+        """, binding, settings.RENDER_GIT_COMMIT, deadline, user, str(version))
+    except database.DatabaseError as exc:
+        if exc.code == "23505":
+            raise Refused() from None
+        raise
+    if not result:
         raise Refused()
 
 
@@ -107,23 +111,25 @@ def consume(user: str, version: int, number: str) -> Attempt:
         raise Refused()
     if not _run("consume", f"""
         UPDATE owner_call SET state='CONSUMED', attempt=?, claimed=unixepoch()
-        WHERE id=1 AND state='ARMED' AND binding=? AND expires>unixepoch()+75
+        WHERE id=1 AND state='ARMED' AND binding=? AND release_sha=? AND expires>unixepoch()+75
         AND {_ALLOWED} RETURNING id
-    """, attempt.nonce, binding, user, str(version)):
+    """, attempt.nonce, binding, settings.RENDER_GIT_COMMIT, user, str(version)):
         raise Refused()
     return attempt
 
 
 def _attempt_check(attempt: Attempt, op: str, sql: str) -> bool:
     binding = _binding(attempt.owner, attempt.version, attempt.number)
-    return bool(_run(op, sql, binding, attempt.nonce, attempt.owner, str(attempt.version)))
+    return bool(_run(
+        op, sql, binding, settings.RENDER_GIT_COMMIT, attempt.nonce, attempt.owner, str(attempt.version)
+    ))
 
 
 def dispatch(attempt: Attempt) -> None:
     """Even replaying the same consumed capability cannot submit a second POST."""
     if not within_calling_hours("Asia/Kolkata") or not _attempt_check(attempt, "dispatch", f"""
         UPDATE owner_call SET state='DISPATCHED'
-        WHERE id=1 AND state='CONSUMED' AND binding=? AND attempt=?
+        WHERE id=1 AND state='CONSUMED' AND binding=? AND release_sha=? AND attempt=?
         AND claimed BETWEEN unixepoch()-15 AND unixepoch() AND expires>unixepoch()+60
         AND {_ALLOWED} RETURNING id
     """):
@@ -132,7 +138,7 @@ def dispatch(attempt: Attempt) -> None:
 
 def active(attempt: Attempt) -> bool:
     return _attempt_check(attempt, "active", f"""
-        SELECT id FROM owner_call WHERE id=1 AND state='DISPATCHED' AND binding=? AND attempt=?
+        SELECT id FROM owner_call WHERE id=1 AND state='DISPATCHED' AND binding=? AND release_sha=? AND attempt=?
         AND unixepoch()<min(expires,claimed+75) AND {_ALLOWED}
     """)
 
@@ -145,32 +151,12 @@ def stop(user: str) -> None:
 
 def disarm() -> None:
     # Works even with a missing grant, changed credentials, expired grant or active stop.
-    # The tombstone also prevents a later racing arm command from inserting a grant.
+    # The tombstone also prevents a racing preparation from inserting a grant.
     _run("stop", """
         INSERT INTO owner_call(id,binding,expires,state) VALUES(1,'',0,'STOPPED')
-        ON CONFLICT(id) DO UPDATE SET state='STOPPED', binding='', attempt=NULL, expires=0
+        ON CONFLICT(id) DO UPDATE SET state='STOPPED', binding='', attempt=NULL, expires=0, release_sha=''
     """)
 
 
 def disarmed() -> bool:
     return bool(_run("select", "SELECT id FROM owner_call WHERE id=1 AND state='STOPPED'"))
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Protected one-call operator controls")
-    parser.add_argument("operation", choices=("arm", "disarm", "verify-disarmed"))
-    operation = parser.parse_args().operation
-    if settings.DB_BACKEND != "d1":
-        raise SystemExit("A persistent D1 database is required.")
-    try:
-        if operation == "arm":
-            arm()
-            print("One grant armed for 15 minutes.")
-        else:
-            if operation == "disarm":
-                disarm()
-            if not disarmed():
-                raise Refused()
-            print("Durable stop verified.")
-    except (Refused, database.DatabaseError):
-        raise SystemExit("Operation refused or outcome unknown. Verify before proceeding.") from None

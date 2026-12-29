@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import Literal, Optional
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -32,9 +33,12 @@ class Settings(BaseSettings):
     VOICE_PROVIDER: Literal["sarvam", "gemini_live"] = "sarvam"
     VOICE_AGENT_ENABLED: bool = False
     OWNER_CALL_ONLY: bool = False
-    OWNER_ACCOUNT_ID: str = ""
-    OWNER_DESTINATION: str = ""
+    OWNER_ACCOUNT_ID: str = Field("", repr=False)
+    OWNER_DESTINATION: str = Field("", repr=False)
     OWNER_LIMITS_VERIFIED: bool = False
+    OWNER_ENROLLMENT_EMAIL: str | None = Field(None, repr=False)
+    OWNER_ENROLLMENT_VERIFIER: str | None = Field(None, repr=False)
+    OWNER_ENROLLMENT_DEADLINE: str | None = Field(None, repr=False)
     RENDER_GIT_COMMIT: str = ""
     IS_PULL_REQUEST: bool | None = None
 

@@ -2,11 +2,17 @@
 
 from app.logger import logger
 from app.security.tokens import MIN_SECRET_LENGTH
+from app.services import owner_enrollment
 from config import settings
 
 
 def validate_startup() -> None:
-    if settings.OWNER_ACCOUNT_ID or settings.OWNER_DESTINATION or settings.OWNER_LIMITS_VERIFIED:
+    if (
+        owner_enrollment.configured()
+        or settings.OWNER_ACCOUNT_ID
+        or settings.OWNER_DESTINATION
+        or settings.OWNER_LIMITS_VERIFIED
+    ):
         raise RuntimeError("Owner test settings require the isolated application.")
     if len(settings.JWT_SECRET) < MIN_SECRET_LENGTH:
         raise RuntimeError(

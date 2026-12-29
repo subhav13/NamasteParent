@@ -212,12 +212,18 @@ INSERT INTO system_controls (id, communications_stopped, reason, updated_by)
 VALUES ('communications', 0, 'Initial state', 'migration')
 ON CONFLICT (id) DO NOTHING;
 
+-- Independent of the account lifetime. Deleting an account cannot reopen enrollment.
+CREATE TABLE IF NOT EXISTS owner_enrollment (
+    id INTEGER PRIMARY KEY CHECK (id = 1)
+) STRICT;
+
 -- A single operator grant, never seeded, replaced or replenished on startup.
 CREATE TABLE IF NOT EXISTS owner_call (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     binding TEXT NOT NULL,
     expires INTEGER NOT NULL,
-    state TEXT NOT NULL CHECK (state IN ('ARMED','CONSUMED','DISPATCHED','STOPPED')),
+    state TEXT NOT NULL CHECK (state IN ('PREPARED','ARMED','CONSUMED','DISPATCHED','STOPPED')),
+    release_sha TEXT NOT NULL DEFAULT '',
     attempt TEXT,
     claimed INTEGER
 ) STRICT;

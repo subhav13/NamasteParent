@@ -31,10 +31,12 @@
       <button>Sign in</button>
     </form>
     <section id="controls" hidden>
+      <p>Prepare the test first. This saves your request without calling. Wait for private approval before pressing Call me once.</p>
       <form id="call" method="post">
         <label>Approved Indian mobile number<input id="number" type="tel" placeholder="+91 followed by 10 digits" autocomplete="off" required></label>
         <label><input id="consent" type="checkbox" required> I own this number and consent to one AI call using provider credits. A missed call uses the attempt.</label>
-        <button>Call me once</button>
+        <button id="prepare" type="submit">Prepare test</button>
+        <button id="start" type="button" style="margin-top:.75rem">Call me once</button>
       </form>
       <button id="stop" type="button">Stop test permanently</button>
     </section>

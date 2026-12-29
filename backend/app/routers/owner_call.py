@@ -16,8 +16,8 @@ from app import database
 from app.db.query import Statement
 from app.logger import logger
 from app.schemas import Credentials
-from app.security import passwords, tokens
-from app.services import auth_service, owner_call, piopiy_calls
+from app.security import tokens
+from app.services import auth_service, owner_call, owner_enrollment, piopiy_calls
 from app.voice.owner_session import connected
 from config import settings
 
@@ -41,7 +41,7 @@ async def authenticate(authorization: Annotated[str | None, Header()] = None) ->
         )
     except jwt.InvalidTokenError:
         raise HTTPException(403) from None
-    if claims["sub"] != settings.OWNER_ACCOUNT_ID:
+    if claims["sub"] != settings.OWNER_ACCOUNT_ID or claims.get("release") != settings.RENDER_GIT_COMMIT:
         raise HTTPException(403)
     account = await database.get_session(claims["sub"])
     if not account or account["deleted_at"] or account["token_version"] != claims["ver"]:
@@ -68,8 +68,12 @@ def create_app() -> FastAPI:
         owner_call.validate()
         # No schema initialization, recovery, family queries or provider connection at startup.
         await asyncio.to_thread(database.backend().run, Statement(
-            "SELECT id FROM owner_call WHERE id=1", (), "owner_call", "select"
+            "SELECT release_sha FROM owner_call WHERE id=1", (), "owner_call", "select"
         ))
+        if owner_enrollment.configured():
+            await asyncio.to_thread(database.backend().run, Statement(
+                "SELECT id FROM owner_enrollment WHERE id=1", (), "owner_enrollment", "select"
+            ))
         try:
             yield
         finally:
@@ -116,22 +120,27 @@ def create_app() -> FastAPI:
         owner = settings.OWNER_ACCOUNT_ID
         if not auth_service.limiter.attempt(owner):
             raise HTTPException(429)
-        rows = await asyncio.to_thread(database.backend().run, Statement(
-            "SELECT c.password_hash, c.token_version FROM user_credentials c "
-            "JOIN users u ON c.user_id=u.id WHERE u.id=? AND u.email=? AND u.deleted_at IS NULL",
-            (owner, credentials.email), "users", "select",
-        ))
-        stored = rows[0]["password_hash"] if rows else passwords.NO_ACCOUNT
-        if not await passwords.verify_password(credentials.password, stored) or not rows:
+        version = await owner_enrollment.login_version(credentials)
+        if version is None:
             raise HTTPException(401)
         auth_service.limiter.clear(owner)
         now = datetime.now(UTC)
         token = jwt.encode(
-            {"sub": owner, "ver": rows[0]["token_version"], "iss": tokens.ISSUER,
+            {"sub": owner, "ver": version, "release": settings.RENDER_GIT_COMMIT, "iss": tokens.ISSUER,
              "aud": AUDIENCE, "iat": now, "exp": now + timedelta(minutes=15)},
             settings.JWT_SECRET, algorithm=tokens.ALGORITHM,
         )
         return {"access_token": token}
+
+    @app.post("/owner-call/prepare")
+    async def prepare(body: Confirmation, version: Version):
+        if not body.consent:
+            raise HTTPException(403)
+        try:
+            await asyncio.to_thread(owner_call.prepare, settings.OWNER_ACCOUNT_ID, version, body.number)
+        except owner_call.Refused:
+            raise HTTPException(403) from None
+        return {"status": "prepared"}
 
     @app.post("/owner-call/start", status_code=202)
     async def start(body: Confirmation, version: Version):
