@@ -9,7 +9,7 @@ from piopiy.transports.services.telecmi import TelecmiTransport
 
 from app import logger as app_logger
 from app.services import owner_call, piopiy_calls
-from app.voice.hangup import HangupManager
+from app.voice.hangup import OwnerHangup
 from app.voice.sarvam_bot import build_sarvam_pipeline, transport_params
 from app.voice.session import CallSession
 from config import settings
@@ -27,10 +27,10 @@ class OwnerSession:
         self.ready = asyncio.Event()
         self.finished = asyncio.Event()
         self.admitted = False
-        self.hangup: HangupManager | None = None
+        self.hangup: OwnerHangup | None = None
 
     def acknowledge(self, call_id: str) -> None:
-        self.hangup = HangupManager(call_id)
+        self.hangup = OwnerHangup(call_id)
         self.ready.set()
 
     async def join(self, call_id, agent_id, from_number, to_number, metadata=None):

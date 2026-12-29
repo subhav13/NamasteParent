@@ -135,7 +135,9 @@ def register_tools(llm, session: CallSession, *, end_only: bool = False) -> None
         await record(params, result, needs_reply=not result["scheduled"] or not spoke(params))
 
     async def end_call(params: FunctionCallParams) -> None:
-        if session.last_assistant_text.rstrip(" \"'”’)").endswith(("?", "？")):
+        # The owner test has one model turn. A silent end after its fixed question
+        # must use the local goodbye below instead of requesting a second turn.
+        if not end_only and session.last_assistant_text.rstrip(" \"'”’)").endswith(("?", "？")):
             # An answer recorded in the same turn asks for the reply itself.
             alone = session.open_tools <= 0 and not session.reply_due
             session.reply_due = session.reply_due or not spoke(params)

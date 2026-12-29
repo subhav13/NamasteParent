@@ -186,6 +186,42 @@ async def test_owner_pipeline_only_offers_hangup(sarvam, monkeypatch):
         assert harness.session.dynamic_reschedule is None
 
 
+async def test_owner_pickup_during_busy_greeting(sarvam, monkeypatch):
+    monkeypatch.setattr(settings, "OWNER_CALL_ONLY", True)
+    sarvam.tts_completes = False
+    sarvam.transcript = "Hello?"
+    sarvam.llm_replies = [text_reply("शुक्रिया, नमस्ते।")]
+    async with Harness({"language": "hi-IN"}, owner_test=True) as harness:
+        await harness.voice.greet()
+        await until(lambda: {"type": "flush"} in sarvam.tts_messages)
+        socket = sarvam.tts_connections[0]["ws"]
+        await harness.say()
+        await until(lambda: socket.closed or sarvam.tts_messages.count({"type": "flush"}) >= 2)
+        assert not socket.closed and not harness.runner.done()
+        assert len(sarvam.tts_connections) == len(sarvam.llm_requests) == 1
+        assert sarvam.llm_requests[0]["body"]["messages"][-1]["content"] == "Hello?"
+
+
+async def test_owner_silent_end_after_greeting(sarvam, monkeypatch):
+    monkeypatch.setattr(settings, "OWNER_CALL_ONLY", True)
+    sarvam.transcript = "हाँ"
+    sarvam.llm_replies = [tool_reply("end_call", {"reason": "done"})]
+    async with Harness({"language": "hi-IN"}, owner_test=True) as harness:
+        await harness.voice.greet()
+        await until(lambda: {"type": "flush"} in sarvam.tts_messages)
+        assert harness.session.last_assistant_text.endswith("?")
+        # Distinguish goodbye playback from greeting audio already in the output.
+        sarvam.reply_audio = b"\x22\x02" * 2400
+        await harness.say()
+        await until(lambda: harness.hung_up == 1)
+        assert sarvam.reply_audio[:1920] in harness.transport.output().audio
+        await asyncio.wait_for(harness.runner, 10)
+        assert harness.session.transcript[-1] == f"Assistant: {HINDI.goodbye}"
+        spoken = "".join(m["data"]["text"] for m in sarvam.tts_messages if m["type"] == "text")
+        assert spoken.count(HINDI.goodbye) == 1
+        assert harness.hung_up == len(sarvam.llm_requests) == 1
+
+
 async def test_owner_no_speech_reconnect(sarvam, monkeypatch):
     monkeypatch.setattr(settings, "OWNER_CALL_ONLY", True)
     sarvam.stt_error = (None, 1011)

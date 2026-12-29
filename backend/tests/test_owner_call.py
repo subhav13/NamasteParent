@@ -266,6 +266,65 @@ async def test_no_fallback_or_ordinary_background_actors(isolated, monkeypatch):
         agent.resolve_provider()
 
 
+@pytest.mark.parametrize("status", [200, 307, 401, 429, 503, None])
+async def test_owner_hangup_wire_once(isolated, monkeypatch, status):
+    from app.voice import owner_session
+
+    session = owner_session.OwnerSession(isolated.consume(OWNER, 0, NUMBER))
+    session.acknowledge(CALL)
+    requests = []
+    clients = []
+    original = httpx.AsyncClient.__init__
+
+    def observe(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        clients.append((self.trust_env, self.follow_redirects, self.timeout))
+
+    async def wire(self, request):
+        requests.append(request)
+        if status is None:
+            raise httpx.ReadTimeout("lost")
+        return httpx.Response(status, json={"success": True}, headers={"Location": "/again"})
+
+    monkeypatch.setattr(httpx.AsyncClient, "__init__", observe)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", wire)
+    # Tool and cleanup can race, including after an ambiguous network outcome.
+    results = await asyncio.gather(session.hangup.hang_up(), session.hangup.hang_up())
+    assert len(requests) == 1
+    assert clients == [(False, False, httpx.Timeout(5))]
+    request = requests[0]
+    assert request.method == "POST"
+    assert str(request.url) == "https://rest.piopiy.com/v3/voice/call/hangup"
+    assert request.headers["Authorization"] == "Bearer fake-api"
+    assert json.loads(request.content) == {"call_id": CALL, "cause": "NORMAL_CLEARING"}
+    assert results == [status == 200] * 2
+
+
+async def test_owner_hangup_survives_cancelled_tool(isolated, monkeypatch):
+    from app.voice import owner_session
+
+    session = owner_session.OwnerSession(isolated.consume(OWNER, 0, NUMBER))
+    session.acknowledge(CALL)
+    started, release = asyncio.Event(), asyncio.Event()
+    requests = []
+
+    async def wire(self, request):
+        requests.append(request)
+        started.set()
+        await release.wait()
+        return httpx.Response(200, json={"success": False})
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", wire)
+    tool = asyncio.create_task(session.hangup.hang_up())
+    await asyncio.wait_for(started.wait(), 2)
+    tool.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await tool
+    release.set()
+    assert await session.hangup.hang_up() is False
+    assert len(requests) == 1
+
+
 async def test_kill_switch_cancels_ring_and_disconnects(isolated, monkeypatch):
     from app.voice import owner_session
 
@@ -293,13 +352,13 @@ async def test_kill_switch_cancels_ring_and_disconnects(isolated, monkeypatch):
         isolated.stop(OWNER)
         return CALL
 
-    async def hangup(self):
-        events.append(self.call_id)
-        return True
+    async def wire(self, request):
+        events.append(json.loads(request.content)["call_id"])
+        return httpx.Response(200, json={"success": True})
 
     monkeypatch.setattr(owner_session, "Agent", Signaling)
     monkeypatch.setattr(piopiy_calls, "submit_owner_call", submit)
-    monkeypatch.setattr(owner_session.HangupManager, "hang_up", hangup)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", wire)
     await piopiy_calls.run_owner_call(attempt)
     assert events[0] == "submit"
     assert sorted(events[1:]) == sorted([CALL, "shutdown"])

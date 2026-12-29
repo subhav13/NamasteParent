@@ -109,7 +109,12 @@ def build_sarvam_pipeline(
                 # Only recognised words may interrupt: a cough or a door must not silence the
                 # assistant. Final transcripts only, because an interruption triggered by a
                 # partial one throws away the final transcript queued behind it.
-                start=[MinWordsUserTurnStartStrategy(min_words=1, use_interim=False)],
+                # Accept early replies without tearing down the owner's one TTS socket.
+                start=[
+                    MinWordsUserTurnStartStrategy(
+                        min_words=1, use_interim=False, enable_interruptions=not owner_test
+                    )
+                ],
                 stop=[TranscriptionUserTurnStopStrategy(timeout=0.2)],
             )
         ),
