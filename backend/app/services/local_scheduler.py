@@ -11,6 +11,7 @@ from fastapi import HTTPException
 
 from app.logger import logger
 from app.schemas import BusyCallbackRequest, RetryCallRequest, TimeoutMonitorRequest
+from config import settings
 
 RETRY_BACKOFF_SECONDS = (15, 30, 60)
 
@@ -54,6 +55,8 @@ async def _run(path: str, payload: dict, delay_seconds: float) -> None:
 
 def schedule(path: str, payload: dict, delay_seconds: float, key: str) -> bool:
     """Run a worker later. A key that is still pending is not scheduled twice."""
+    if settings.OWNER_CALL_ONLY:
+        return False
     if path not in _workers():
         logger.error(f"[Scheduler] No worker for {path}.")
         return False
@@ -67,6 +70,8 @@ def schedule(path: str, payload: dict, delay_seconds: float, key: str) -> bool:
 
 async def tick() -> None:
     """One minute's work: housekeeping first, then the calls that are due."""
+    if settings.OWNER_CALL_ONLY:
+        raise RuntimeError("Scheduler disabled during the owner test.")
     from app.services.call_manager import reset_monthly_allowance, resume_follow_ups
     from app.services.call_workers import recover_stuck_calls
     from app.services.due_calls import run_due_calls
@@ -79,6 +84,8 @@ async def tick() -> None:
 
 
 async def run_forever() -> None:
+    if settings.OWNER_CALL_ONLY:
+        raise RuntimeError("Recovery disabled during the owner test.")
     from app.services.call_manager import resume_follow_ups
     from app.services.call_workers import recover_stuck_calls
 

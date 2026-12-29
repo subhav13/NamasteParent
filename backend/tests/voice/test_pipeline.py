@@ -30,10 +30,10 @@ HINDI = wording.SPOKEN["hi-IN"]
 
 
 class Harness:
-    def __init__(self, context: dict = CONTEXT):
+    def __init__(self, context: dict = CONTEXT, *, owner_test=False):
         self.session = CallSession("call-1", "log-1", dict(context))
         self.transport = FakeTransport()
-        self.voice = build_sarvam_pipeline(self.session, self.transport)
+        self.voice = build_sarvam_pipeline(self.session, self.transport, owner_test=owner_test)
         self.session.stop = self.voice.stop
         self.hung_up = 0
 
@@ -169,6 +169,38 @@ async def test_audio_in_to_audio_out(sarvam):
             f"Assistant: {reply}",
         ]
     await until(lambda: "end" in [m["event"] for m in sarvam.stt_messages])
+
+
+async def test_owner_pipeline_only_offers_hangup(sarvam, monkeypatch):
+    monkeypatch.setattr(settings, "OWNER_CALL_ONLY", True)
+    sarvam.llm_replies = [text_reply("शुक्रिया, नमस्ते।")]
+    async with Harness({"language": "hi-IN"}, owner_test=True) as harness:
+        await harness.voice.greet()
+        await until(lambda: any(m["type"] == "text" for m in sarvam.tts_messages))
+        await harness.say()
+        await until(lambda: sarvam.llm_requests)
+        body = sarvam.llm_requests[0]["body"]
+        assert [t["function"]["name"] for t in body["tools"]] == ["end_call"]
+        assert "112" in body["messages"][0]["content"]
+        assert "टेस्ट कॉल" in body["messages"][1]["content"]
+        assert harness.session.dynamic_reschedule is None
+
+
+async def test_owner_no_speech_reconnect(sarvam, monkeypatch):
+    monkeypatch.setattr(settings, "OWNER_CALL_ONLY", True)
+    sarvam.stt_error = (None, 1011)
+    harness = Harness({"language": "hi-IN"}, owner_test=True)
+    await asyncio.wait_for(harness.voice.run(), 10)
+    assert len(sarvam.stt_connections) == 1
+
+
+async def test_owner_no_model_retry(sarvam, monkeypatch):
+    monkeypatch.setattr(settings, "OWNER_CALL_ONLY", True)
+    sarvam.llm_replies = [[], text_reply("नमस्ते।")]
+    async with Harness({"language": "hi-IN"}, owner_test=True) as harness:
+        await harness.say()
+        await until(lambda: harness.runner.done() or len(sarvam.llm_requests) > 1)
+        assert len(sarvam.llm_requests) == 1
 
 
 async def test_tool_call_round_trip(sarvam, monkeypatch):

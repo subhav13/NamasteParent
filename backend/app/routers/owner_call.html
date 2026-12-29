@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Owner call · NamasteParent</title>
+  <script defer src="/owner-call.js"></script>
+  <style>
+    body { margin: 0; background: #f7faf9; color: #193638; font: 1rem/1.5 system-ui, sans-serif; }
+    main { max-width: 25rem; margin: 8vh auto; padding: 1.5rem; }
+    h1 { letter-spacing: -.04em; line-height: 1.15; }
+    strong { color: #08685e; }
+    label { display: block; margin: 1rem 0; }
+    input, button { box-sizing: border-box; font: inherit; padding: .8rem; border-radius: .6rem; }
+    input:not([type=checkbox]) { display: block; margin-top: .35rem; width: 100%; border: 1px solid #728689; }
+    input[type=checkbox] { width: 1.15rem; height: 1.15rem; vertical-align: middle; }
+    button { width: 100%; border: 0; background: #08685e; color: white; font-weight: 650; cursor: pointer; }
+    button:disabled { opacity: .55; cursor: default; }
+    #stop { margin-top: 1rem; color: #992f28; background: #fff1ec; }
+    #status { font-weight: 600; }
+  </style>
+</head>
+<body>
+  <main>
+    <strong>NamasteParent</strong>
+    <h1>Call my phone once</h1>
+    <p>Test the audio with Asha in Hindi. You have 15 seconds to answer and up to 45 seconds to talk. Please keep personal and medical details private.</p>
+    <form id="login" method="post">
+      <label>Owner email<input id="email" type="email" autocomplete="username" required></label>
+      <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
+      <button>Sign in</button>
+    </form>
+    <section id="controls" hidden>
+      <form id="call" method="post">
+        <label>Approved Indian mobile number<input id="number" type="tel" placeholder="+91 followed by 10 digits" autocomplete="off" required></label>
+        <label><input id="consent" type="checkbox" required> I own this number and consent to one AI call using provider credits. A missed call uses the attempt.</label>
+        <button>Call me once</button>
+      </form>
+      <button id="stop" type="button">Stop test permanently</button>
+    </section>
+    <p id="status" role="status"></p>
+  </main>
+</body>
+</html>

@@ -44,6 +44,7 @@ from app.logger import logger
 from app.services.speech import TTS_URL
 from app.voice import spoken
 from app.voice.session import CallSession, SpokenTextTracker
+from config import settings
 
 STT_URL = "wss://api.sarvam.ai/speech-to-text-realtime/ws"
 AUTH_HEADER = "api-subscription-key"
@@ -215,7 +216,7 @@ class SaarasRealtimeSTTService(STTService):
                 if time.monotonic() - opened > 30:
                     failures = 0
             failures += 1
-            if failures > MAX_RECONNECTS:
+            if settings.OWNER_CALL_ONLY or failures > MAX_RECONNECTS:
                 await self._fail("could not reconnect")
                 return
             await asyncio.sleep(RECONNECT_DELAY * 2 ** (failures - 1))
@@ -287,6 +288,7 @@ class BulbulTTSService(TTSService):
         self._unflushed = False  # text sent since the last flush
         self._pending = 0  # flushes still waiting for their completion event
         self._heard_audio = False
+        self._opened_once = False
 
     @property
     def _busy(self) -> bool:
@@ -340,6 +342,10 @@ class BulbulTTSService(TTSService):
             await self._open()
 
     async def _open(self) -> bool:
+        if settings.OWNER_CALL_ONLY and self._opened_once:
+            await self.push_error("Owner speech connection ended.", fatal=True)
+            return False
+        self._opened_once = True
         config = {
             "speaker": self._voice_id,
             "language_code": self._language_code,
@@ -357,7 +363,7 @@ class BulbulTTSService(TTSService):
                 return True
             except Exception as e:
                 logger.warning(f"[TTS] Connection failed ({type(e).__name__}).")
-                if _rejected_key(e) or attempt == MAX_RECONNECTS:
+                if settings.OWNER_CALL_ONLY or _rejected_key(e) or attempt == MAX_RECONNECTS:
                     break
                 await asyncio.sleep(RECONNECT_DELAY * attempt)
         self._ws = None
@@ -468,6 +474,16 @@ class SarvamLLMService(SpokenTextTracker, OpenAILLMService):
 
     async def _process_context(self, context):
         if self._given_up:
+            return
+        if settings.OWNER_CALL_ONLY:
+            # One neutral exchange. No model retries or subsequent tool-result turns.
+            self._given_up = True
+            try:
+                await super()._process_context(context)
+                if not self._used_tools and not self.turn_text.strip():
+                    raise EmptyReply
+            except Exception:
+                await self.push_error("Owner test reply unavailable.", fatal=True)
             return
         try:
             await self._answer(context)

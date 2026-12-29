@@ -51,28 +51,6 @@ async def lifespan(app: FastAPI):
     await local_scheduler.shutdown()
 
 
-_docs = not settings.is_production
-
-app = FastAPI(
-    title="NamasteParent API",
-    lifespan=lifespan,
-    docs_url="/docs" if _docs else None,
-    redoc_url="/redoc" if _docs else None,
-    openapi_url="/openapi.json" if _docs else None,
-)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origins,
-    allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-    allow_headers=["*"],
-)
-ROUTERS = (auth, parents, family_calls, questions, prescriptions, user, calls, cron, translate, speech)
-for module in ROUTERS:
-    app.include_router(module.router, prefix="/api")
-
-
-@app.get("/health")
 async def health() -> dict:
     from app.voice.agent import is_agent_connected
 
@@ -82,3 +60,33 @@ async def health() -> dict:
         "voice_agent_connected": is_agent_connected(),
         "scheduler_backend": settings.SCHEDULER_BACKEND,
     }
+
+
+def create_application() -> FastAPI:
+    if settings.OWNER_CALL_ONLY:
+        from app.routers.owner_call import create_app
+
+        return create_app()
+
+    docs = not settings.is_production
+    app = FastAPI(
+        title="NamasteParent API",
+        lifespan=lifespan,
+        docs_url="/docs" if docs else None,
+        redoc_url="/redoc" if docs else None,
+        openapi_url="/openapi.json" if docs else None,
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        allow_headers=["*"],
+    )
+    for module in (auth, parents, family_calls, questions, prescriptions, user, calls, cron, translate, speech):
+        app.include_router(module.router, prefix="/api")
+    app.get("/health")(health)
+    return app
+
+
+app = create_application()

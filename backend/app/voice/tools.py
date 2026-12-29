@@ -100,7 +100,7 @@ def schedule_callback(
     return {"scheduled": True, "delay_minutes": delay}
 
 
-def register_tools(llm, session: CallSession) -> None:
+def register_tools(llm, session: CallSession, *, end_only: bool = False) -> None:
     """Attach the handlers to any LLM service that supports function calling."""
 
     async def reply(params: FunctionCallParams, result: dict, *, run_llm: bool) -> None:
@@ -168,6 +168,9 @@ def register_tools(llm, session: CallSession) -> None:
         await session.hang_up()
         await session.stop()
 
+    if end_only:
+        llm.register_function("end_call", end_call)
+        return
     llm.register_function(
         "report_health_metric", report_health_metric, cancel_on_interruption=False
     )

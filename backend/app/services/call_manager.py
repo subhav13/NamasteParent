@@ -148,6 +148,8 @@ async def resume_follow_ups() -> int:
 
     Only for the local scheduler; Cloud Tasks keeps its own queue. Returns how many are waiting.
     """
+    if settings.OWNER_CALL_ONLY:
+        return 0
     now = utc_now()
     response = await database.execute(
         database.table("call_logs")

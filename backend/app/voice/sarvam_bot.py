@@ -4,6 +4,7 @@ phone audio -> Silero VAD -> Saaras (STT) -> Sarvam 105B (LLM) -> spoken guard -
 -> phone audio
 """
 
+from piopiy.adapters.schemas.tools_schema import ToolsSchema
 from piopiy.audio.vad.silero import SileroVADAnalyzer
 from piopiy.audio.vad.vad_analyzer import VADParams
 from piopiy.frames.frames import TTSSpeakFrame
@@ -61,7 +62,9 @@ def speech_settings(parent: dict) -> tuple[str, str, str]:
     return listen, say, speech.voice_for(language)
 
 
-def build_sarvam_pipeline(session: CallSession, transport: BaseTransport) -> VoicePipeline:
+def build_sarvam_pipeline(
+    session: CallSession, transport: BaseTransport, *, owner_test: bool = False
+) -> VoicePipeline:
     listen, say, voice = speech_settings(session.parent_context)
     # Speech to text: Saaras, with turn boundaries sent by the local VAD.
     stt = SaarasRealtimeSTTService(
@@ -85,11 +88,20 @@ def build_sarvam_pipeline(session: CallSession, transport: BaseTransport) -> Voi
         language_code=say,
     )
 
-    register_tools(llm, session)
-    context = LLMContext(
-        [{"role": "system", "content": build_system_prompt(session.parent_context)}],
-        tools=TOOLS,
-    )
+    register_tools(llm, session, end_only=owner_test)
+    if owner_test:
+        tools = ToolsSchema(standard_tools=[t for t in TOOLS.standard_tools if t.name == "end_call"])
+        prompt = (
+            "You are Asha, an AI on a short audio test in Hindi. You just asked whether the "
+            "owner can hear you. Acknowledge briefly, say goodbye and use end_call. "
+            "Never collect personal information, promise callbacks or give medical advice. "
+            "Refer medical questions to a doctor. For emergencies urge calling 112 now or "
+            "getting a nearby family member. Never request passwords, OTPs or financial details."
+        )
+    else:
+        tools = TOOLS
+        prompt = build_system_prompt(session.parent_context)
+    context = LLMContext([{"role": "system", "content": prompt}], tools=tools)
     aggregators = LLMContextAggregatorPair(
         context,
         user_params=LLMUserAggregatorParams(
@@ -122,7 +134,10 @@ def build_sarvam_pipeline(session: CallSession, transport: BaseTransport) -> Voi
 
     async def greet() -> None:
         # The greeting is fixed text, so record it here instead of asking the model.
-        greeting = build_greeting(session.parent_context)
+        greeting = (
+            "नमस्ते, मैं आशा, एक एआई सहायक हूँ। यह एक टेस्ट कॉल है। क्या आपको मेरी आवाज़ सुनाई दे रही है?"
+            if owner_test else build_greeting(session.parent_context)
+        )
         context.add_message({"role": "assistant", "content": greeting})
         session.add_line("Assistant", greeting)
         session.last_assistant_text = greeting

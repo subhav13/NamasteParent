@@ -1,0 +1,28 @@
+# One owner telephone test
+
+This is a temporary, isolated API mode. During the window the regular signed-in dashboard API is unavailable. The static recorded demo continues independently. Default deployments have no owner page. The test offers a short Hindi audio check with an AI assistant. It cannot monitor health or handle medical emergencies.
+
+## Before any production change
+
+1. Require independent acceptance of the exact candidate SHA and offline receipts. Confirm the existing Render API service, repository, active SHA, rollback deploy, auto-deploy off, one process, no competing releases, no other active signaling client or external dialer and an approved maintenance window. Verify the rollback version has the shared voice agent disabled. Record only nonsecret identifiers and verification results.
+2. Confirm the immutable existing owner account ID through the normal protected operator workflow. Require explicit owner consent and a verified Indian mobile destination in canonical international format. Verify the separate originating caller ID and dedicated signaling identity. Public registration stays closed. If the owner lacks an account, stop for approved private onboarding.
+3. Require proof of existing funded Piopiy and Sarvam entitlements and a hard spend ceiling within the approved existing credits, including rounding, speech and model use. Require no automatic purchases, automatic retries, recording, forwarding, failover or unrelated webhook delivery. Verify the exact provider contract for a single AI call with 15-second ring and 45-second duration limits that survive process death. Verify a top-level UUID `call_id` receipt, matching agent, originating and destination numbers, echoed `owner_attempt` metadata on signaling and authorized hangup. Unknowns block release. An application claim limits submissions, while provider delivery guarantees require provider evidence.
+4. Use the existing durable D1 database only after schema review. Apply only the additive `owner_call` table definition in the schema through the approved migration workflow. No service startup migration or family data access is required. Never drop, reset, restore or clone this grant to repeat a test.
+
+## Controlled window after approval
+
+Use protected **service-scoped runtime settings** on the existing API. The image loads dotenv relative to the parent of the application directory. A Render secret file at `/etc/secrets/.env` does not satisfy that lookup. Never import a workstation environment, edit shared groups, print values or pass keys and numbers on the command line.
+
+Keep production auth, D1, webhook security and the communications stop intact. Verify Sarvam selection, the reviewed provider credentials and agent pin, closed registration, shared voice disabled, debugging disabled and optional second opinion disabled. Set the reviewed owner identity and destination privately via `OWNER_ACCOUNT_ID` and `OWNER_DESTINATION`. Allow `OWNER_LIMITS_VERIFIED` only after the above external checks. Activate `OWNER_CALL_ONLY` in the same service-scoped revision. Render supplies `RENDER_GIT_COMMIT`. Never override it.
+
+Verify the live deploy receipt against the accepted SHA. Check health for Sarvam, disabled scheduler and disconnected signaling. Confirm the owner page loads and ordinary routes are absent. From that exact running image, an authorized operator may run `python -m app.services.owner_call arm` once. The grant expires after 15 minutes and requires 75 seconds remaining to start. No URL, deploy or restart arms a grant.
+
+Only the owner should open `/owner-call` on the API origin, sign in, enter the approved number, consent and press **Call me once**. An accepted request spends the attempt before signaling. A rejected dial, missed call, timeout, lost response or restart never refunds it. If uncertain, stop and reconcile through the protected provider account. Do not retry. The owner can press **Stop test permanently** and hang up directly. The stop cannot recall a request already in flight.
+
+## Disarm after every outcome, including rollback
+
+1. From the reviewed image run `python -m app.services.owner_call disarm`, then `python -m app.services.owner_call verify-disarmed`. Require a durable stop receipt. The operation is idempotent, including before arming. If the image is unavailable, use the approved database operator to apply the same single-row stop and verify it. Keep the service isolated until confirmed. Verify provider termination and zero active signaling sessions. A stop request alone cannot prove hangup.
+2. **Explicitly restore saved service settings.** Remove owner mode, the limits attestation, owner ID and destination. Restore the prior reviewed service-scoped provider configuration, keep shared voice and registration disabled and verify auto-deploy stays off. Check effective inherited settings for conflicts without exposing values. A conflict blocks reopening. Image rollback alone leaves saved settings in place.
+3. Apply the safe saved configuration to the approved normal revision. For rollback use only the recorded safe deploy. Verify both the saved configuration and the actual serving revision after the change. Recheck the durable stop independently, health, disconnected voice, the previous scheduler setting, absence of the owner page and recorded demo access. Verify the next normal deployment cannot inherit an owner grant. Escalate any unverified shutdown or configuration discrepancy before further changes.
+
+[Render runtime metadata](https://render.com/docs/environment-variables) · [Rollback behavior](https://render.com/docs/rollbacks)

@@ -31,6 +31,12 @@ class Settings(BaseSettings):
     # Voice
     VOICE_PROVIDER: Literal["sarvam", "gemini_live"] = "sarvam"
     VOICE_AGENT_ENABLED: bool = False
+    OWNER_CALL_ONLY: bool = False
+    OWNER_ACCOUNT_ID: str = ""
+    OWNER_DESTINATION: str = ""
+    OWNER_LIMITS_VERIFIED: bool = False
+    RENDER_GIT_COMMIT: str = ""
+    IS_PULL_REQUEST: bool | None = None
 
     SARVAM_API_KEY: Optional[str] = None
     SARVAM_STT_MODEL: str = "saaras:v4"

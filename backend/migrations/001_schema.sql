@@ -212,6 +212,16 @@ INSERT INTO system_controls (id, communications_stopped, reason, updated_by)
 VALUES ('communications', 0, 'Initial state', 'migration')
 ON CONFLICT (id) DO NOTHING;
 
+-- A single operator grant, never seeded, replaced or replenished on startup.
+CREATE TABLE IF NOT EXISTS owner_call (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    binding TEXT NOT NULL,
+    expires INTEGER NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('ARMED','CONSUMED','DISPATCHED','STOPPED')),
+    attempt TEXT,
+    claimed INTEGER
+) STRICT;
+
 -- Writes are serialised, so the count cannot be passed by two inserts at once.
 CREATE TRIGGER IF NOT EXISTS trg_max_parents_per_user
 BEFORE INSERT ON parents

@@ -41,6 +41,8 @@ def _has_live_provider_credentials() -> bool:
 
 def get_communications_status_sync() -> CommunicationsStatus:
     """Read the control without caching, so a stop takes effect immediately."""
+    if settings.OWNER_CALL_ONLY:
+        return CommunicationsStatus(stopped=True, source="owner_isolation")
     if settings.GLOBAL_COMMUNICATIONS_STOP:
         return CommunicationsStatus(stopped=True, source="environment")
     try:

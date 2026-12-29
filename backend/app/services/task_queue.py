@@ -52,6 +52,8 @@ async def enqueue(
     path: str, payload: dict, delay_seconds: int, dedup_name: str | None = None
 ) -> bool:
     """Schedule a POST of `payload` to `path`. Returns False if nothing was scheduled."""
+    if settings.OWNER_CALL_ONLY:
+        return False
     try:
         await ensure_communications_allowed()
     except CommunicationsStoppedError:

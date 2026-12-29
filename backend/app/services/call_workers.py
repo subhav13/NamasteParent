@@ -157,6 +157,8 @@ async def _retry_is_moot(parent: dict[str, Any]) -> str | None:
 
 
 async def execute_retry(payload: RetryCallRequest) -> dict:
+    if settings.OWNER_CALL_ONLY:
+        return _acknowledged("Owner isolation.", "cancelled")
     response = await _run_retry(payload)  # raising means: deliver this task again
     if payload.failed_call_id:
         await set_follow_up(payload.failed_call_id, None)
@@ -227,6 +229,8 @@ async def _awaiting_reschedule(parent: dict[str, Any]) -> bool:
 
 
 async def execute_busy_callback(payload: BusyCallbackRequest) -> dict:
+    if settings.OWNER_CALL_ONLY:
+        return _acknowledged("Owner isolation.", "cancelled")
     response = await _run_busy_callback(payload)  # raising means: deliver this task again
     if payload.originating_call_id:
         await set_follow_up(payload.originating_call_id, None)
@@ -281,6 +285,8 @@ async def _run_busy_callback(payload: BusyCallbackRequest) -> dict:
 
 async def monitor_timeout(payload: TimeoutMonitorRequest) -> dict:
     """Fail a call that is still ringing. A live conversation is left alone."""
+    if settings.OWNER_CALL_ONLY:
+        return _acknowledged("Owner isolation.", "cancelled")
     try:
         log = await database.get_call_log(payload.call_log_id)
         if not log:
@@ -326,6 +332,8 @@ async def _close_stuck(log: dict[str, Any], age: timedelta) -> bool:
 
 async def recover_stuck_calls() -> int:
     """Close calls whose timer or session was lost. Returns how many were closed."""
+    if settings.OWNER_CALL_ONLY:
+        return 0
     now = utc_now()
     response = await database.execute(
         database.table("call_logs")

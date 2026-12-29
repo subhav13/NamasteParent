@@ -31,6 +31,10 @@ _finishing: set[asyncio.Task] = set()
 
 def resolve_provider() -> str:
     """The configured provider, or the other one if only its key is present."""
+    if settings.OWNER_CALL_ONLY:
+        if settings.VOICE_PROVIDER != "sarvam" or not settings.SARVAM_API_KEY:
+            raise RuntimeError("Owner test requires Sarvam.")
+        return "sarvam"
     keys = {"sarvam": settings.SARVAM_API_KEY, "gemini_live": settings.GEMINI_API_KEY}
     preferred = settings.VOICE_PROVIDER
     if keys[preferred]:
@@ -60,6 +64,8 @@ async def create_session(
     **kwargs,
 ) -> None:
     """Invoked by the Piopiy SDK for each call that reaches this agent."""
+    if settings.OWNER_CALL_ONLY:
+        return
     metadata = metadata if isinstance(metadata, dict) else {}
     parent_id = metadata.get("parent_id")
     hangup = HangupManager(call_id)
@@ -246,6 +252,8 @@ def is_agent_connected() -> bool:
 async def start_agent() -> None:
     """Stay connected to signaling until cancelled."""
     global _agent
+    if settings.OWNER_CALL_ONLY:
+        raise RuntimeError("Shared signaling is disabled during the owner test.")
     delay = BACKOFF_INITIAL_SECONDS
     while True:
         _agent = None
